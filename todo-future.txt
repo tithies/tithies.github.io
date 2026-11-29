@@ -1,9 +1,5 @@
 when displaying deck list, the card number should be "number of cards using deck boards options / total", currently we just display total
 
-remove "only my prints" from hugging face, scanner-trainer project and extension project. From now on, we only train models for all prints. Let the possibility to use it though but only at dev time with "build here (my prints)". Also rework the UI to add a button that would open a side panel only at dev time. It will contains the "engine and mode" selector, "what cards are named against" and also some options are probably not user friendly like detector threshold etc... Basically move everything that's not user friendly there. I don't think user would tweak those complicated configurations. When visiting the page, we should display a loading that scanner is initializing. Model should auto start. In settings, have a section dedicated for the scanner. Remove "find cards with" option, we only use trained detector now.
-
-add a global setting to ignore basic lands (default true) when starting a selling runs. There should be a checkbox also in moxfield popup to override it for the run (default to the current global setting value), and it is displayed under "advanced settings" that needs to be clicked to expand it
-
 add the possibility to start a selling run from a deck. Same as "ignore basic land" setting, there are also checkboxes for boards (only mainboard, sideboard, commanders) in global settings, and we can override for the run in the popup in advanced settings as well.
 
 support french
@@ -27,3 +23,51 @@ edit website
 Add exporting to selling as well
 
 extract extension to serve it from a small server we can run locally in computer (windows). Extension still stays but is mostly a bridge and for things that can be done only in extension.
+
+exporting: option to add set code to deck before set name. Also when splitting by a category, we can merge some values together
+
+exporting: when selecting to split by something, if there are multiple ones, we could have one option to apply for all of them. For example after selecting "split by set" in "all cards", then I want to be able to for example "split by rarity" in all new sub categories at once instead of doing them all one by one => actually i noticed the icon in the right does that but it doesnt seem intuitive. Maybe we could have a more "global" spliting, where we selected the split type for each level like "level 1: split by set, level 2: split by rarity, level 3: split by color identity", then it's applied for all, but can override and fine tune per folder then.
+
+exporting: have some colors when spliting cards in "deck folder" mode to make things read more easily
+
+exporting: spliting scrollbar goes above the "copy
+
+optimize re-reading collection ? instead of rereading everything ?
+
+scanner: support foil and other missing detections
+
+scanner dev page?
+
+scanner: remove "only my prints" from everywhere, from now we should just use the model that reads from everything
+
+scanner: hovering a card display highlight on it (same semi transparent color as current color), and display a floating component next to it where we can edit details like in the table.
+
+scanner: don't mention "model" or "AI" since it's useless for the user. For example it's better to say scanner is starting rather than model is starting.
+
+scanner: maybe scanning should continue in background when leaving the page, just like exporting and selling work in background.
+
+scanner: why cant we open two tabs on the page ?
+
+scanner: possibility to edit the card ? also hovering the cut area would display it in big like when hovering the calculated card in the table.
+
+scanner: remove language selector if the performance is good once we do optimization
+
+scanner: the list of photos need to have more indicator of its state: progressing, if there are review, if everything is marked as green etc ...
+
+scanner: picture zooming and scrolling should be easier with just using a mouse, maybe with wheel to zoom
+
+scanner: what happens if i export while cards are still being processed ?
+
+scanner: selecting a card should not hide it behind black
+
+scanner: sometimes some are marked as to be reviewed but we dont know what needs to be reviewed like one card sees "harsh judgment" in photo PXL_20261120_202028053.jpg. Sometime like in the same photo, gravedig is well detected, clicking on "pick print" doesnt show anything in the dialog.
+
+scanner: reselecting another card search is hard, for example if i type sol ring and want the MKC one, i believe i need to write the weird dot that separated the card name and the set code but that's complicate
+
+scanner: page slows down and performance issues
+
+scanner: photo cut should be rotated to be displayed top down
+
+scanner: the yshtola picture (Untitled2.png) is detecting another picture. Maybe sometimes the set code + number read could help decide which card it's actually is. I believe in this case yshtola was close match to Varragoth Bloodsky Sire, but then when reading the set code/collector number, if we see it belongs to a card that also has a high score, it could be an indication that this is what should be picked instead. What do you think ?
+
+scanner: when clicking "pick print", sometimes the current selected print is not displayed there, like the picture PXL_20261120_200726001.jpg
