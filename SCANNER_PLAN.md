@@ -10,7 +10,7 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
    - Another session may be working in this repo: commit only the files you changed.
    - No machine paths, logins or personal details in any file, commit or log.
    - Training runs on the user's Windows PC: I prepare the code and the commands, they run them and push `models/vN` (`python -m trainer release vN`).
-   - The print and language rules live in two places that must agree: the page (`print-check.ts`, `language.ts`) and the trainer (`trainer/verify.py`). Change both, run `python -m trainer verify fixture --out ../tithies/tests/fixtures/scanner-check` and `npm test`, then measure (`SCANNER_DEV.md` section 5).
+   - The name, print and language rules live in two places that must agree: the page (`name-check.ts`, `print-check.ts`, `language.ts`) and the trainer (`trainer/verify.py`). Change both, run `python -m trainer verify fixture --out ../tithies/tests/fixtures/scanner-check` and `verify names … --out` (the same folder), and `npm test`, then measure (`SCANNER_DEV.md` section 5).
    - The user's Chrome is live: the scan session and the label drafts there are theirs. Read stored data before changing any of it, test with your own photos, and remove only those.
 4. **Plan mode first** for any big step below, with its open decisions asked before building.
 
@@ -47,6 +47,9 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
   - **How:** the padded run only when naming; the text boxes scored on their bounding box; the visual check on 4 workers; 4 cards checked at once, those with other prints first; one check job over every photo; the text models warmed on open.
   - **Decided with the user:** exact speed-ups only (B and C below wait for the new numbers); the scan keeps running behind other pages (option D) and shows under "Running", like exports and Selling checks.
   - **Measured:** the GPU itself is what's slow (no fixed cost, no CPU fallback), and onnxruntime's native WebGPU build was no faster than JSEP (SCANNER_DEV §6).
+- **The name read on the card** (2026-11-30, the user's idea): when the picture's name isn't sure, another of its 20 closest names replaces it if the bottom line shows one of its prints' set code and number, else if the name line reads it; that print must score within 0.1 of the top. On every labelled photo: test names 195 → 196 (a foil in a toploader), the mostly hidden cards 24 → 28 of 51, none broken (SCANNER_DEV §2).
+  - **Decided with the user:** both rules, only on names not sure; sure ("green") from the set code and number, to review from the name line alone.
+  - **Decided while measuring:** the number alone isn't enough (it broke 3 right names); the read print stays among the top 20 rather than any print of the index, so a misread can't name a random card.
 
 ---
 

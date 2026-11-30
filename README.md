@@ -125,10 +125,10 @@ The export is reusable by other pages: `src/lib/export/` (export list, dialog, p
 4. **Add N cards to Moxfield…** opens the export dialog (see *Exporting to Moxfield* above): a new or existing binder, or the collection, of the account logged in on Moxfield. Cards are added Near Mint, each in its language, with their exact set, collector number and finish; copies of the same print, finish and language become one line with a quantity. Exported rows are marked **Sent** and aren't sent again.
 
 **How it decides.**
-- **The card:** its picture against every print's (Scryfall's, about 105,000 pictures), with a model trained for it.
+- **The card:** its picture against every print's (Scryfall's, about 105,000 pictures), with a model trained for it. When the picture isn't sure (a foil's shine, a toploader, a half-covered card), the card's own text can name another of the closest matches: its set code and collector number, or its name line. The row then says *Name read on the card*.
 - **The print among reprints with the same artwork:** the bottom line's set code and collector number when they're readable; otherwise a comparison with each candidate's picture, only where those pictures differ. When neither decides, the row says *Unsure: pick the print*.
 - **The language:** the card's own words (type line, rules text), its script (Japanese, Korean, Russian, Chinese), the bottom line's language code, or its printed name; English when nothing is readable.
-- On 33 test photos (199 cards): 98 % of the cards named right, 91 % of the prints; no English card read as another language.
+- On 33 test photos (199 cards): 98.5 % of the cards named right, 91.5 % of the prints; no English card read as another language.
 
 **Kept until cleared.** The scan (photos, cards, corrections) stays in the browser until **Clear scan**, so a reload loses nothing. Settings → Stored data lists it as *Scanner photos*. The Scanner runs in one tab at a time: another tab waits, and takes over when the first one closes.
 

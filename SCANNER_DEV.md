@@ -24,7 +24,7 @@
 - **Detection:** a trained detector (`card-detector.onnx`). The first classic passes (contours, lines, binder grid) and the pHash baseline were deleted on 2026-11-27: the detector and the image vectors beat them by far.
 - **Recognition:** a fine-tuned DINOv2-small (`card-recognizer.onnx`).
 - **Matching:** against every print, from an index made by the trainer, published with the models on Hugging Face and refreshed daily. The developer page's "Only my prints" is a filter on it; the Scanner page always searches every print.
-- **Print and language check:** the print among same-art reprints, from the bottom line's text or a comparison with the candidates' pictures, and the card's language from its own text. It uses PaddlePaddle's OCR models, published with the index.
+- **Name, print and language check:** when the picture's name isn't sure, another of the closest names that the card's own text names (the bottom line's set code and number, or the name line); the print among same-art reprints, from the bottom line's text or a comparison with the candidates' pictures; and the card's language from its own text. It uses PaddlePaddle's OCR models, published with the index.
 - **Training kit:** the private repo `tithies-scanner-trainer`, cloned next to this one. It holds the code, the labelled photos and the model versions (`models/vN`); the training runs on the user's PC.
 
 **On the 33 test photos** (199 scored cards), against every print (the v2 index: 104,897 pictures, int8-384):
@@ -32,8 +32,8 @@
 | | Search alone | With the check |
 |---|---|---|
 | Found | 99.5 % (198) | 99.5 % (198) |
-| Name right | 98.0 % (195) | 98.0 % (195) |
-| Print right | 76.4 % (152) | **91.0 % (181)** |
+| Name right | 98.0 % (195) | 98.5 % (196) |
+| Print right | 76.4 % (152) | **91.5 % (182)** |
 
 - **The page gives the trainer's numbers:**
   - the search: `python -m trainer evaluate --index`, photo for photo;
@@ -41,10 +41,10 @@
 - **Against the owned collection only** (the trainer's `owned` gallery, 3,910 pictures): names 98.5 %, prints 96.5 %. Fewer prints share an artwork there.
 - **Index formats:** int8-384 gives exactly the f32 numbers; int8-256 loses 4 prints, f16 nothing.
 - **What the check fixes and misses:**
-  - **fixed (32):** 26 by reading the bottom line's set code and number; 6 by the visual check alone (The List's icon, a promo stamp, a reprint's set symbol).
+  - **fixed (33):** 26 by reading the bottom line's set code and number; 6 by the visual check alone (The List's icon, a promo stamp, a reprint's set symbol); 1 by the name read on the card (a foil Y'shtola in a toploader, the picture taken for Varragoth: name and print from "M 0215 … FIC").
   - **broken (3):** Trostani's promo-stamped print lost to the regular one (margin 0.045); Suffer the Past (0.051); Artisan of Kozilek at 318 px tall, its number misread.
   - **still wrong (11):** promo-stamped prints kept as the regular one (Steel Seraph twice, Split Up, Clarion Conqueror, The Necrobloom); The List's prints (Eddytrail Hawk twice, Supply Runners); bottom lines too blurred, covered or small to read, with the pictures too close to decide (Kindred Dominance, Odric, Caves of Koilos at 420 px).
-- **Other misses:** 1 card missed (Marchesa in a fanned hand) and 3 wrong names, all cards mostly covered by others. The weak spots (fans, offset stacks, binder pages from further away, piles, sleeves at an angle) are mostly training photos now, so the test set measures them little.
+- **Other misses:** 1 card missed (Marchesa in a fanned hand) and 2 wrong names, all cards mostly covered by others (their right name isn't among the 20 closest, and nothing on them reads). The weak spots (fans, offset stacks, binder pages from further away, piles, sleeves at an angle) are mostly training photos now, so the test set measures them little.
 
 **Languages:**
 - **Test photos:** the 196 English cards read as English, and the 2 Japanese cards as Japanese.
@@ -100,7 +100,7 @@
    - of two outlines named the same (IoU ≥ 0.25, or the smaller one ≥ 0.6 inside the other), the better stays.
 5. **Confidence** (`confidence` in `pipeline.ts`): the tuned model is "sure" from 0.6 with a lead of 0.08, and "review" from 0.4. DINOv2 keeps 0.5 / 0.05 / 0.3.
 
-**Print and language check** (`scanner-check.ts`, `print-check.ts`, `language.ts`, and in the engine `engine/text.ts`, `engine/print-visual.ts`):
+**Name, print and language check** (`scanner-check.ts`, `name-check.ts`, `print-check.ts`, `language.ts`, and in the engine `engine/text.ts`, `engine/print-visual.ts`):
 - **When:** after naming, for each card, when the every-print index and the OCR files are installed. Up to 4 cards at a time (`checkPhotos`), those whose artwork has other prints first (they may need the visual check, the longest step); the order changes no result.
 - **The cut-out:** 672 × 936 from the full photo, the size of Scryfall's `large` pictures.
 - **The text:**
@@ -109,8 +109,14 @@
   - the Latin recognizer (it has accents) reads them **in stages**:
     - first the bottom band (from 86 % of the height) and 45–72 % (type line, first rules lines);
     - then the rest of the rules text (45–90 %), only while the language is unclear;
-    - then the name line (above 12 %), only for the printed-name lookup.
+    - then the name line (above 12 %), only for the name read on the card (below) or the printed-name lookup.
   - Lines are 48 px tall, read 16 at a time, padded to a fixed set of widths (`WIDTHS`): on WebGPU each new input width compiles new shaders.
+- **The name read on the card** (`name-check.ts`; the user's idea, 2026-11-30), only when the search's name isn't sure (below 0.6, or less than 0.08 ahead of the first other name of the top 20):
+  1. **The bottom line** (already read): another name's print whose set code *and* number it shows, when it shows none of the top name's prints and names only one other name. The number alone isn't enough: "8/281" on an Island is Arcane Denial's ARC #8 (3 right names broke that way when measured).
+  2. **Otherwise the name line**, read only then: another name at least 0.8 alike (`similarity`), 0.15 more than the top name.
+  - Either way, that name's best print must score within 0.1 of the top. It then comes first, and the print is chosen among its prints (`check.name`, its `pick` an index into the top 20 like the print's).
+  - **Measured** (`python -m trainer verify names`, every labelled photo): test names 195 → 196 of 198 (a foil Y'shtola in a toploader, taken for Varragoth, named from "M 0215 … FIC"), train 307 unchanged, the mostly hidden cards 24 → 28 of 51 (Garruk's Uprising, Elvish Mystic, Funeral Charm twice, from the name line); none broken. Every change was on a name already "to review", about 10 % of the cards.
+  - The name step costs nothing when the bottom line decides, and one line's reading otherwise.
 - **The print**, only when the best match's artwork has other prints (same name, same artwork, same face) among the search's top 20:
   1. **The bottom line:**
      - its number is read: a rarity letter split off, a leading 0 read as O, Q or D put back, years ignored;
@@ -135,7 +141,7 @@
   4. **Otherwise the name** as read, against the card's printed name in each language (a Scryfall search, cached).
   5. **Otherwise English**, or the language the scan is set to.
 - **On the developer page:** the check's result is its own method (`dino-pad-cls+check`), so the scores table shows before and after; "Copy results JSON" has how each card was decided and the time of each step.
-- **The same rules as the trainer** (`trainer/verify.py`): `tests/fixtures/scanner-check` holds real cards read and decided there (`python -m trainer verify fixture`). The page's rules must read the same boxes and decide the same.
+- **The same rules as the trainer** (`trainer/verify.py`): `tests/fixtures/scanner-check` holds real cards read and decided there (`cases.json` from `python -m trainer verify fixture`, `names.json` from `verify names`). The page's rules must read the same boxes and decide the same.
 
 **The Scanner page** (`ui/ScanPage.tsx`, `ui/useScanner.ts`, `ui/ScanTable.tsx`, `ui/ScanPrintPicker.tsx`, `scan-session.ts`, `scan-queue.ts`, `scan-export.ts`):
 - **Files** (`useScanner`, the published files only):
@@ -162,12 +168,12 @@
   - Two pages' export dialogs are then mounted together: their read-progress listener is shared (`lib/export/client.ts`), as the messaging library takes one listener per message in a page.
 - **The menu's "Running" list** (`scan-activity.ts`, `lib/activity.ts`): the page writes what it's doing to `tithies-scanner` → `meta` (`scanActivity`) as it goes, and clears it when idle. Every dashboard tab shows the Scanner there ("Finding the cards · photo 2 of 5", "Reading prints and languages · card 12 of 40", with a bar) while some tab holds the lock; it opens the Scanner page.
 - **What a card says** (`scan-export.ts`):
-  - **print:** the user's pick, else the check's, else the search's best;
+  - **print:** the user's pick, else the check's (its print, among the prints of the name it read when it read one), else the search's best;
   - **language:** the user's, else the one read, else the scan's language (English when it reads its cards);
   - **finish:** the user's when the print exists in it, else the print's default (the index's `finishes` bitmask): non-foil, or foil or etched for a print that exists only so.
 - **Colours** (outlines on the photo, numbers in the table):
   - **violet with a spinning ring:** still to be read, or being named again;
-  - **green:** the name is sure and the print decided (only print, read, or picture check). The name's lead is taken over the first other name among the top 20, since a card with many reprints fills the top 5 with its own name;
+  - **green:** the name is sure (or its set code and number were read on the card) and the print decided (only print, read, or picture check). The name's lead is taken over the first other name among the top 20, since a card with many reprints fills the top 5 with its own name. A name read from the name line alone stays orange; the row says "Name read on the card" either way;
   - **orange:** to review ("Next to review", N);
   - **red:** not recognized;
   - **blue:** corrected by the user.
@@ -216,7 +222,7 @@
 | `store.ts` | The Dexie database: metadata (the installed manifest, the last check), label drafts, the scan session |
 | `scan-session.ts`, `scan-queue.ts`, `scan-export.ts` | The Scanner page's stored scan, its job order, and what each card says and exports |
 | `scanner-check.ts` | The check per card: the cut-out, the staged reading, the print and language decisions, the OCR models loaded on first use |
-| `print-check.ts`, `language.ts`, `languages.json` | The print and language rules (the trainer's) |
+| `name-check.ts`, `print-check.ts`, `language.ts`, `languages.json` | The name read on the card, the print and language rules (the trainer's) |
 | `engine/text.ts`, `engine/print-visual.ts` | In the engine: PP-OCRv5 text detection and reading, the visual print check |
 | `engine/visual-pool.ts`, `engine/visual.worker.ts` | The visual check's workers (blob: workers of the sandbox, each with its own OpenCV.js) |
 | `engine/ort.ts` | The onnxruntime-web build the engine uses (JSEP WebGPU) |
@@ -316,9 +322,9 @@ Format 2:
   - **Published:** after `python -m trainer index vN` and `publish vN` on the PC, the page offers "Update" (or "Check for update" first). Index updates after that come from the daily job by themselves.
   - **Before publishing** (developer page): `git pull` the trainer repo, then drop `work/index/vN/manifest.json`, `index-*.bin` and `prints-*.json.gz` (written by `python -m trainer index vN` on the PC) and the two models on the photos box. Files over 50 MB go through the browser tool in parts.
   - A new recognizer always needs its index first (`python -m trainer index vN` on the PC): the page names cards against nothing else.
-- **Changing the print or language rules:**
-  - the page's `print-check.ts` and `language.ts` and the trainer's `trainer/verify.py` hold the same rules; change both;
-  - `python -m trainer verify fixture --out ../tithies/tests/fixtures/scanner-check`, then `npm test`: the page must read the same boxes and decide the same;
+- **Changing the name, print or language rules:**
+  - the page's `name-check.ts`, `print-check.ts` and `language.ts` and the trainer's `trainer/verify.py` hold the same rules; change both;
+  - `python -m trainer verify fixture --out ../tithies/tests/fixtures/scanner-check` (prints and languages) and `verify names --index work/hub/index-<commit> --split all --out ../tithies/tests/fixtures/scanner-check` (the name read; about 10 minutes), then `npm test`: the page must read the same boxes and decide the same;
   - measure with `verify prints --index work/hub/index-<commit> --split test` (about 15 minutes on the CPU; also `--split train`), `verify labelled-languages` and `verify languages --per-lang 30` (about 2 hours). Names must not move. The published index under `work/hub/` is the one `refresh --check` downloads.
   - On the developer page: the 33 test photos in batches of 6 (`input[type=file]`), then the scores table's "Print, first try" rows, summed over the batches. About 18 minutes.
 - **Photos:** a new batch is stripped of its metadata (`python -m trainer photos strip`: GPS, motion-photo video; pixels unchanged), labelled on the developer page, and committed in the trainer repo's `photos/`. `photos/owned-prints.json` is the collection's prints, one row per face (the trainer's `owned` and `mine` galleries).
