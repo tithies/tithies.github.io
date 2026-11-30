@@ -106,7 +106,9 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
               <g key={c.id}>
                 <polygon
                   points={svgPoints(quad)}
-                  fill={isSel ? `${color}33` : 'transparent'}
+                  // The selected card tinted with its own colour (a CSS variable or hex: the opacity works for both).
+                  fill={isSel ? color : 'transparent'}
+                  fillOpacity={isSel ? 0.2 : undefined}
                   stroke={color}
                   strokeWidth={isSel ? stroke * 2 : stroke}
                   strokeDasharray={c.hidden ? `${stroke * 4} ${stroke * 3}` : undefined}
