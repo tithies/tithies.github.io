@@ -88,6 +88,7 @@ export function CardsTable({ photo, method, labels, selected, onSelect, minHeigh
                 )}
                 {c.check && (
                   <Text size="xs" c={c.check.print?.how === 'unsure' ? 'orange' : 'dimmed'}>
+                    {c.check.name && `name: ${c.check.name.how} “${c.check.name.read.slice(-40)}” · `}
                     {c.check.print && `print: ${c.check.print.how}${c.check.print.margin !== undefined ? ` (${c.check.print.margin.toFixed(3)})` : ''}`}
                     {c.check.print?.read?.text ? ` · read “${c.check.print.read.text.slice(-40)}”` : ''}
                     {c.check.language && ` · ${c.check.language.lang.toUpperCase()} (${c.check.language.how})`}

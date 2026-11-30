@@ -1,5 +1,5 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, pickerPrints, toExportItems } from '@/features/scanner/scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, pickerPrints, sameArtPrints, toExportItems } from '@/features/scanner/scan-export';
 import { needsCheck, nextJob, shouldYield } from '@/features/scanner/scan-queue';
 import { addSessionPhotos, clearScannerSession, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
@@ -124,6 +124,21 @@ describe('scanned cards as a list', () => {
     const many = (other: number) => ({ candidates: reprints, more: [...reprints, hit('x', '1', other, { name: 'Other card', art: 3 })], margin: 0.037, turned: false });
     expect(cardStatus(card(1, { result: many(0.5), check: { print: { pick: 0, how: 'read' }, ms: 1, times: {} } }))).toBe('sure');
     expect(cardStatus(card(1, { result: many(0.82), check: { print: { pick: 0, how: 'read' }, ms: 1, times: {} } }))).toBe('review');
+  });
+
+  it('follows the name read on the card', () => {
+    const named = (name: string, art: number) => ({ name, art });
+    const hits = [hit('sld', '1809', 0.59, named('Varragoth, Bloodsky Sire', 5)), hit('fic', '207', 0.568, named("Y'shtola, Night's Blessed", 7)), hit('fic', '215', 0.567, named("Y'shtola, Night's Blessed", 7))];
+    const c = card(1, { result: result(hits), check: { name: { pick: 2, how: 'code', read: 'M 0215 FICEN' }, print: { pick: 2, how: 'read' }, ms: 1, times: {} } });
+    expect(chosenPrint(c)?.cn).toBe('215');
+    // The same-art prints are the name read's (indices into the search's top 20), the name read first.
+    expect(sameArtPrints(c)).toEqual([2, 1]);
+    expect(sameArtPrints(card(1, { result: result(hits) }))).toEqual([0]);
+    expect(pickerPrints(c, hits).sameArt.map((p) => p.cn)).toEqual(['215', '207']);
+    // Sure from the set code and number; to review from the name line alone (the picture's name wasn't sure).
+    expect(cardStatus(c)).toBe('sure');
+    expect(cardStatus({ ...c, check: { ...c.check!, name: { pick: 2, how: 'name line', read: "Y'shtola, Night's Blessed" } } })).toBe('review');
+    expect(cardStatus(card(1, { result: result(hits) }))).toBe('review');
   });
 
   it('always offers the chosen print in the picker', () => {

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { bottomCode, boxesWhere, languageOf, linesOf, nearCode, scriptOf, similarity, stageFirst, type OtherReading, type TextState } from '@/features/scanner/language';
 import type { CardMatch } from '@/features/scanner/pipeline';
+import { checkName, nameByCode, nameByLine, nameFirst, nameSure } from '@/features/scanner/name-check';
 import { afterVisual, beforeVisual, digits, printed, readBottom } from '@/features/scanner/print-check';
 import type { TextBoxGeo } from '@/features/scanner/protocol';
 
@@ -23,8 +24,21 @@ interface Case {
 }
 const cases = (JSON.parse(readFileSync(`${__dirname}/fixtures/scanner-check/cases.json`, 'utf8')) as { cases: Case[] }).cases;
 
+// Written by the trainer: python -m trainer verify names --index <published index> --split all --out
+// tests/fixtures/scanner-check. Each case is one shape of a labelled photo: the search's top 20, its text read in
+// stages, and the name read on the card the trainer decided (or none). Every shape whose name isn't sure, and some
+// sure ones.
+interface NameCase {
+  boxes: TextBoxGeo[];
+  first: number[];
+  latin: Record<string, { text: string; conf: number }>;
+  hits: CardMatch[];
+  name: { pick: number; how: string; read: string } | null;
+}
+const nameCases = (JSON.parse(readFileSync(`${__dirname}/fixtures/scanner-check/names.json`, 'utf8')) as { cases: NameCase[] }).cases;
+
 /** A case's text state with the first stage read, and a reader that reads more from the trainer's readings. */
-function staged(c: Case) {
+function staged(c: Pick<Case, 'boxes' | 'latin'>) {
   const state: TextState = { boxes: c.boxes, lines: new Map() };
   const missing: number[] = [];
   const readLatin = async (idx: number[]) => {
@@ -64,6 +78,23 @@ describe('phase 3 rules decide as the trainer does', () => {
     expect(diff).toEqual([]);
   });
 
+  it('names read on the card, reading only the boxes the trainer read', async () => {
+    expect(nameCases.filter((c) => c.name).length).toBeGreaterThan(3);
+    expect(nameCases.filter((c) => !c.name).length).toBeGreaterThan(20);
+    const diff: string[] = [];
+    for (const c of nameCases) {
+      const { state, missing, readLatin } = staged(c);
+      await readLatin(c.first);
+      const got = await checkName(c.hits, state, readLatin);
+      const want = c.name ? `${c.name.pick} (${c.name.how}) “${c.name.read}”` : 'none';
+      const mine = got ? `${got.pick} (${got.how}) “${got.read}”` : 'none';
+      if (mine !== want) diff.push(`${c.hits[0].name}: ${mine} instead of ${want}`);
+      if (missing.length) diff.push(`${c.hits[0].name}: read boxes ${missing.join(', ')} the trainer didn't`);
+      if (state.lines.size !== Object.keys(c.latin).length) diff.push(`${c.hits[0].name}: read ${state.lines.size} boxes, the trainer ${Object.keys(c.latin).length}`);
+    }
+    expect(diff).toEqual([]);
+  });
+
   it('languages, reading only the boxes the trainer read', async () => {
     const diff: string[] = [];
     for (const c of cases) {
@@ -92,6 +123,25 @@ describe('phase 3 helpers', () => {
     expect([...readBottom([line('C Q199 TDCENIOHN STANKO')]).numbers]).toEqual(['199']);
     expect([...readBottom([line('RO216 TDC'), line('LO273 LTR')]).numbers]).toEqual(['216', '273']);
     expect([...readBottom([line('DOMINIK MAYER'), line('TDCQ199'), line('Q1999')]).numbers]).toEqual([]);
+  });
+
+  it('reads another name only from its set code and number, or a clear name line', () => {
+    const h = (name: string, set: string, cn: string, score: number) => ({ scryfallId: `${set}-${cn}`, name, set, setName: set, cn, score }) as CardMatch;
+    const line = (text: string) => ({ y: 0.95, x: 0.07, h: 0.02, text, conf: 0.9 });
+    const hits = [h('Varragoth, Bloodsky Sire', 'sld', '1809', 0.59), h("Y'shtola, Night's Blessed", 'fic', '207', 0.568), h("Y'shtola, Night's Blessed", 'fic', '215', 0.567)];
+    expect(nameSure(hits)).toBe(false);
+    expect(nameSure([{ ...hits[0], score: 0.7 }, hits[1]])).toBe(true);
+    // A foil Y'shtola in a toploader, the picture taken for Varragoth: 'M 0215' and 'FIC' on the bottom line.
+    expect(nameByCode(hits, [line('M 0215'), line('FICEN$JITH/NAKAMURA8')])).toBe(2);
+    // The number alone isn't enough; a print of the top name shown keeps it; too far below the top score.
+    expect(nameByCode(hits, [line('M 0215')])).toBe(null);
+    expect(nameByCode(hits, [line('1809 SLD'), line('0215 FIC')])).toBe(null);
+    expect(nameByCode([{ ...hits[0], score: 0.7 }, hits[2]], [line('M 0215 FIC')])).toBe(null);
+    expect(nameByLine(hits, "Y'shtola, Night's Blessed")).toBe(1);
+    expect(nameByLine(hits, 'Varragoth, Bloodsky Sire')).toBe(null);
+    expect(nameByLine(hits, 'Yshtola Nights')).toBe(null);
+    expect(nameFirst(['a', 'b', 'c'], 2)).toEqual({ hits: ['c', 'a', 'b'], orig: [2, 0, 1] });
+    expect(nameFirst(['a', 'b'], undefined)).toEqual({ hits: ['a', 'b'], orig: [0, 1] });
   });
 
   it('tells scripts and near set codes', () => {

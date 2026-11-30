@@ -53,6 +53,15 @@ function printHow(c: StoredCard, checking: 'now' | 'waiting' | 'off'): { text: s
   return checking === 'now' ? { text: 'Checking…', color: 'dimmed' } : checking === 'waiting' ? { text: 'Waiting for its check', color: 'dimmed' } : { text: 'Not checked', color: 'orange' };
 }
 
+/** What the check read to name the card, and what the picture alone matched. */
+function nameReadDetail(c: StoredCard): string {
+  const n = c.check?.name;
+  if (!n) return '';
+  const pictured = (c.result.more ?? c.result.candidates)[0]?.name;
+  const what = n.how === 'code' ? `Set code and number read: “${n.read.slice(-60)}”` : `Name read: “${n.read}” (check it)`;
+  return pictured ? `${what}. The picture alone matched ${pictured}.` : what;
+}
+
 function langHow(c: StoredCard): string | undefined {
   if (c.edit?.lang) return 'Set by you';
   const l = c.check?.language;
@@ -127,6 +136,13 @@ export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrin
                       <Text size="xs" c="dimmed">
                         {print.setName} · {print.set.toUpperCase()} #{print.cn}
                       </Text>
+                    )}
+                    {c.check?.name && !c.edit?.print && (
+                      <Tooltip label={nameReadDetail(c)} multiline w={320}>
+                        <Text size="xs" c={c.check.name.how === 'code' ? undefined : 'orange'}>
+                          Name read on the card
+                        </Text>
+                      </Tooltip>
                     )}
                     {c.sentAt && (
                       <Badge size="xs" color="teal" variant="light">

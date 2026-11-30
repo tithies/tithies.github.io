@@ -11,6 +11,7 @@ import { nameMargin, type Hit } from './match';
 import { RUNS } from './models';
 import type { CardFeatures, CardSource, DetectOptions, RejectedShape } from './protocol';
 import type { PrintInfo } from './reference';
+import { NAME_LIMITS } from './name-check';
 import { candidates } from './print-check';
 import { CHECK_METHOD, CHECKED_METHOD, checkCard, type CardCheck, type TextModels } from './scanner-check';
 
@@ -354,12 +355,8 @@ export function disposePhoto(p: ScannedPhoto) {
 /** Confidence of one method's answer, for the outline colours (thresholds to tune from the measurements). */
 export type Confidence = 'sure' | 'review' | 'unknown';
 
-/**
- * Limits on the best score (and its margin over the next other name), for the tuned recognizer: from the 19 test
- * photos (2026-11-20), every right card but one is "sure", and the shapes that span two cards or double a card score
- * below 0.55.
- */
-const LIMITS = { sure: 0.6, margin: 0.08, review: 0.4 };
+/** Limits on the best score and its margin over the next other name (name-check.ts). */
+const LIMITS = NAME_LIMITS;
 
 export function confidence(r: MethodResult | undefined): Confidence {
   const top = r?.candidates[0];
@@ -385,6 +382,7 @@ export function photoToJson(p: ScannedPhoto) {
       ...(c.check
         ? {
             check: {
+              name: c.check.name,
               print: c.check.print && { how: c.check.print.how, margin: c.check.print.margin === undefined ? undefined : round(c.check.print.margin), read: c.check.print.read },
               language: c.check.language,
               ms: Math.round(c.check.ms),

@@ -1,6 +1,7 @@
 /**
- * Phase 3 on the page: once a photo's cards are named against the every-print index, each card's print among
- * same-art reprints (print-check.ts) and its language (language.ts). The engine cuts the card out (672 × 936),
+ * Phase 3 on the page: once a photo's cards are named against the every-print index, each card's name when its own
+ * text names another of the top 20 (name-check.ts), its print among same-art reprints (print-check.ts) and its
+ * language (language.ts). The engine cuts the card out (672 × 936),
  * reads its text (OCR models, loaded on first use from the installed Scanner files) and compares it with the
  * candidates' Scryfall pictures; the rules are the trainer's (verify.py), checked against its cases.
  */
@@ -9,6 +10,7 @@ import type { ScannerEngine } from './engine-client';
 import type { Quad } from './geometry';
 import { boxesWhere, languageOf, linesOf, otherScripts, stageFirst, type LanguageResult, type TextState } from './language';
 import type { CardMatch, MethodResult } from './pipeline';
+import { checkName, nameFirst, type NameDecision } from './name-check';
 import { afterVisual, beforeVisual, candidates, MAX_PICTURES, printed, type PrintDecision } from './print-check';
 import type { TextLineRead, TextModelName } from './protocol';
 import { ensureFile, type Installed, type OcrRole } from './published';
@@ -20,12 +22,14 @@ export { CHECK_METHOD } from './models';
 const ROLE: Record<TextModelName, OcrRole> = { det: 'ocrDet', latin: 'ocrLatin', main: 'ocrMain', korean: 'ocrKorean', cyrillic: 'ocrCyrillic' };
 
 export interface CardCheck {
+  /** Another name of the top 20, read on the card (its `pick` and the print's are indices into `more`). */
+  name?: NameDecision;
   print?: PrintDecision;
   language?: LanguageResult;
   /** Lines read with the Latin recognizer (for the page and the results JSON). */
   lines?: TextLineRead[];
   ms: number;
-  /** Where the time went (ms): cut-out, models loaded, text found, first Latin reading, pictures fetched, visual check, language (with its later readings). */
+  /** Where the time went (ms): cut-out, models loaded, text found, first Latin reading, the name read (with the name line), pictures fetched, visual check, language (with its later readings). */
   times: Record<string, number>;
 }
 
@@ -127,8 +131,9 @@ const upright = (quad: Quad, turned: boolean): Quad => (turned ? [quad[2], quad[
 let nextDetail = 1;
 
 /**
- * Checks one card of a photo loaded in the engine: its print among the same-art candidates in `result.more`, and
- * its language. Returns the reordered result (the pick first) and what was decided.
+ * Checks one card of a photo loaded in the engine: its name, when the card's text names another of `result.more`
+ * (name-check.ts), its print among that name's same-art candidates, and its language. Returns the reordered result
+ * (the pick first) and what was decided.
  */
 export async function checkCard(
   engine: ScannerEngine,
@@ -166,12 +171,20 @@ export async function checkCard(
     };
     await readLatin(boxesWhere(state, stageFirst));
     lap('read');
+    // The hits the print is chosen among: the name read on the card first. `orig` maps them back to `more`.
+    let named = { hits: [...hits], orig: hits.map((_, i) => i) };
     if (opts.prints) {
-      const b = beforeVisual(hits, linesOf(state));
+      const n = await checkName(hits, state, readLatin);
+      lap('name');
+      if (n) {
+        check.name = n;
+        named = nameFirst(hits, n.pick);
+      }
+      const b = beforeVisual(named.hits, linesOf(state));
       let d = b.decided;
       if (!d) {
         const pool = b.pool.slice(0, MAX_PICTURES);
-        const pics = await Promise.all(pool.map((i) => picture(hits[i])));
+        const pics = await Promise.all(pool.map((i) => picture(named.hits[i])));
         const used = pool.filter((_, k) => pics[k]);
         const bitmaps = pics.filter((x): x is ImageBitmap => !!x);
         lap('pictures');
@@ -181,12 +194,12 @@ export async function checkCard(
         lap('visual');
         d = afterVisual(b.pool, b.narrowed, used, visual, b.read);
       }
-      check.print = d;
-      pick = d.pick;
+      pick = named.orig[d.pick];
+      check.print = { ...d, pick };
     }
     if (opts.language) {
       const chosen = hits[pick];
-      const sets = [...new Set([pick, ...candidates(hits)].map((i) => printed(hits[i])[0]))];
+      const sets = [...new Set([chosen, ...candidates(named.hits).map((i) => named.hits[i])].map((h) => printed(h)[0]))];
       check.language = await languageOf(state, {
         sets,
         name: chosen?.name ?? null,

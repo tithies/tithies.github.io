@@ -6,6 +6,7 @@
 import type { Finish } from '@/lib/cards/types';
 import type { ExportItem } from '@/lib/export/types';
 import { sameName } from './labels';
+import { nameFirst } from './name-check';
 import { confidence, type CardMatch, type Confidence, type MethodResult } from './pipeline';
 import { candidates, type PrintHow } from './print-check';
 import type { PrintInfo } from './reference';
@@ -32,10 +33,10 @@ export function finishesOf(p: PrintRow | undefined): Finish[] {
 /** Non-foil, unless the print exists only in foil (or only etched). */
 export const defaultFinish = (p: PrintRow | undefined): Finish => finishesOf(p)[0];
 
-/** The print the card is taken for: the user's pick, else the check's, else the search's best. */
+/** The print the card is taken for: the user's pick, else the check's (its print, else the name it read), else the search's best. */
 export function chosenPrint(c: StoredCard): PrintRow | undefined {
   if (c.edit?.print) return c.edit.print;
-  const pick = c.check?.print?.pick;
+  const pick = c.check?.print?.pick ?? c.check?.name?.pick;
   if (pick !== undefined) return (c.result.more ?? c.result.candidates)[pick] ?? c.result.candidates[0];
   return c.result.candidates[0];
 }
@@ -50,8 +51,13 @@ export function cardFinish(c: StoredCard): Finish {
   return f && finishesOf(p).includes(f) ? f : defaultFinish(p);
 }
 
-/** The prints the check decides between: the same name and artwork among the search's top 20 (indices into `more`). */
-export const sameArtPrints = (c: StoredCard): number[] => (c.result.more ? candidates(c.result.more) : []);
+/** The prints the check decides between: the same name and artwork among the search's top 20 (indices into `more`),
+ * the name read on the card when the check read another one. */
+export function sameArtPrints(c: StoredCard): number[] {
+  if (!c.result.more) return [];
+  const { hits, orig } = nameFirst(c.result.more, c.check?.name?.pick);
+  return candidates(hits).map((i) => orig[i]);
+}
 
 /** A print and face, for comparing picks. */
 export const printKey = (p: { scryfallId: string; back?: boolean }) => `${p.scryfallId}${p.back ? '~back' : ''}`;
@@ -94,7 +100,8 @@ export function nameConfidence(r: MethodResult): Confidence {
  * How sure a card is, for its colour:
  * - 'user': the user corrected it;
  * - 'pending': its check is still to come (`checking`: the scan reads its cards);
- * - 'sure': the name is sure, and its print decided (the only print with that artwork, read on the card, or the picture check);
+ * - 'sure': the name is sure (or its set code and number were read on the card), and its print decided (the only
+ *   print with that artwork, read on the card, or the picture check);
  * - 'review': the name needs a look, or the print is unsure (or not checked among several same-art prints);
  * - 'unknown': no good match.
  */
@@ -103,7 +110,9 @@ export type CardStatus = 'user' | 'pending' | 'sure' | 'review' | 'unknown';
 export function cardStatus(c: StoredCard, opts: { checking?: boolean } = {}): CardStatus {
   if (c.edit?.print || c.edit?.lang || c.edit?.finish) return 'user';
   if (opts.checking && needsCheck(c)) return 'pending';
-  const name = nameConfidence(c.result);
+  // A name read on the card: sure from its set code and number; from the name line alone, to review.
+  const read = c.check?.name?.how;
+  const name = read ? (read === 'code' ? 'sure' : 'review') : nameConfidence(c.result);
   if (name !== 'sure') return name;
   if (sameArtPrints(c).length < 2) return 'sure';
   return c.check?.print && DECIDED.includes(c.check.print.how) ? 'sure' : 'review';

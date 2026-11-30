@@ -63,6 +63,12 @@ export function readBottom(lines: readonly TextLineRead[]): BottomRead {
 const oneOff = (a: string, b: string) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The bottom line shows this print's number and its set code (at a word's start). */
+export function shows(p: Pick<CardMatch, 'set' | 'cn'>, bottom: BottomRead): boolean {
+  const [code, num] = printed(p);
+  return bottom.numbers.has(num) && new RegExp(`(?<![A-Z0-9])${escape(code)}`).test(bottom.text.replace(/[^A-Z0-9]/g, ' '));
+}
+
 /** The candidates (indices into `cands`) the bottom line agrees with: their number read, and their set code too
  * when one of them has it in the text. With no exact number: one whose set code was read and number is one digit off. */
 export function ocrAgrees(cands: readonly Pick<CardMatch, 'set' | 'cn'>[], bottom: BottomRead): number[] {
