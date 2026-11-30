@@ -3,21 +3,22 @@ import { useMemo, useState } from 'react';
 import { scryfallImage } from '@/lib/f2f/links';
 import type { IndexPrint } from '../index-file';
 import type { CardMatch } from '../pipeline';
-import { chosenPrint, pickerPrints, printKey as keyOf } from '../scan-export';
+import { chosenPrint, nameDoubt, pickerPrints, printKey as keyOf } from '../scan-export';
 import type { StoredCard } from '../scan-session';
 import { PrintPicker } from './PrintPicker';
 
 /** Other prints shown before "Show all". */
 const FIRST = 24;
 
-function Thumb({ p, current, onPick }: { p: CardMatch; current: boolean; onPick: () => void }) {
+/** A print to pick: its picture, and its set and number (or `caption`, e.g. another card's name). */
+function Thumb({ p, current, onPick, caption }: { p: CardMatch; current: boolean; onPick: () => void; caption?: string }) {
   return (
-    <Tooltip label={`${p.setName} · #${p.cn}${p.lang && p.lang !== 'en' ? ` · ${p.lang.toUpperCase()}` : ''}`} withinPortal>
+    <Tooltip label={`${caption ? `${p.name} · ` : ''}${p.setName} · #${p.cn}${p.lang && p.lang !== 'en' ? ` · ${p.lang.toUpperCase()}` : ''}`} withinPortal>
       <UnstyledButton onClick={onPick} style={{ borderRadius: 6, outline: current ? '3px solid var(--mantine-color-blue-5)' : undefined }}>
         <Stack gap={2} align="center">
           <Image src={scryfallImage(p.scryfallId, 'small', p.back ? 'back' : 'front')} w={110} radius={5} alt={p.name} loading="lazy" />
-          <Text size="xs" fw={current ? 700 : 400}>
-            {p.set.toUpperCase()} #{p.cn}
+          <Text size="xs" fw={current ? 700 : 400} ta="center" lineClamp={2} maw={110}>
+            {caption ?? `${p.set.toUpperCase()} #${p.cn}`}
           </Text>
         </Stack>
       </UnstyledButton>
@@ -27,12 +28,14 @@ function Thumb({ p, current, onPick }: { p: CardMatch; current: boolean; onPick:
 
 /**
  * The print of one scanned card: the prints with its artwork first (those the check decides between), then every
- * other print of that card (the chosen one first), then any other card of the index by name.
+ * other print of that card (the chosen one first), then, when the card itself is in doubt, the other cards it may be,
+ * then any other card of the index by name.
  */
 export function ScanPrintPicker({ card, prints, onPick, onClose }: { card: StoredCard; prints: readonly IndexPrint[]; onPick: (p: CardMatch) => void; onClose: () => void }) {
   const current = chosenPrint(card);
   const [all, setAll] = useState(false);
   const { sameArt, others } = useMemo(() => pickerPrints(card, prints), [card, prints]);
+  const doubt = useMemo(() => nameDoubt(card), [card]);
   const isCurrent = (p: CardMatch) => !!current && keyOf(p) === keyOf(current);
   const pick = (p: CardMatch) => {
     onPick(p);
@@ -41,7 +44,7 @@ export function ScanPrintPicker({ card, prints, onPick, onClose }: { card: Store
   const shown = all ? others : others.slice(0, FIRST);
 
   return (
-    <Modal opened onClose={onClose} title={`The print of ${current?.name ?? 'this card'}`} size="xl">
+    <Modal opened onClose={onClose} title={doubt ? `Which card is it? Most like ${current?.name ?? '?'}` : `The print of ${current?.name ?? 'this card'}`} size="xl">
       <Stack>
         {sameArt.length > 0 && (
           <Stack gap="xs">
@@ -78,6 +81,21 @@ export function ScanPrintPicker({ card, prints, onPick, onClose }: { card: Store
                 Show all {others.length}
               </Button>
             )}
+          </Stack>
+        )}
+        {!!doubt?.others.length && (
+          <Stack gap="xs">
+            <Text fw={600} size="sm">
+              Other cards it may be
+            </Text>
+            <Text size="xs" c="dimmed">
+              The photo matches {current?.name ?? 'this card'} {doubt.level === 'unknown' ? 'poorly' : 'only a little better than these'}.
+            </Text>
+            <SimpleGrid cols={{ base: 3, sm: 5, md: 6 }}>
+              {doubt.others.map((p) => (
+                <Thumb key={keyOf(p)} p={p} current={false} caption={p.name} onPick={() => pick(p)} />
+              ))}
+            </SimpleGrid>
           </Stack>
         )}
         <Stack gap="xs">

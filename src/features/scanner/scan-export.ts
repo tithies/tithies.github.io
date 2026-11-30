@@ -118,6 +118,27 @@ export function cardStatus(c: StoredCard, opts: { checking?: boolean } = {}): Ca
   return c.check?.print && DECIDED.includes(c.check.print.how) ? 'sure' : 'review';
 }
 
+/**
+ * When the card's name itself is in doubt (the picture's match isn't sure, and nothing was read to name it): how much
+ * ('review': not sure it's this card; 'unknown': probably not), and the other cards it may be, each by its best print
+ * among the search's top 20 (at most `max`). Null when the name is sure, read on the card, or the user's.
+ */
+export function nameDoubt(c: StoredCard, max = 6): { level: 'review' | 'unknown'; others: CardMatch[] } | null {
+  if (c.edit?.print || c.check?.name) return null;
+  const level = nameConfidence(c.result);
+  if (level === 'sure') return null;
+  const top = chosenPrint(c);
+  const seen = new Set([top?.name]);
+  const others: CardMatch[] = [];
+  for (const h of c.result.more ?? c.result.candidates) {
+    if (others.length >= max) break;
+    if (seen.has(h.name)) continue;
+    seen.add(h.name);
+    others.push(h);
+  }
+  return { level, others };
+}
+
 /** A card in the list: not removed. */
 export const listed = (c: StoredCard): boolean => !c.edit?.removed;
 

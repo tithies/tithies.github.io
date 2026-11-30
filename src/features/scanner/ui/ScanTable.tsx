@@ -5,7 +5,7 @@ import type { Finish } from '@/lib/cards/types';
 import { scryfallImage } from '@/lib/f2f/links';
 import { finishLabel } from '@/lib/format';
 import { CardThumb } from '@/lib/ui/CardThumb';
-import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, listed, sameArtPrints, type CardStatus } from '../scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, listed, nameDoubt, sameArtPrints, type CardStatus } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard, StoredPhoto } from '../scan-session';
 
@@ -51,6 +51,24 @@ function printHow(c: StoredCard, checking: 'now' | 'waiting' | 'off'): { text: s
   if (sameArtPrints(c).length < 2) return { text: 'Only print with this artwork' };
   if (!needsCheck(c)) return { text: 'Best match' };
   return checking === 'now' ? { text: 'Checking…', color: 'dimmed' } : checking === 'waiting' ? { text: 'Waiting for its check', color: 'dimmed' } : { text: 'Not checked', color: 'orange' };
+}
+
+/** Why a card has its colour, for its number's tooltip: what's wrong when it's orange or red. */
+function statusWhy(c: StoredCard, status: CardStatus, doubt: ReturnType<typeof nameDoubt>): string {
+  if (status === 'unknown') return 'Not recognized: probably not this card';
+  if (status !== 'review') return STATUS_LABEL[status];
+  if (doubt) return 'To review: not sure it’s this card';
+  if (c.check?.name?.how === 'name line') return 'To review: its name was read on the card, check it';
+  return 'To review: its print isn’t sure';
+}
+
+/** The card's name in doubt: what the photo looks like, the other close cards, and what to do. */
+function doubtDetail(name: string | undefined, doubt: NonNullable<ReturnType<typeof nameDoubt>>): string {
+  const also = doubt.others.slice(0, 3).map((h) => h.name);
+  const close = also.length ? ` Also close: ${also.join(', ')}.` : '';
+  return doubt.level === 'unknown'
+    ? `Nothing matches this card well: the closest is ${name ?? '?'}.${close} Pick the right one in “Pick card or print”.`
+    : `The photo looks most like ${name ?? '?'}, but not clearly.${close} If it’s another card, pick it in “Pick card or print”.`;
 }
 
 /** What the check read to name the card, and what the picture alone matched. */
@@ -112,11 +130,12 @@ export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrin
           const how = printHow(c, checking);
           const finishes = finishesOf(print);
           const lh = langHow(c);
+          const doubt = on ? nameDoubt(c) : null;
           const pic = print ? scryfallImage(print.scryfallId, 'small', print.back ? 'back' : 'front') : null;
           return (
             <Table.Tr key={c.n} onClick={() => onSelect(selected === c.n ? null : c.n)} bg={selected === c.n ? 'var(--mantine-color-blue-light)' : undefined} style={{ cursor: 'pointer', opacity: on ? 1 : 0.45 }}>
               <Table.Td>
-                <Tooltip label={on ? STATUS_LABEL[status] : 'Not a card: left out'}>
+                <Tooltip label={on ? statusWhy(c, status, doubt) : 'Not a card: left out'}>
                   <div>
                     <CardNumber n={c.n} color={on ? STATUS_COLOR[status] : 'gray'} busy={on && (status === 'pending' || renaming.has(c.n))} />
                   </div>
@@ -136,6 +155,13 @@ export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrin
                       <Text size="xs" c="dimmed">
                         {print.setName} · {print.set.toUpperCase()} #{print.cn}
                       </Text>
+                    )}
+                    {doubt && (
+                      <Tooltip label={doubtDetail(print?.name, doubt)} multiline w={340}>
+                        <Text size="xs" c={doubt.level === 'unknown' ? 'red' : 'orange'}>
+                          {doubt.level === 'unknown' ? 'Probably not this card' : 'Not sure it’s this card'}
+                        </Text>
+                      </Tooltip>
                     )}
                     {c.check?.name && !c.edit?.print && (
                       <Tooltip label={nameReadDetail(c)} multiline w={320}>
@@ -160,7 +186,7 @@ export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrin
                     </Text>
                   </Tooltip>
                   <Button size="compact-xs" variant="light" onClick={() => onPickPrint(c.n)} disabled={!on}>
-                    {sameArtPrints(c).length > 1 ? `Pick print (${sameArtPrints(c).length} with this art)` : 'Pick print'}
+                    {doubt ? 'Pick card or print' : sameArtPrints(c).length > 1 ? `Pick print (${sameArtPrints(c).length} with this art)` : 'Pick print'}
                   </Button>
                 </Stack>
               </Table.Td>

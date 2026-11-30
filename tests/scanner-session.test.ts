@@ -1,5 +1,5 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, pickerPrints, sameArtPrints, toExportItems } from '@/features/scanner/scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, nameDoubt, pickerPrints, sameArtPrints, toExportItems } from '@/features/scanner/scan-export';
 import { needsCheck, nextJob, shouldYield } from '@/features/scanner/scan-queue';
 import { addSessionPhotos, clearScannerSession, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
@@ -124,6 +124,20 @@ describe('scanned cards as a list', () => {
     const many = (other: number) => ({ candidates: reprints, more: [...reprints, hit('x', '1', other, { name: 'Other card', art: 3 })], margin: 0.037, turned: false });
     expect(cardStatus(card(1, { result: many(0.5), check: { print: { pick: 0, how: 'read' }, ms: 1, times: {} } }))).toBe('sure');
     expect(cardStatus(card(1, { result: many(0.82), check: { print: { pick: 0, how: 'read' }, ms: 1, times: {} } }))).toBe('review');
+  });
+
+  it('says when the card itself is in doubt, with the other cards it may be', () => {
+    const named = (name: string) => ({ name, art: name.length });
+    const hits = [hit('ecl', '322', 0.544, named('Spinerock Tyrant')), hit('ltr', '750z', 0.526, named('Mount Doom')), hit('pza', '6', 0.523, named('Ashcoat of the Shadow Swarm')), hit('ltr', '750', 0.495, named('Mount Doom'))];
+    const doubt = nameDoubt(card(1, { result: result(hits) }));
+    expect(doubt?.level).toBe('review');
+    // Each other card once, by its best print.
+    expect(doubt?.others.map((h) => `${h.name} ${h.cn}`)).toEqual(['Mount Doom 750z', 'Ashcoat of the Shadow Swarm 6']);
+    expect(nameDoubt(card(1, { result: result(hits.map((h) => ({ ...h, score: h.score - 0.3 }))) }))?.level).toBe('unknown');
+    // A sure name, a name read on the card, or the user's pick: no doubt.
+    expect(nameDoubt(card(1))).toBe(null);
+    expect(nameDoubt(card(1, { result: result(hits), check: { name: { pick: 1, how: 'code', read: '' }, ms: 1, times: {} } }))).toBe(null);
+    expect(nameDoubt(card(1, { result: result(hits), edit: { print: hits[1] } }))).toBe(null);
   });
 
   it('follows the name read on the card', () => {

@@ -174,7 +174,7 @@
 - **Colours** (outlines on the photo, numbers in the table):
   - **violet with a spinning ring:** still to be read, or being named again;
   - **green:** the name is sure (or its set code and number were read on the card) and the print decided (only print, read, or picture check). The name's lead is taken over the first other name among the top 20, since a card with many reprints fills the top 5 with its own name. A name read from the name line alone stays orange; the row says "Name read on the card" either way;
-  - **orange:** to review ("Next to review", N);
+  - **orange:** to review ("Next to review", N). The row says why (`nameDoubt` in `scan-export.ts`): "Not sure it's this card" when the name itself is unsure (its tooltip names the next close cards, and the picker offers them under "Other cards it may be", the button then saying "Pick card or print"), "Name read on the card" from the name line, or the print column's "Unsure: pick the print"; the number's tooltip says it too;
   - **red:** not recognized;
   - **blue:** corrected by the user.
 - **Corrections are final:** a check or a re-naming saves a card with its current corrections (`updateSessionCard`, `putSessionCard`, in transactions).
