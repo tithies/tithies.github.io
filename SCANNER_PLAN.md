@@ -42,7 +42,7 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
     - how cards are taken is a selector: "Read each card" (the default) or "All in <language>" (nothing read);
     - pending cards in violet with a spinning ring;
     - "Clear scan" stops everything at any time.
-- **Speed** (2026-11-30): the same results on every test card, the work about 1.45 times faster (24 test photos in 389 s against 529 s, both in the foreground; naming 4.5 → 3.3 s a photo, the check about 2.1 → 1.3 s a card), and the scan goes on behind the dashboard's other pages, shown in the menu's "Running" list.
+- **Speed** (2026-11-30): the same results on every test card, the work about 1.9 times faster (24 test photos in about 208 s of work against 399 s, both in the foreground after a restart; naming 3.4 → 2.2 s a photo, the check about 1.8 → 0.9 s a card; 1.45 times with the machine busy), and the scan goes on behind the dashboard's other pages, shown in the menu's "Running" list.
   - **How:** the padded run only when naming; the text boxes scored on their bounding box; the visual check on 4 workers; 4 cards checked at once, those with other prints first; one check job over every photo; the text models warmed on open.
   - **Decided with the user:** exact speed-ups only (B and C below wait for the new numbers); the scan keeps running behind other pages (option D) and shows under "Running", like exports and Selling checks.
   - **Measured:** the GPU itself is what's slow (no fixed cost, no CPU fallback), and onnxruntime's native WebGPU build was no faster than JSEP (SCANNER_DEV §6).
@@ -53,7 +53,7 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
 
 ### 1. Speed of the check
 
-**Today** (SCANNER_DEV §1): about 1.3 s a card in all, several at once. What's left is the GPU's text reading, compute-bound on the test machine's integrated GPU: per card, the text detection about 0.33 s and the first Latin reading 0.6–1 s; the visual check runs beside it on 4 workers.
+**Today** (SCANNER_DEV §1): about 0.9 s a card in all, several at once. What's left is the GPU's text reading, compute-bound on the test machine's integrated GPU: per card, the text detection about 0.33 s and the first Latin reading 0.6–1 s; the visual check runs beside it on 4 workers.
 
 **The options left all change the results slightly**, so each needs measuring again in the trainer (`verify prints`, `verify labelled-languages`, `verify languages`) and the user's go:
 - **B. The candidates' pictures aligned onto one of them,** instead of pair by pair: 11 alignments instead of 21 with 6 pictures. The visual check is beside the GPU's work now, so it matters mostly at the end of a scan.

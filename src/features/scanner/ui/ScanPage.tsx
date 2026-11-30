@@ -530,7 +530,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
             </Group>
             <Group gap="md">
               <Tooltip
-                label="Read each card: its bottom line and text give the right print among reprints with the same artwork, and its language (about 1.3 s a card on a graphics card). Or take every card to be in one language: faster, and the prints among same-art reprints are left to you."
+                label="Read each card: its bottom line and text give the right print among reprints with the same artwork, and its language (about 1 s a card on a graphics card). Or take every card to be in one language: faster, and the prints among same-art reprints are left to you."
                 multiline
                 w={340}
               >

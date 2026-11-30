@@ -66,13 +66,13 @@
   - Of the 60 misses, 53 come out English, mostly by reading nothing at 450 px. 7 give a wrong language (Portuguese as French 3 times, traditional as simplified Chinese twice, Spanish as French and Japanese as Chinese once each).
   - The bottom line's code, when read after the set code, was right every time: 460 foreign pictures, 312 labelled cards.
 
-**Time, in the user's Chrome** (a laptop's Radeon 680M, integrated; measured 2026-11-30 in the foreground, the old and new builds on the same 24 test photos, 175 cards):
+**Time, in the user's Chrome** (a laptop's Radeon 680M, integrated; measured 2026-11-30 after a restart, in the foreground, the old and new builds on the same 24 test photos, 175 cards; the same morning, with the machine busy, everything took longer and the gain was 1.45 times):
 - **Opening:** ready about 8 s after a reload, with the files installed. The first download of the models and index (181 MB) took 9.5 s; the OCR files add about 13 MB. The text models are warmed then, once no photo waits.
-- **Finding and naming:** 3.3 s per photo (4.5 s before the speed work): the rows show then.
-- **The check:** about 1.3 s per card in all, several cards at once (2.1 s per card one at a time before).
+- **Finding and naming:** 2.2 s per photo (3.4 s before the speed work): the rows show then.
+- **The check:** about 0.9 s per card in all, several cards at once (1.8 s per card one at a time before).
   - What's left is the GPU's text reading: per card, the text detection about 0.33 s and the first Latin reading 0.6–1 s, compute-bound (the GPU kernels' own time adds up to it).
   - The visual check (on the 58 of 175 cards that need it) runs on 4 workers beside it: 6 pictures in 4.0 s instead of 10.9 s.
-- **The whole run:** 24 photos in 389 s against 529 s before, Playwright's upload of the photos (about 19 s per 6) included in both.
+- **The whole run:** 24 photos in about 208 s of work against about 399 s before (1.9 times faster; 251–256 s and 441 s with Playwright's upload of the photos, about 10 s per 6).
 - **On the Scanner page:** 6 photos (24 cards) read 74 s after they were added. With the dashboard tab in the background it's no slower (the page doesn't draw).
 - **Export:** a real one to a private test binder was checked by the export itself: all 18 copies in the binder, a French one included, nothing else changed.
 
