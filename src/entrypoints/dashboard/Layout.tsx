@@ -19,9 +19,9 @@ type NavIcon = typeof IconHistory | string;
 /** Each feature contributes a section to the navbar. Its settings go in a section of the global Settings page. */
 const NAV: { label: string; icon: typeof IconCash; links: { to: string; label: string; icon: NavIcon }[] }[] = [
   {
-    label: 'Selling',
+    label: 'Market',
     icon: IconCash,
-    links: [{ to: '/f2f/runs', label: 'F2F', icon: f2fIcon }],
+    links: [{ to: '/f2f/runs', label: 'Selling to F2F', icon: f2fIcon }],
   },
   {
     label: 'Collection',
