@@ -8,7 +8,7 @@ import type { ExportItem } from '@/lib/export/types';
 import { sameName } from './labels';
 import { nameFirst } from './name-check';
 import { confidence, type CardMatch, type Confidence, type MethodResult } from './pipeline';
-import { candidates, type PrintDecision, type PrintHow } from './print-check';
+import { candidates, printed, type PrintHow } from './print-check';
 import type { PrintInfo } from './reference';
 import { needsCheck } from './scan-queue';
 import type { StoredCard, StoredPhoto } from './scan-session';
@@ -86,19 +86,44 @@ export function pickerPrints(c: StoredCard, prints: readonly PrintInfo[]): { sam
 const DECIDED: PrintHow[] = ['only print', 'read', 'read + checked', 'checked', 'checked: kept'];
 
 /**
- * The picture check agreeing with the search ("checked: kept") decides the print only with at least this lead: below
- * it the prints' pictures look alike, and the search's pick among same-art prints is little better than a guess
- * (Odric, 2026-11-30: a corner moved a few pixels turned the search's pick to The List's print, the check "agreed" by
- * 0.002, and the card showed as sure). Measured on every labelled photo (302 cards with same-art prints): kept
- * under 0.015, 19 of 27 right; from 0.015 to 0.08, 25 of 25. At 0.02, 33 cards turn orange, 8 of them wrong.
+ * The picture alone makes a print sure only from a big lead (the user's choice, 2026-11-30): between same-art prints it
+ * compares the Scryfall pictures where they differ, and that's mostly the scans themselves (colour, sharpness, the
+ * text's exact place), not what tells the prints apart (the set symbol, the collector line, a stamp), unless their
+ * frames really differ (The List's reprint of an old card, a borderless print: leads of 0.35 to 0.84, all right).
+ * Measured on every labelled photo (302 cards with same-art prints): 233 showed as sure, 15 of them wrong (Suffer the
+ * Past taken for C21 from its rules text, Odric for The List's from a hair's lead, promo stamps up to a 0.164 lead,
+ * Path of Ancestry at 0.33 with its print not among the candidates); with these rules 129 do, none wrong, and 104 more
+ * need a look (89 of them right).
  */
-export const KEPT_LEAD = 0.02;
+const ALONE: PrintHow[] = ['checked', 'checked: kept'];
+/** The picture check's lead from which its choice alone is sure. */
+export const ALONE_LEAD = 0.4;
+/** Under this height in the photo (pixels), a number read on the bottom line may be misread (Artisan of Kozilek at 318). */
+export const MIN_READ_PX = 400;
 
-/** The check decided the print (it's shown as sure), else the user should look. */
-export function printDecided(d: PrintDecision | undefined): boolean {
-  if (!d || !DECIDED.includes(d.how)) return false;
-  return d.how !== 'checked: kept' || (d.margin ?? 0) >= KEPT_LEAD;
+/**
+ * Why a print the check decided still needs a look (it isn't shown as sure), or null:
+ * - 'picture': only the picture check chose it (nothing read on the bottom line agreed), by less than ALONE_LEAD;
+ * - 'twin': the bottom line left several prints and the picture chose, but another one shows the same collector line
+ *   (the promo-stamped print of a set, The List's of the original): only a stamp or an icon tells them apart;
+ * - 'small': read on the bottom line of a card too small in the photo to trust the reading.
+ */
+export function printDoubt(c: StoredCard): 'picture' | 'twin' | 'small' | null {
+  const d = c.check?.print;
+  if (!d || !DECIDED.includes(d.how)) return null;
+  if (ALONE.includes(d.how) && (d.margin ?? 0) < ALONE_LEAD) return 'picture';
+  const more = c.result.more ?? c.result.candidates;
+  const pick = more[d.pick];
+  if (d.how === 'read + checked' && pick) {
+    const line = printed(pick).join(' ');
+    if (sameArtPrints(c).some((i) => i !== d.pick && printed(more[i]).join(' ') === line)) return 'twin';
+  }
+  if (d.how === 'read' && c.heightPx < MIN_READ_PX) return 'small';
+  return null;
 }
+
+/** The check decided the print, and it can be trusted (it's shown as sure); else the user should look. */
+export const printDecided = (c: StoredCard): boolean => !!c.check?.print && DECIDED.includes(c.check.print.how) && !printDoubt(c);
 
 /**
  * How sure the name is (the tuned model's limits, pipeline.ts), its lead taken over the first other name among the
@@ -116,7 +141,7 @@ export function nameConfidence(r: MethodResult): Confidence {
  * - 'user': the user corrected it;
  * - 'pending': its check is still to come (`checking`: the scan reads its cards);
  * - 'sure': the name is sure (or its set code and number were read on the card), and its print decided (the only
- *   print with that artwork, read on the card, or the picture check);
+ *   print with that artwork, or read on the card: printDoubt);
  * - 'review': the name needs a look, or the print is unsure (or not checked among several same-art prints);
  * - 'unknown': no good match.
  */
@@ -130,7 +155,7 @@ export function cardStatus(c: StoredCard, opts: { checking?: boolean } = {}): Ca
   const name = read ? (read === 'code' ? 'sure' : 'review') : nameConfidence(c.result);
   if (name !== 'sure') return name;
   if (sameArtPrints(c).length < 2) return 'sure';
-  return printDecided(c.check?.print) ? 'sure' : 'review';
+  return printDecided(c) ? 'sure' : 'review';
 }
 
 /**

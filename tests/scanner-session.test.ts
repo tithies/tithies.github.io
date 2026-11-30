@@ -1,5 +1,5 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, nameDoubt, pickerPrints, sameArtPrints, toExportItems } from '@/features/scanner/scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, nameDoubt, pickerPrints, printDoubt, sameArtPrints, toExportItems } from '@/features/scanner/scan-export';
 import { needsCheck, nextJob, shouldYield } from '@/features/scanner/scan-queue';
 import { addSessionPhotos, clearScannerSession, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
@@ -115,9 +115,10 @@ describe('scanned cards as a list', () => {
     expect(cardStatus(card(1, { edit: { lang: 'fr' } }), { checking: true })).toBe('user');
     expect(cardStatus(card(1, { check: { print: { pick: 1, how: 'read' }, ms: 1, times: {} } }))).toBe('sure');
     expect(cardStatus(card(1, { check: { print: { pick: 0, how: 'unsure' }, ms: 1, times: {} } }))).toBe('review');
-    // The picture check agreeing with the search: sure only with a real lead.
+    // The picture check alone (agreeing with the search or not) makes a print sure only from a 0.4 lead.
     expect(cardStatus(card(1, { check: { print: { pick: 0, how: 'checked: kept', margin: 0.002 }, ms: 1, times: {} } }))).toBe('review');
-    expect(cardStatus(card(1, { check: { print: { pick: 0, how: 'checked: kept', margin: 0.06 }, ms: 1, times: {} } }))).toBe('sure');
+    expect(cardStatus(card(1, { check: { print: { pick: 1, how: 'checked', margin: 0.3 }, ms: 1, times: {} } }))).toBe('review');
+    expect(cardStatus(card(1, { check: { print: { pick: 1, how: 'checked', margin: 0.6 }, ms: 1, times: {} } }))).toBe('sure');
     expect(cardStatus(card(1, { result: result([hit('m3c', '213', 0.86), hit('otc', '168', 0.8, { art: 2 })]) }))).toBe('sure');
     expect(cardStatus(card(1, { result: result([hit('m3c', '213', 0.45)]) }))).toBe('review');
     expect(cardStatus(card(1, { result: result([hit('m3c', '213', 0.2)]) }))).toBe('unknown');
@@ -127,6 +128,26 @@ describe('scanned cards as a list', () => {
     const many = (other: number) => ({ candidates: reprints, more: [...reprints, hit('x', '1', other, { name: 'Other card', art: 3 })], margin: 0.037, turned: false });
     expect(cardStatus(card(1, { result: many(0.5), check: { print: { pick: 0, how: 'read' }, ms: 1, times: {} } }))).toBe('sure');
     expect(cardStatus(card(1, { result: many(0.82), check: { print: { pick: 0, how: 'read' }, ms: 1, times: {} } }))).toBe('review');
+  });
+
+  it('trusts the bottom line, not the picture alone, nor twins or a small card’s reading', () => {
+    const decided = (pick: number, how: 'checked' | 'checked: kept' | 'read' | 'read + checked', v: Partial<StoredCard> = {}, margin = 0.3) => ({ check: { print: { pick, how, margin }, ms: 1, times: {} }, ...v });
+    expect(printDoubt(card(1, decided(1, 'checked')))).toBe('picture');
+    expect(printDoubt(card(1, decided(0, 'checked: kept')))).toBe('picture');
+    // From a big lead the frames really differ (The List's reprint of an old card): the picture decides.
+    expect(printDoubt(card(1, decided(1, 'checked', {}, 0.45)))).toBe(null);
+    expect(printDoubt(card(1, decided(1, 'read')))).toBe(null);
+    expect(cardStatus(card(1, decided(1, 'read')))).toBe('sure');
+    // A promo-stamped print shows its set's collector line ("DSK 32"), and The List's print the original's ("JMP 7"):
+    // the bottom line leaves both, and the picture can't tell them apart.
+    const promo = result([hit('dsk', '32', 0.86), hit('pdsk', '32p', 0.85), hit('fdn', '9', 0.8)]);
+    expect(printDoubt(card(1, { result: promo, ...decided(0, 'read + checked') }))).toBe('twin');
+    const list = result([hit('plst', 'JMP-7', 0.86), hit('jmp', '7', 0.85)]);
+    expect(printDoubt(card(1, { result: list, ...decided(1, 'read + checked') }))).toBe('twin');
+    // Read, then compared between prints with different collector lines: sure.
+    expect(printDoubt(card(1, { result: result([hit('m3c', '213', 0.86), hit('tdc', '216', 0.83), hit('otc', '7', 0.8)]), ...decided(1, 'read + checked') }))).toBe(null);
+    // A small card's reading.
+    expect(printDoubt(card(1, { heightPx: 320, ...decided(1, 'read') }))).toBe('small');
   });
 
   it('says when the card itself is in doubt, with the other cards it may be', () => {

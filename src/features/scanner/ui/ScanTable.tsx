@@ -5,7 +5,7 @@ import type { Finish } from '@/lib/cards/types';
 import { scryfallImage } from '@/lib/f2f/links';
 import { finishLabel } from '@/lib/format';
 import { CardThumb } from '@/lib/ui/CardThumb';
-import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, listed, nameDoubt, printDecided, sameArtPrints, type CardStatus } from '../scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, listed, nameDoubt, printDoubt, sameArtPrints, type CardStatus } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard, StoredPhoto } from '../scan-session';
 
@@ -27,10 +27,19 @@ export function CardNumber({ n, color, busy }: { n: number; color: string; busy:
 const LANGUAGES = Object.entries(LANGUAGE_LABELS).map(([value, label]) => ({ value, label }));
 
 /** How the card's print was found, and the text behind it. */
+/** Why a decided print still needs a look, for its row. */
+const DOUBT_DETAIL = {
+  picture: 'Chosen from the picture only: its bottom line couldn’t be read, and its prints look alike. It’s usually right: check the set symbol, the bottom line and any stamp.',
+  twin: 'A promo-stamped or The List version of this print looks the same in the photo: check for a stamp in the art or the List’s icon at the bottom left.',
+  small: 'The card is small in the photo, so its bottom line may be misread: check its set symbol and bottom line, or take a closer photo.',
+};
+
 function printHow(c: StoredCard, checking: 'now' | 'waiting' | 'off'): { text: string; color?: string; detail?: string } {
   if (c.edit?.print) return { text: 'Picked by you', color: 'blue' };
   const p = c.check?.print;
   const read = p?.read?.text ? `Read: “${p.read.text.slice(-60)}”` : undefined;
+  const doubt = printDoubt(c);
+  if (doubt) return { text: 'Unsure: check the print', color: 'orange', detail: DOUBT_DETAIL[doubt] };
   if (p) {
     switch (p.how) {
       case 'only print':
@@ -41,8 +50,6 @@ function printHow(c: StoredCard, checking: 'now' | 'waiting' | 'off'): { text: s
         return { text: 'Read, then compared', detail: read };
       case 'checked':
       case 'checked: kept':
-        // Agreeing with the search by a hair says nothing: its prints look alike.
-        if (!printDecided(p)) return { text: 'Unsure: pick the print', color: 'orange', detail: 'Its prints look alike in the photo: check the set symbol, the bottom line and any stamp.' };
         return { text: 'Compared with the prints', detail: p.margin !== undefined ? `Lead ${p.margin.toFixed(3)}` : undefined };
       case 'unsure':
         return { text: 'Unsure: pick the print', color: 'orange', detail: read };

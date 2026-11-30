@@ -67,8 +67,12 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
 
 ### 2. Prints the check still misses
 
-- **Promo stamps and The List:** 8 of the 11 prints still wrong on the test photos are promo-stamped prints or The List's prints, which the visual check keeps as the regular one. If they matter, the next step is a trained same-art verifier at high resolution, on the PC (its own plan).
-- **Small cards:** under about 400 px tall, the number can be misread (Artisan of Kozilek at 318 px went wrong). A minimum card height for reading would keep the search's choice there; measured again in the trainer.
+Since 2026-11-30 a print chosen from the picture alone shows in orange below a 0.40 lead (SCANNER_DEV §2): green is right, but 104 of the 302 labelled same-art cards need a look, 89 of them already right. **Part 2, the user's plan: make those picks right, so they can be green again.** Each changes results, so each is measured in the trainer (`verify prints`) with the user's go:
+- **A stamp check for promo-stamped and The List's prints** (the special training, its own plan): the stamp sits in the art's bottom corner, The List's icon at the card's bottom left. A small model looking only there, trained on Scryfall's pictures of regular, promo and List versions (no labelled photos needed), on the PC. 8 of the 15 wrong-but-green prints were promo stamps, 1 The List.
+- **The copyright year:** "© 2024" on the bottom line's right part (not read today: the reader keeps its left part) tells M3C from C21 (Suffer the Past). Needs each set's release year on the page and in the trainer.
+- **Better bottom-line reading:** read the bottom band from the full-resolution photo, and try a slightly larger outline when nothing is read (Path of Ancestry reads "C 0423" from its labelled corners, nothing from the detector's).
+- **A print read beyond the 20 closest:** Path of Ancestry's print (CMM #423) isn't among them (lands have dozens of same-art prints); a set code and number read on the bottom line could take any print of that name.
+- **Small cards:** under about 400 px tall, the number can be misread (Artisan of Kozilek at 318 px); they show orange now.
 
 ### 3. The Scanner page
 
@@ -93,6 +97,6 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
 ## Open decisions
 
 1. **Speed:** whether any of options B, C, E, F (section 1) is worth measuring.
-2. **Promo and List prints:** whether they're worth a trained verifier (section 2).
+2. **Part 2 (section 2):** the user wants it, later, for promo-stamped and The List's prints above all.
 
 **Prices** for token estimates: Opus 5.5 list prices, $20 per million output tokens, $5 per million cache writes, $0.20 per million cache reads. Actual billing depends on the plan.

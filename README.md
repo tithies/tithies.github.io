@@ -128,7 +128,7 @@ The export is reusable by other pages: `src/lib/export/` (export list, dialog, p
 
 **How it decides.**
 - **The card:** its picture against every print's (Scryfall's, about 105,000 pictures), with a model trained for it. When the picture isn't sure (a foil's shine, a toploader, a half-covered card), the card's own text can name another of the closest matches: its set code and collector number, or its name line. The row then says *Name read on the card*.
-- **The print among reprints with the same artwork:** the bottom line's set code and collector number when they're readable; otherwise a comparison with each candidate's picture, only where those pictures differ. When neither decides, the row says *Unsure: pick the print*.
+- **The print among reprints with the same artwork:** the bottom line's set code and collector number when they're readable; otherwise a comparison with each candidate's picture picks the likeliest print, shown in orange (*Unsure: check the print*): it's usually right, but only the bottom line, or a clearly different frame, makes a print sure. When nothing decides, the row says *Unsure: pick the print*.
 - **The language:** the card's own words (type line, rules text), its script (Japanese, Korean, Russian, Chinese), the bottom line's language code, or its printed name; English when nothing is readable.
 - On 33 test photos (199 cards): 98.5 % of the cards named right, 91.5 % of the prints; no English card read as another language.
 
