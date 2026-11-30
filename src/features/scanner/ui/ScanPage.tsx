@@ -280,6 +280,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const [editing, setEditing] = useState(0);
   /** Cards being named again (photo id:number). */
   const [renaming, setRenaming] = useState<ReadonlySet<string>>(new Set());
+  /** Their new outlines (photo id:number), drawn at once while they're named again. */
+  const [moved, setMoved] = useState<ReadonlyMap<string, Quad>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const urlOf = useBlobUrls();
@@ -392,7 +394,10 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     const my = gen.current;
     const key = `${p.id}:${n}`;
     setEditing((k) => k + 1);
-    if (n !== null) setRenaming((s) => new Set(s).add(key));
+    if (n !== null) {
+      setRenaming((s) => new Set(s).add(key));
+      setMoved((m) => new Map(m).set(key, quad));
+    }
     let id: string | null = null;
     try {
       id = (await loadPhoto(engine, p.blob)).id;
@@ -418,6 +423,11 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         setEditing((k) => k - 1);
         setRenaming((s) => {
           const next = new Set(s);
+          next.delete(key);
+          return next;
+        });
+        setMoved((m) => {
+          const next = new Map(m);
           next.delete(key);
           return next;
         });
@@ -469,6 +479,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setShownId(null);
     setSelected(null);
     setRenaming(new Set());
+    setMoved(new Map());
     setEditing(0);
     await clearScannerSession();
   };
@@ -527,9 +538,10 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     () =>
       (shown?.cards ?? []).map((c) => {
         const pr = chosenPrint(c);
-        return { id: String(c.n), name: pr?.name ?? '?', set: pr?.set, cn: pr?.cn, quad: c.quad, hidden: !listed(c) };
+        // A moved outline stays where it was dropped while the card is named again.
+        return { id: String(c.n), name: pr?.name ?? '?', set: pr?.set, cn: pr?.cn, quad: moved.get(`${shown!.id}:${c.n}`) ?? c.quad, hidden: !listed(c) };
       }),
-    [shown],
+    [shown, moved],
   );
   const colorOf = (l: LabelCard) => {
     const c = shown?.cards.find((x) => String(x.n) === l.id);
