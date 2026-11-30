@@ -134,7 +134,7 @@ The export is reusable by other pages: `src/lib/export/` (export list, dialog, p
 
 **Kept until cleared.** The scan (photos, cards, corrections) stays in the browser until **Clear scan**, so a reload loses nothing. Settings → Stored data lists it as *Scanner photos*. The Scanner runs in one tab at a time: another tab waits, and takes over when the first one closes.
 
-**Limits.**
+**Limits** (the Scanner page lists them too: hover *Known limitations* by its title).
 - Foil isn't detected: set it per row.
 - Promo-stamped prints and The List's prints are often taken for the regular print: pick them.
 - Cards under about 400 px tall in the photo may get the wrong print; mostly covered cards may be missed or misnamed.

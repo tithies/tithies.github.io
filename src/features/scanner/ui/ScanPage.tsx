@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Box, Button, Card, Center, Group, Image, Kbd, Loader, Modal, Progress, Stack, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Card, Center, Group, Image, Kbd, List, Loader, Modal, Progress, Stack, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconAlertTriangle, IconArrowRight, IconCamera, IconCheck, IconHourglass, IconPhotoOff, IconPhotoPlus, IconPlus, IconRefresh, IconSend, IconTrash, IconX } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
@@ -147,6 +147,45 @@ function PhotoStateIcon({ state }: { state: PhotoState }) {
     <ThemeIcon color={color} radius="xl" size={28} style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', boxShadow: '0 0 0 2px rgba(0, 0, 0, 0.35)' }}>
       {icon}
     </ThemeIcon>
+  );
+}
+
+/** What the Scanner doesn't handle well yet (README "Limits"), shown on hover of "Known limitations". */
+const LIMITS = [
+  'Promo-stamped prints (prerelease, promo packs) and The List’s prints are often taken for the regular print: look for the stamp in the art or the List’s icon at the bottom left, and pick the print.',
+  'Foil isn’t detected: set the finish on each row.',
+  'Cards small in the photo (under about 400 pixels tall) or mostly covered by others may get the wrong print or name, or be missed: take a closer photo.',
+];
+
+function KnownLimits() {
+  return (
+    <Tooltip
+      multiline
+      w={380}
+      withinPortal
+      events={{ hover: true, focus: true, touch: true }}
+      label={
+        <Stack gap={4}>
+          <Text size="sm" fw={600}>
+            Not handled well yet
+          </Text>
+          <List size="sm" spacing={4}>
+            {LIMITS.map((l) => (
+              <List.Item key={l}>{l}</List.Item>
+            ))}
+          </List>
+        </Stack>
+      }
+    >
+      <UnstyledButton aria-label="Known limitations of the Scanner">
+        <Group gap={4} wrap="nowrap">
+          <IconAlertTriangle size={16} color="var(--mantine-color-red-6)" />
+          <Text size="sm" fw={600} c="red.6">
+            Known limitations
+          </Text>
+        </Group>
+      </UnstyledButton>
+    </Tooltip>
   );
 }
 
@@ -561,7 +600,10 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     <Stack style={visible ? undefined : { display: 'none' }}>
       <Group justify="space-between" align="flex-end">
         <Stack gap={2}>
-          <Title order={2}>Scanner</Title>
+          <Group gap="md" align="center">
+            <Title order={2}>Scanner</Title>
+            <KnownLimits />
+          </Group>
           <Text size="sm" c="dimmed">
             Photos of your cards: each card is found and named, its print and language read, then you add them to your collection or a binder.
           </Text>
