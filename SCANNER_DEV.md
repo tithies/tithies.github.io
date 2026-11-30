@@ -181,6 +181,7 @@
   - **red:** not recognized;
   - **blue:** corrected by the user.
 - **Corrections are final:** a check or a re-naming saves a card with its current corrections (`updateSessionCard`, `putSessionCard`, in transactions).
+- **The photo** (`ui/LabelEditor.tsx`, `ui/photo-view.ts`, both pages) works like a map: a frame as tall as the photo at the page's width, at most 70 % of the window; "Fit" shows the whole photo; the mouse wheel zooms around the pointer (at the fit, scrolling down scrolls the page); dragging moves it (a press that moves under 4 px stays a click); − and + zoom ×1.5 around the middle, up to 8 times the fit. A card selected off screen (from the table) comes to the middle.
 - **Outlines:** a dragged corner, or a missed card's 4 corners (A), load the photo at full resolution, then `nameQuads` and `checkCard`.
 - **Pick print:** the same-art candidates first (from the top 20, a group only from two up), then every other print of that name in the index with the chosen one first, then any card (`pickerPrints` in `scan-export.ts`). The chosen print is always shown. The card search (`print-search.ts`, also the labels table's) takes words of the name, set code, set name, number, language or face in any order, each starting a word; names starting with the first word first, then shorter names.
 - **Export:**
@@ -286,7 +287,7 @@ Real photos only help the models once each card has its corners and its print. T
   - **Add a card** (A): click its 4 corners, in any order.
   - **Remove a junk shape** (Del), or **turn a card 180°**.
   - **Print:** from the top 5, from any print of the index (search), or a card not there (name, set, number).
-  - **Helpers:** "Checked", "Mostly hidden", "Mark all checked", "Next photo to check" (N), zoom (fit, 2×, 4×).
+  - **Helpers:** "Checked", "Mostly hidden", "Mark all checked", "Next photo to check" (N); the photo zooms like the Scanner page's (below).
 - **Colours:** checked = blue; otherwise the confidence colour; mostly hidden = dashed.
 - **Saving:**
   - drafts are saved in the browser as you go (`labels` table of `tithies-scanner`);

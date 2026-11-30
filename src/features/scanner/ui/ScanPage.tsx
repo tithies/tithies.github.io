@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Box, Button, Card, Center, Group, Image, Kbd, Loader, Modal, Progress, SegmentedControl, Stack, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Card, Center, Group, Image, Kbd, Loader, Modal, Progress, Stack, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconArrowRight, IconCamera, IconCheck, IconHourglass, IconPhotoOff, IconPhotoPlus, IconPlus, IconRefresh, IconSend, IconTrash, IconX } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
@@ -276,7 +276,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const [shownId, setShownId] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
-  const [zoom, setZoom] = useState('1');
   const [picking, setPicking] = useState<number | null>(null);
   const [editing, setEditing] = useState(0);
   /** Cards being named again (photo id:number). */
@@ -739,14 +738,13 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                 <Button size="xs" variant={adding ? 'filled' : 'light'} leftSection={<IconPlus size={14} />} onClick={() => setAdding((a) => !a)}>
                   {adding ? 'Click its 4 corners… (Esc stops)' : 'Add a missed card'} <Kbd ml={4}>A</Kbd>
                 </Button>
-                <SegmentedControl size="xs" value={zoom} onChange={setZoom} data={[{ value: '1', label: 'Fit' }, { value: '2', label: '2×' }, { value: '4', label: '4×' }]} />
               </Group>
             )}
           </Group>
           {shown.status === 'named' ? (
             <>
               <Text size="xs" c="dimmed">
-                Click a card to find its row; drag the corners of the selected one to fix its outline (it's named again).
+                Click a card to find its row; drag the corners of the selected one to fix its outline (it's named again). The mouse wheel zooms, and dragging moves the photo.
               </Text>
               <LabelEditor
                 src={urlOf(shown.blob)}
@@ -764,7 +762,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                   setAdding(false);
                   void outline(shown, quad, null);
                 }}
-                zoom={Number(zoom)}
               />
               <ScanTable
                 photo={shown}

@@ -109,7 +109,6 @@ export function ScannerPage() {
   const [labelSel, setLabelSel] = useState<string | null>(null);
   /** Placing corners: of a new card, or of the card with this id. */
   const [adding, setAdding] = useState<'new' | string | null>(null);
-  const [zoom, setZoom] = useState('1');
   const [naming, setNaming] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const theme = useMantineTheme();
@@ -936,10 +935,6 @@ export function ScannerPage() {
                   <Button size="xs" variant="default" onClick={nextUnchecked}>
                     Next photo to check (N)
                   </Button>
-                  <Stack gap={2}>
-                    <Text size="xs">Zoom</Text>
-                    <SegmentedControl size="xs" value={zoom} onChange={setZoom} data={['1', '2', '4'].map((z) => ({ value: z, label: z === '1' ? 'Fit' : `${z}×` }))} />
-                  </Stack>
                   <Button size="xs" onClick={() => void downloadLabels()}>
                     Download labels.json{notDownloaded ? ` (${notDownloaded} changed)` : ''}
                   </Button>
@@ -971,7 +966,6 @@ export function ScannerPage() {
                   onQuadChange={onQuadChange}
                   adding={!!adding}
                   onAdded={onAdded}
-                  zoom={Number(zoom)}
                 />
                 <LabelsTable
                   cards={shownLabels.cards}

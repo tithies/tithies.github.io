@@ -1,7 +1,14 @@
-import { Box } from '@mantine/core';
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { ActionIcon, Box, Button, Group, Tooltip } from '@mantine/core';
+import { IconMinus, IconPlus } from '@tabler/icons-react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { centroid, orderCorners, type Point, type Quad } from '../geometry';
 import { svgPoints, type LabelCard } from '../labels';
+import { centerOn, clampView, FIT, fitFrame, MAX_ZOOM, onScreen, panBy, ZOOM_STEP, zoomAt, type View } from './photo-view';
+
+/** The frame is at most this share of the window's height, so the table below stays in reach. */
+const MAX_FRAME = 0.7;
+/** A press that moves less than this (screen pixels) is a click, not a drag of the photo. */
+const DRAG_PX = 4;
 
 export interface LabelEditorProps {
   /** Object URL of the photo (the <img> applies its orientation, like the labels' corners). */
@@ -19,8 +26,6 @@ export interface LabelEditorProps {
   /** Clicking corners: 4 clicks give a card's outline. */
   adding: boolean;
   onAdded: (quad: Quad) => void;
-  /** 1 = fit the width; 2, 4 = zoomed in (the box scrolls). */
-  zoom: number;
   /** The number drawn on each card (default: its place in `cards`, from 1). */
   numberOf?: (c: LabelCard, i: number) => number;
   /** Cards still being worked on: a spinning ring around their number. */
@@ -28,12 +33,14 @@ export interface LabelEditorProps {
 }
 
 /**
- * The photo with its labels drawn over it, in the photo's full-resolution pixels (viewBox).
+ * The photo with its labels drawn over it, in the photo's full-resolution pixels (viewBox), in a frame that works
+ * like a map (photo-view.ts): the whole photo at first ("Fit"), the mouse wheel zooms around the pointer, dragging
+ * moves it, and +/− zoom around the middle. Selecting a card off screen (from the table) brings it into view.
  * The selected card is tinted with its colour (a card under the pointer, lighter), and shows its 4 corners as
  * handles to drag, drawn above every outline so a corner over another card can still be grabbed; the card's own
  * top-left corner is the filled one. In "adding" mode, clicks place 4 corners (any order).
  */
-export function LabelEditor({ src, width, height, cards, colorOf, selected, onSelect, onQuadChange, adding, onAdded, zoom, numberOf = (_, i) => i + 1, busy }: LabelEditorProps) {
+export function LabelEditor({ src, width, height, cards, colorOf, selected, onSelect, onQuadChange, adding, onAdded, numberOf = (_, i) => i + 1, busy }: LabelEditorProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ id: string; corner: number; quad: Quad } | null>(null);
   /** The card under the pointer (tinted lighter than the selected one). */
@@ -44,6 +51,92 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   const stroke = Math.max(2, Math.round(Math.max(width, height) / 500));
   const font = Math.max(14, Math.round(Math.max(width, height) / 70));
   const handle = stroke * 4;
+
+  // The frame: as wide as the page, as tall as the photo at that width (at most MAX_FRAME of the window).
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [boxW, setBoxW] = useState(0);
+  const [winH, setWinH] = useState(() => window.innerHeight);
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setBoxW(e.contentRect.width));
+    ro.observe(el);
+    const onResize = () => setWinH(window.innerHeight);
+    window.addEventListener('resize', onResize);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+  const frame = fitFrame(boxW, winH * MAX_FRAME, width, height);
+  const [rawView, setView] = useState<View>(FIT);
+  const view = clampView(rawView, frame);
+  // The latest frame and view, for the wheel's listener (added once, not passive, to keep the page from scrolling).
+  const live = useRef({ frame, view });
+  live.current = { frame, view };
+  // A new photo starts whole.
+  useEffect(() => setView(FIT), [src]);
+
+  // The mouse wheel zooms around the pointer; at the fit, scrolling down goes on scrolling the page.
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const { frame: f, view: v } = live.current;
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * f.boxH : e.deltaY;
+      if (!dy || (dy > 0 && v.z <= 1)) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const cx = e.clientX - r.left - el.clientLeft;
+      const cy = e.clientY - r.top - el.clientTop;
+      setView((cur) => zoomAt(cur, live.current.frame, Math.exp(-dy * 0.002), cx, cy));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // Dragging the photo moves it (a press that hardly moves stays a click).
+  const pan = useRef<{ id: number; sx: number; sy: number; from: View; moved: boolean } | null>(null);
+  const [panning, setPanning] = useState(false);
+  /** A drag just moved the photo: the click ending it selects nothing and places no corner. */
+  const panned = useRef(false);
+  const downPan = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || drag) return;
+    pan.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, from: view, moved: false };
+  };
+  const movePan = (e: PointerEvent<HTMLDivElement>) => {
+    const p = pan.current;
+    if (!p || p.id !== e.pointerId) return;
+    const dx = e.clientX - p.sx;
+    const dy = e.clientY - p.sy;
+    if (!p.moved) {
+      if (Math.hypot(dx, dy) < DRAG_PX) return;
+      p.moved = true;
+      setPanning(true);
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    setView(panBy(p.from, frame, dx, dy));
+  };
+  const upPan = () => {
+    if (pan.current?.moved) {
+      panned.current = true;
+      setTimeout(() => (panned.current = false), 0);
+    }
+    pan.current = null;
+    setPanning(false);
+  };
+  const zoomBy = (factor: number) => setView((cur) => zoomAt(cur, frame, factor, frame.boxW / 2, frame.boxH / 2));
+
+  // A card selected off screen (from the table) comes to the middle.
+  useEffect(() => {
+    const c = cards.find((x) => x.id === selected && x.quad);
+    const { frame: f, view: v } = live.current;
+    if (!c || v.z <= 1) return;
+    const m = centroid(c.quad!);
+    const at = onScreen(v, f, width, m.x, m.y);
+    if (at.x < 0 || at.y < 0 || at.x > f.boxW || at.y > f.boxH) setView(centerOn(v, f, width, m.x, m.y));
+    // Only when the selection changes (not as the photo moves).
+  }, [selected]);
 
   const toPhoto = (e: { clientX: number; clientY: number }): Point => {
     const svg = svgRef.current!;
@@ -71,6 +164,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   };
 
   const clickPhoto = (e: MouseEvent) => {
+    if (panned.current) return;
     if (!adding) {
       onSelect(null);
       return;
@@ -88,13 +182,29 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   }, [adding]);
 
   return (
-    <Box style={{ overflow: 'auto', maxHeight: zoom > 1 ? '80vh' : undefined, border: '1px solid var(--mantine-color-default-border)' }}>
-      <div style={{ position: 'relative', width: `${zoom * 100}%`, lineHeight: 0 }}>
-        <img src={src} alt="" style={{ width: '100%', height: 'auto', display: 'block', userSelect: 'none' }} draggable={false} />
+    <Box
+      ref={boxRef}
+      pos="relative"
+      onPointerDown={downPan}
+      onPointerMove={movePan}
+      onPointerUp={upPan}
+      onPointerCancel={upPan}
+      style={{
+        height: frame.boxH || undefined,
+        overflow: 'hidden',
+        border: '1px solid var(--mantine-color-default-border)',
+        background: 'var(--mantine-color-default-hover)',
+        cursor: panning ? 'grabbing' : view.z > 1 && !adding ? 'grab' : undefined,
+        touchAction: 'none',
+        userSelect: 'none',
+      }}
+    >
+      <div style={{ position: 'absolute', left: 0, top: 0, width: frame.baseW * view.z, height: frame.baseH * view.z, transform: `translate(${view.x}px, ${view.y}px)`, lineHeight: 0 }}>
+        <img src={src} alt="" style={{ width: '100%', height: '100%', display: 'block', userSelect: 'none' }} draggable={false} />
         <svg
           ref={svgRef}
           viewBox={`0 0 ${width} ${height}`}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: adding ? 'crosshair' : 'default', touchAction: 'none' }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: adding ? 'crosshair' : 'inherit', touchAction: 'none' }}
           onClick={clickPhoto}
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
@@ -120,7 +230,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
                   onPointerEnter={() => setHovered(c.id!)}
                   onPointerLeave={() => setHovered((h) => (h === c.id ? null : h))}
                   onClick={(e) => {
-                    if (adding) return;
+                    if (adding || panned.current) return;
                     e.stopPropagation();
                     onSelect(isSel ? null : c.id!);
                   }}
@@ -171,6 +281,26 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
           )}
         </svg>
       </div>
+      {/* Like a map's: zoom out and in around the middle, and back to the whole photo. */}
+      <Group gap={6} style={{ position: 'absolute', right: 8, bottom: 8 }} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+        <Tooltip label="Show the whole photo" withinPortal>
+          <Button size="compact-sm" variant="default" onClick={() => setView(FIT)} disabled={view.z <= 1}>
+            Fit
+          </Button>
+        </Tooltip>
+        <ActionIcon.Group>
+          <Tooltip label="Zoom out (or the mouse wheel)" withinPortal>
+            <ActionIcon variant="default" aria-label="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={view.z <= 1}>
+              <IconMinus size={16} />
+            </ActionIcon>
+          </Tooltip>
+          <Tooltip label="Zoom in (or the mouse wheel)" withinPortal>
+            <ActionIcon variant="default" aria-label="Zoom in" onClick={() => zoomBy(ZOOM_STEP)} disabled={view.z >= MAX_ZOOM}>
+              <IconPlus size={16} />
+            </ActionIcon>
+          </Tooltip>
+        </ActionIcon.Group>
+      </Group>
     </Box>
   );
 }

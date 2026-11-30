@@ -1,0 +1,70 @@
+/**
+ * The photo viewer's zoom and pan, like a map: the photo in a frame, "fit" showing all of it (zoom 1), zoomed in
+ * around a point (the mouse wheel, the +/− buttons) and moved by dragging, never past its edges.
+ */
+
+/** How far in, from the fit (8: a 4,000-pixel photo shown about twice its size on a laptop). */
+export const MAX_ZOOM = 8;
+/** One +/− click. */
+export const ZOOM_STEP = 1.5;
+
+/** The frame (its size on screen) and the photo's size in it at the fit, centred. */
+export interface Frame {
+  boxW: number;
+  boxH: number;
+  baseW: number;
+  baseH: number;
+}
+
+/** Zoom (1 = fit) and where the photo's top-left corner is in the frame, in screen pixels. */
+export interface View {
+  z: number;
+  x: number;
+  y: number;
+}
+
+export const FIT: View = { z: 1, x: 0, y: 0 };
+
+/** A frame `boxW` wide for a `width` × `height` photo: as tall as the photo at that width, at most `maxH`. */
+export function fitFrame(boxW: number, maxH: number, width: number, height: number): Frame {
+  if (!boxW || !width || !height) return { boxW, boxH: 0, baseW: 0, baseH: 0 };
+  const boxH = Math.min(maxH, (boxW * height) / width);
+  const s = Math.min(boxW / width, boxH / height);
+  return { boxW, boxH, baseW: width * s, baseH: height * s };
+}
+
+const between = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** The view kept inside the photo: centred along a side smaller than the frame, else no gap at its edges. */
+export function clampView(v: View, f: Frame): View {
+  const z = between(v.z, 1, MAX_ZOOM);
+  const w = f.baseW * z;
+  const h = f.baseH * z;
+  return {
+    z,
+    x: w <= f.boxW ? (f.boxW - w) / 2 : between(v.x, f.boxW - w, 0),
+    y: h <= f.boxH ? (f.boxH - h) / 2 : between(v.y, f.boxH - h, 0),
+  };
+}
+
+/** Zoomed by `factor` around the frame's point (cx, cy): the photo's point there stays there. */
+export function zoomAt(v: View, f: Frame, factor: number, cx: number, cy: number): View {
+  const cur = clampView(v, f);
+  const z = between(cur.z * factor, 1, MAX_ZOOM);
+  return clampView({ z, x: cx - ((cx - cur.x) / cur.z) * z, y: cy - ((cy - cur.y) / cur.z) * z }, f);
+}
+
+/** Moved by (dx, dy) screen pixels from `from`. */
+export const panBy = (from: View, f: Frame, dx: number, dy: number): View => clampView({ ...from, x: from.x + dx, y: from.y + dy }, f);
+
+/** The photo's point (px, py), in photo pixels of a `width`-wide photo: on screen, in the frame. */
+export function onScreen(v: View, f: Frame, width: number, px: number, py: number): { x: number; y: number } {
+  const s = (f.baseW / width) * v.z;
+  return { x: v.x + px * s, y: v.y + py * s };
+}
+
+/** The view with the photo's point (px, py) in the frame's middle (as near as the edges allow). */
+export function centerOn(v: View, f: Frame, width: number, px: number, py: number): View {
+  const s = (f.baseW / width) * v.z;
+  return clampView({ ...v, x: f.boxW / 2 - px * s, y: f.boxH / 2 - py * s }, f);
+}
