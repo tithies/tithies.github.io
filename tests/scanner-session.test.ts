@@ -115,6 +115,9 @@ describe('scanned cards as a list', () => {
     expect(cardStatus(card(1, { edit: { lang: 'fr' } }), { checking: true })).toBe('user');
     expect(cardStatus(card(1, { check: { print: { pick: 1, how: 'read' }, ms: 1, times: {} } }))).toBe('sure');
     expect(cardStatus(card(1, { check: { print: { pick: 0, how: 'unsure' }, ms: 1, times: {} } }))).toBe('review');
+    // The picture check agreeing with the search: sure only with a real lead.
+    expect(cardStatus(card(1, { check: { print: { pick: 0, how: 'checked: kept', margin: 0.002 }, ms: 1, times: {} } }))).toBe('review');
+    expect(cardStatus(card(1, { check: { print: { pick: 0, how: 'checked: kept', margin: 0.06 }, ms: 1, times: {} } }))).toBe('sure');
     expect(cardStatus(card(1, { result: result([hit('m3c', '213', 0.86), hit('otc', '168', 0.8, { art: 2 })]) }))).toBe('sure');
     expect(cardStatus(card(1, { result: result([hit('m3c', '213', 0.45)]) }))).toBe('review');
     expect(cardStatus(card(1, { result: result([hit('m3c', '213', 0.2)]) }))).toBe('unknown');

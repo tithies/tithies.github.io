@@ -8,7 +8,7 @@ import type { ExportItem } from '@/lib/export/types';
 import { sameName } from './labels';
 import { nameFirst } from './name-check';
 import { confidence, type CardMatch, type Confidence, type MethodResult } from './pipeline';
-import { candidates, type PrintHow } from './print-check';
+import { candidates, type PrintDecision, type PrintHow } from './print-check';
 import type { PrintInfo } from './reference';
 import { needsCheck } from './scan-queue';
 import type { StoredCard, StoredPhoto } from './scan-session';
@@ -86,6 +86,21 @@ export function pickerPrints(c: StoredCard, prints: readonly PrintInfo[]): { sam
 const DECIDED: PrintHow[] = ['only print', 'read', 'read + checked', 'checked', 'checked: kept'];
 
 /**
+ * The picture check agreeing with the search ("checked: kept") decides the print only with at least this lead: below
+ * it the prints' pictures look alike, and the search's pick among same-art prints is little better than a guess
+ * (Odric, 2026-11-30: a corner moved a few pixels turned the search's pick to The List's print, the check "agreed" by
+ * 0.002, and the card showed as sure). Measured on every labelled photo (302 cards with same-art prints): kept
+ * under 0.015, 19 of 27 right; from 0.015 to 0.08, 25 of 25. At 0.02, 33 cards turn orange, 8 of them wrong.
+ */
+export const KEPT_LEAD = 0.02;
+
+/** The check decided the print (it's shown as sure), else the user should look. */
+export function printDecided(d: PrintDecision | undefined): boolean {
+  if (!d || !DECIDED.includes(d.how)) return false;
+  return d.how !== 'checked: kept' || (d.margin ?? 0) >= KEPT_LEAD;
+}
+
+/**
  * How sure the name is (the tuned model's limits, pipeline.ts), its lead taken over the first other name among the
  * index's top 20: a card with many reprints fills the top 5 with its own name, and the lead to the 5th says nothing.
  */
@@ -115,7 +130,7 @@ export function cardStatus(c: StoredCard, opts: { checking?: boolean } = {}): Ca
   const name = read ? (read === 'code' ? 'sure' : 'review') : nameConfidence(c.result);
   if (name !== 'sure') return name;
   if (sameArtPrints(c).length < 2) return 'sure';
-  return c.check?.print && DECIDED.includes(c.check.print.how) ? 'sure' : 'review';
+  return printDecided(c.check?.print) ? 'sure' : 'review';
 }
 
 /**

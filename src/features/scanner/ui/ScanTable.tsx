@@ -5,7 +5,7 @@ import type { Finish } from '@/lib/cards/types';
 import { scryfallImage } from '@/lib/f2f/links';
 import { finishLabel } from '@/lib/format';
 import { CardThumb } from '@/lib/ui/CardThumb';
-import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, listed, nameDoubt, sameArtPrints, type CardStatus } from '../scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, listed, nameDoubt, printDecided, sameArtPrints, type CardStatus } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard, StoredPhoto } from '../scan-session';
 
@@ -41,6 +41,8 @@ function printHow(c: StoredCard, checking: 'now' | 'waiting' | 'off'): { text: s
         return { text: 'Read, then compared', detail: read };
       case 'checked':
       case 'checked: kept':
+        // Agreeing with the search by a hair says nothing: its prints look alike.
+        if (!printDecided(p)) return { text: 'Unsure: pick the print', color: 'orange', detail: 'Its prints look alike in the photo: check the set symbol, the bottom line and any stamp.' };
         return { text: 'Compared with the prints', detail: p.margin !== undefined ? `Lead ${p.margin.toFixed(3)}` : undefined };
       case 'unsure':
         return { text: 'Unsure: pick the print', color: 'orange', detail: read };

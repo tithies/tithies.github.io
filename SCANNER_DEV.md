@@ -128,6 +128,8 @@
      - for each pair of pictures, only where they differ (blurred difference above 0.08, inside the card, not where the photo is near white), the photo's windowed correlation (15 × 15) with each;
      - the winner leads every other picture; its margin is its smallest lead.
      - It overrides the search only above 0.04 (the best on the train split): "checked". "checked: kept" when it agrees, "unsure" when it can't decide (the page then asks the user to pick).
+     - **"Kept" is sure only with a lead of 0.02** (`KEPT_LEAD`, `scan-export.ts`; the pick stays, only the colour changes): agreeing by a hair says nothing, since the search's pick among same-art prints is little better than a guess. Measured 2026-11-30 on every labelled photo (302 cards with same-art prints): kept under 0.015, 19 of 27 right; 0.015–0.08, 25 of 25; from 0.08, 48 of 54 (the 6 wrong are promo-stamped and List prints). At 0.02, 33 cards turn orange, 8 of them wrong. Found on Odric: a corner moved a few pixels turned the search's pick to The List's print, the check agreed by 0.002, and the card showed as sure.
+     - The override itself ("checked", green) was right 27 of 35 times there: promo stamps and The List again (section 1, "still wrong").
 - **The language** (`languages.json`, the trainer's word lists):
   1. **Latin words** between 45 % and 90 % of the height:
      - type words (Creature, Créature, Kreatur…) count 3 points, common words (you, vous, Sie…) 1, a word shared by languages is split between them;
