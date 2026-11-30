@@ -116,78 +116,89 @@ export interface VisualCheck {
   pairs: number[][];
 }
 
-/** Compares a card cut-out (RGBA, 672 × 936) with each candidate's picture (RGBA, any size). */
-export function visualCheck(cv: CV, card: Mat, pictures: Mat[], diff = 0.08): VisualCheck {
-  const pics = pictures.map((p) => {
-    if (p.cols === CHECK_W && p.rows === CHECK_H) return p.clone();
-    const r = new cv.Mat();
-    cv.resize(p, r, new cv.Size(CHECK_W, CHECK_H), 0, 0, p.cols > CHECK_W ? cv.INTER_AREA : cv.INTER_LINEAR);
-    return r;
-  });
-  const on = pics.map((p) => align(cv, card, p) ?? card.clone());
-  const lead: number[][] = pics.map(() => []);
-  const pairs: number[][] = [];
-  const kernel = cv.Mat.ones(7, 7, cv.CV_8U);
+/** A candidate's picture at the check's size (672 × 936 RGBA), as a new Mat. */
+export function toCheckSize(cv: CV, p: Mat): Mat {
+  if (p.cols === CHECK_W && p.rows === CHECK_H) return p.clone();
+  const r = new cv.Mat();
+  cv.resize(p, r, new cv.Size(CHECK_W, CHECK_H), 0, 0, p.cols > CHECK_W ? cv.INTER_AREA : cv.INTER_LINEAR);
+  return r;
+}
+
+/**
+ * The check's first step for one picture (at the check's size): the cut-out aligned onto it, the photo's grey there,
+ * and the photo's windowed correlation with the picture (each pair (i, j) reuses picture i's).
+ */
+export function cardOnto(cv: CV, card: Mat, pic: Mat): { photo: Mat; ncc: Mat } {
+  const on = align(cv, card, pic) ?? card.clone();
+  const ga = gray(cv, pic);
   try {
-    for (let i = 0; i < pics.length; i++) {
-      for (let j = i + 1; j < pics.length; j++) {
-        const pbOnA = align(cv, pics[j], pics[i]) ?? pics[j].clone();
-        const ga = gray(cv, pics[i]);
-        const gb = gray(cv, pbOnA);
-        const photo = gray(cv, on[i]);
-        const d = new cv.Mat();
-        const mask = new cv.Mat(CHECK_H, CHECK_W, cv.CV_8U);
-        const dil = new cv.Mat();
-        let nccA: Mat | null = null;
-        let nccB: Mat | null = null;
-        try {
-          cv.absdiff(ga, gb, d);
-          cv.GaussianBlur(d, d, new cv.Size(0, 0), 2);
-          const D = d.data32F as Float32Array;
-          const P = photo.data32F as Float32Array;
-          const M = mask.data as Uint8Array;
-          const y0 = Math.floor(0.02 * CHECK_H);
-          const y1 = Math.floor(0.98 * CHECK_H);
-          const x0 = Math.floor(0.03 * CHECK_W);
-          const x1 = Math.floor(0.97 * CHECK_W);
-          for (let y = 0; y < CHECK_H; y++) {
-            for (let x = 0; x < CHECK_W; x++) {
-              const o = y * CHECK_W + x;
-              M[o] = y >= y0 && y < y1 && x >= x0 && x < x1 && D[o] > diff && P[o] < 0.93 ? 1 : 0;
-            }
-          }
-          cv.dilate(mask, dil, kernel);
-          const DM = dil.data as Uint8Array;
-          let n = 0;
-          for (let o = 0; o < DM.length; o++) n += DM[o];
-          if (n < 60) {
-            pairs.push([i, j]);
-            continue;
-          }
-          nccA = localNcc(cv, photo, ga);
-          nccB = localNcc(cv, photo, gb);
-          const NA = nccA.data32F as Float32Array;
-          const NB = nccB.data32F as Float32Array;
-          let sa = 0;
-          let sb = 0;
-          for (let o = 0; o < DM.length; o++) {
-            if (DM[o]) {
-              sa += NA[o];
-              sb += NB[o];
-            }
-          }
-          sa /= n;
-          sb /= n;
-          lead[i].push(sa - sb);
-          lead[j].push(sb - sa);
-          pairs.push([i, j, sa, sb, n]);
-        } finally {
-          free(pbOnA, ga, gb, photo, d, mask, dil, nccA, nccB);
-        }
+    const photo = gray(cv, on);
+    return { photo, ncc: localNcc(cv, photo, ga) };
+  } finally {
+    free(on, ga);
+  }
+}
+
+/**
+ * The check's second step for a pair of pictures (at the check's size): picture B aligned onto picture A, where they
+ * differ (inside the card, not where the photo is near white), and there the photo's mean correlation with each.
+ * `photoA` and `nccA` are picture A's from cardOnto. Null when the pictures don't differ there.
+ */
+export function comparePair(cv: CV, picA: Mat, picB: Mat, photoA: Mat, nccA: Mat, diff = 0.08): [number, number, number] | null {
+  const pbOnA = align(cv, picB, picA) ?? picB.clone();
+  const ga = gray(cv, picA);
+  const gb = gray(cv, pbOnA);
+  const d = new cv.Mat();
+  const mask = new cv.Mat(CHECK_H, CHECK_W, cv.CV_8U);
+  const dil = new cv.Mat();
+  const kernel = cv.Mat.ones(7, 7, cv.CV_8U);
+  let nccB: Mat | null = null;
+  try {
+    cv.absdiff(ga, gb, d);
+    cv.GaussianBlur(d, d, new cv.Size(0, 0), 2);
+    const D = d.data32F as Float32Array;
+    const P = photoA.data32F as Float32Array;
+    const M = mask.data as Uint8Array;
+    const y0 = Math.floor(0.02 * CHECK_H);
+    const y1 = Math.floor(0.98 * CHECK_H);
+    const x0 = Math.floor(0.03 * CHECK_W);
+    const x1 = Math.floor(0.97 * CHECK_W);
+    for (let y = 0; y < CHECK_H; y++) {
+      for (let x = 0; x < CHECK_W; x++) {
+        const o = y * CHECK_W + x;
+        M[o] = y >= y0 && y < y1 && x >= x0 && x < x1 && D[o] > diff && P[o] < 0.93 ? 1 : 0;
       }
     }
+    cv.dilate(mask, dil, kernel);
+    const DM = dil.data as Uint8Array;
+    let n = 0;
+    for (let o = 0; o < DM.length; o++) n += DM[o];
+    if (n < 60) return null;
+    nccB = localNcc(cv, photoA, gb);
+    const NA = nccA.data32F as Float32Array;
+    const NB = nccB.data32F as Float32Array;
+    let sa = 0;
+    let sb = 0;
+    for (let o = 0; o < DM.length; o++) {
+      if (DM[o]) {
+        sa += NA[o];
+        sb += NB[o];
+      }
+    }
+    return [sa / n, sb / n, n];
   } finally {
-    free(kernel, ...pics, ...on);
+    free(pbOnA, ga, gb, d, mask, dil, kernel, nccB);
+  }
+}
+
+/** The winner of the pairs' scores: it leads every other picture; its margin is its smallest lead. */
+export function decide(count: number, pairs: number[][]): VisualCheck {
+  const lead: number[][] = Array.from({ length: count }, () => []);
+  for (const p of pairs) {
+    if (p.length < 5) continue;
+    const [i, j, sa, sb] = p;
+    lead[i].push(sa - sb);
+    lead[j].push(sb - sa);
   }
   let winner: number | null = null;
   let margin = 0;
@@ -200,4 +211,23 @@ export function visualCheck(cv: CV, card: Mat, pictures: Mat[], diff = 0.08): Vi
     }
   });
   return { winner, margin, pairs };
+}
+
+/** The pairs (i, j), i < j, in the order the check scores them. */
+export const pairsOf = (count: number): [number, number][] => Array.from({ length: count }, (_, i) => Array.from({ length: count - i - 1 }, (_, k): [number, number] => [i, i + k + 1])).flat();
+
+/** Compares a card cut-out (RGBA, 672 × 936) with each candidate's picture (RGBA, any size), on this thread. */
+export function visualCheck(cv: CV, card: Mat, pictures: Mat[], diff = 0.08): VisualCheck {
+  const pics = pictures.map((p) => toCheckSize(cv, p));
+  const steps: { photo: Mat; ncc: Mat }[] = [];
+  try {
+    for (const p of pics) steps.push(cardOnto(cv, card, p));
+    const pairs = pairsOf(pics.length).map(([i, j]) => {
+      const r = comparePair(cv, pics[i], pics[j], steps[i].photo, steps[i].ncc, diff);
+      return r ? [i, j, ...r] : [i, j];
+    });
+    return decide(pics.length, pairs);
+  } finally {
+    free(...pics, ...steps.flatMap((x) => [x.photo, x.ncc]));
+  }
 }

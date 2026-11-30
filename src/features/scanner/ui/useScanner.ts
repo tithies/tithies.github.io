@@ -109,6 +109,8 @@ export function useScanner(idle: boolean): ScannerRuntime {
         started = eng;
         if (cancelled) return eng.dispose();
         setEngine(eng);
+        // For the console while measuring (as on the developer page): await scannerEngine.call({ type: 'stats' }).
+        (window as unknown as { scannerEngine?: ScannerEngine }).scannerEngine = eng;
         const inst = (await installedFiles()) ?? null;
         const complete = !!inst && !(await missingFiles(inst.manifest)).length;
         if (cancelled) return;

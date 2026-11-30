@@ -4,7 +4,7 @@
  * top-left, the rest grey (114); outputs are decoded into card quads (detector-decode.ts),
  * then scaled back to the photo's pixels.
  */
-import * as ort from 'onnxruntime-web';
+import * as ort from './ort';
 import { scaleQuad } from '../geometry';
 import { decodeDetector, type DecodedCard } from '../detector-decode';
 import { free, type CV, type Mat } from './opencv';

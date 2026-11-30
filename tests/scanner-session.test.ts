@@ -61,13 +61,15 @@ describe('scanner session store', () => {
 });
 
 describe('scanner job order', () => {
-  it('names every waiting photo first, then checks photo by photo', () => {
+  it('names every waiting photo first, then checks the photos in the order they were added', () => {
     const checked = card(1, { check: { ms: 1, times: {} } });
     const photos = [photo('b', 2, { cards: [card(1), checked] }), photo('a', 1, { cards: [checked] }), photo('c', 3, { status: 'queued' })];
     expect(nextJob(photos, { check: true })).toEqual({ kind: 'name', photoId: 'c' });
     expect(shouldYield(photos)).toBe(true);
     const named = photos.map((p) => ({ ...p, status: 'named' as const }));
-    expect(nextJob(named, { check: true })).toEqual({ kind: 'check', photoId: 'b', cards: [1] });
+    expect(nextJob(named, { check: true })).toEqual({ kind: 'check', photos: [{ photoId: 'b', cards: [1] }] });
+    const two = [photo('b', 2, { status: 'named', cards: [card(1), card(2)] }), photo('a', 1, { status: 'named', cards: [card(3)] })];
+    expect(nextJob(two, { check: true })).toEqual({ kind: 'check', photos: [{ photoId: 'a', cards: [3] }, { photoId: 'b', cards: [1, 2] }] });
     expect(nextJob(named, { check: false })).toBeNull();
     expect(shouldYield(named)).toBe(false);
   });

@@ -3,13 +3,15 @@
  * hidden iframe. Sandboxed pages may build functions from strings, which OpenCV.js and
  * onnxruntime-web need; they have no storage, no extension APIs and an opaque origin, so the page
  * sends every byte in (photos, model, WebAssembly) and keeps every result. Requests run one at a
- * time, in order.
+ * time, in order, except the visual print check: it runs on its own workers (engine/visual-pool.ts)
+ * while the GPU reads the next cards' text.
  */
 import { bench, currentBackend, featuresMany, initOrt, loadModel, matToImageData, ortVersion, toCardSize, warpCard } from '@/features/scanner/engine/features';
 import { loadDetector, runDetector } from '@/features/scanner/engine/detector';
 import { free, loadOpenCv, type CV, type Mat } from '@/features/scanner/engine/opencv';
 import { CHECK_H, CHECK_W, visualCheck } from '@/features/scanner/engine/print-visual';
-import { cropBox, detectText, loadTextModel, recognize, warmText, type TextBox } from '@/features/scanner/engine/text';
+import { VisualPool } from '@/features/scanner/engine/visual-pool';
+import { benchText, cropBox, detectText, loadTextModel, recognize, warmText, type TextBox } from '@/features/scanner/engine/text';
 import { quadSize } from '@/features/scanner/geometry';
 import { CHANNEL, type CardFeatures, type DetectedCard, type EngineCall, type EngineReply, type EngineRequest, type EngineResults, type Features } from '@/features/scanner/protocol';
 
@@ -21,11 +23,12 @@ interface Photo {
 
 const photos = new Map<string, Photo>();
 
-/** Cards cut out for the print and language checks: the 672 × 936 cut-out, and its text lines once found. */
+/** Cards cut out for the print and language checks: the 672 × 936 cut-out, its text lines once found, and the
+ * lines straightened out as they're read (crops[i] for boxes[i]). */
 interface Detail {
   card: Mat;
   boxes?: TextBox[];
-  crops?: Mat[];
+  crops?: (Mat | undefined)[];
 }
 const details = new Map<string, Detail>();
 
@@ -51,6 +54,17 @@ function dropDetail(id: string) {
 }
 let cv: CV | null = null;
 let imageLogs = 12;
+/** The visual check's workers (null: none could start here, so it runs on this thread). */
+let pool: Promise<VisualPool | null> = Promise.resolve(null);
+
+function startPool(size?: number): Promise<VisualPool | null> {
+  return (async () => {
+    const p = new VisualPool(size);
+    const ok = await p.ready;
+    console.info(ok ? `[scanner] visual check on ${p.size} workers` : '[scanner] visual check on the engine thread (no workers)');
+    return ok ? p : null;
+  })().catch(() => null);
+}
 
 function bitmapToMat(c: CV, bitmap: ImageBitmap): Mat {
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -74,6 +88,12 @@ function photo(id: string): Photo {
 
 const featureBuffers = (f: Features): ArrayBuffer[] => Object.values(f.vectors).map((v) => v.buffer as ArrayBuffer);
 
+/** Time spent on each request type, and calls (the developer page's 'stats', to see what sets the pace). */
+let stats: Record<string, { ms: number; calls: number }> = {};
+let statsSince = performance.now();
+/** Each request's [type, start, end] (ms since the last reset), kept while asked (the 'stats' request's `timeline`). */
+let timeline: [string, number, number][] | null = null;
+
 type Handled<T extends EngineRequest['type']> = { result: EngineResults[T]; transfer?: Transferable[] };
 
 async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']>> {
@@ -81,6 +101,8 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
     case 'init': {
       ({ cv } = await loadOpenCv());
       initOrt(req.ortWasm);
+      // Started now (each loads its own OpenCV.js in a second or two), used from the first visual check.
+      pool = startPool();
       const result: EngineResults['init'] = {
         opencv: String(cv.getBuildInformation?.().match(/OpenCV (\d+\.\d+\.\d+)/)?.[1] ?? '4.x'),
         ort: ortVersion(),
@@ -128,7 +150,7 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
           c.rotate(card, turned, c.ROTATE_180);
           mats.push(card, turned);
         }
-        const feats = await featuresMany(c, mats);
+        const feats = await featuresMany(c, mats, req.runs);
         const cards: CardFeatures[] = [];
         for (let i = 0; i < req.quads.length; i++) {
           const crop = await createImageBitmap(matToImageData(c, mats[2 * i]));
@@ -160,6 +182,22 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
     }
     case 'bench':
       return { result: await bench(req) };
+    case 'visualWorkers': {
+      (await pool)?.dispose();
+      pool = req.count > 0 ? startPool(req.count) : Promise.resolve(null);
+      return { result: { workers: (await pool)?.size ?? 0 } };
+    }
+    case 'stats': {
+      const result = { since: Math.round(performance.now() - statsSince), byType: Object.fromEntries(Object.entries(stats).map(([k, v]) => [k, { ms: Math.round(v.ms), calls: v.calls }])), timeline: timeline ?? undefined };
+      if (req.reset) {
+        stats = {};
+        statsSince = performance.now();
+        timeline = req.timeline ? [] : null;
+      }
+      return { result };
+    }
+    case 'benchText':
+      return { result: await benchText(needCv(), req.detailId ? detail(req.detailId).card : null, { runs: req.runs, widths: req.widths ?? [480, 960], lines: req.lines ?? 10, model: req.model ?? 'latin', profile: req.profile }) };
     case 'loadTextModel': {
       needCv();
       const t0 = performance.now();
@@ -179,7 +217,7 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
       const d = detail(req.detailId);
       if (!d.boxes) {
         d.boxes = await detectText(c, d.card);
-        d.crops = d.boxes.map((b) => cropBox(c, d.card, b.pts));
+        d.crops = [];
       }
       return { result: { boxes: d.boxes.map((b) => boxGeo(b.pts)), ms: performance.now() - t0 } };
     }
@@ -188,7 +226,9 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
       const t0 = performance.now();
       const d = detail(req.detailId);
       if (!d.boxes || !d.crops) throw new Error('findText first');
-      const reads = await recognize(c, req.model, req.lines.map((i) => d.crops![i]));
+      const crops = d.crops;
+      const boxes = d.boxes;
+      const reads = await recognize(c, req.model, req.lines.map((i) => (crops[i] ??= cropBox(c, d.card, boxes[i].pts))));
       const lines = req.lines.map((i, k) => ({ ...boxGeo(d.boxes![i].pts), text: reads[k].text, conf: reads[k].conf }));
       return { result: { lines, ms: performance.now() - t0 } };
     }
@@ -198,7 +238,11 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
       const d = detail(req.detailId);
       const pics = req.pictures.map((b) => bitmapToMat(c, b));
       try {
-        const r = visualCheck(c, d.card, pics);
+        const workers = await pool;
+        let r: ReturnType<typeof visualCheck> | null = null;
+        if (workers) r = await workers.check(c, d.card, pics).catch(() => null);
+        // No workers (or they failed): the same check on this thread.
+        r ??= visualCheck(c, d.card, pics);
         return { result: { ...r, ms: performance.now() - t0 } };
       } finally {
         free(...pics);
@@ -226,13 +270,18 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
 
 let queue: Promise<unknown> = Promise.resolve();
 
+/** Requests that don't wait their turn: the visual check runs on the workers while the GPU reads other cards. */
+const ALONGSIDE = new Set<EngineRequest['type']>(['checkPrint']);
+
+
 window.addEventListener('message', (e: MessageEvent) => {
   if (e.source !== window.parent) return;
   const msg = e.data as EngineCall;
   if (msg?.channel !== CHANNEL || typeof msg.id !== 'number') return;
-  queue = queue.then(async () => {
+  const work = async () => {
     let reply: EngineReply;
     let transfer: Transferable[] = [];
+    const t0 = performance.now();
     try {
       const out = await handle(msg.request);
       reply = { channel: CHANNEL, id: msg.id, ok: true, result: out.result };
@@ -240,9 +289,17 @@ window.addEventListener('message', (e: MessageEvent) => {
     } catch (err) {
       reply = { channel: CHANNEL, id: msg.id, ok: false, error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) };
     }
+    if (msg.request.type !== 'stats') {
+      const st = (stats[msg.request.type] ??= { ms: 0, calls: 0 });
+      st.ms += performance.now() - t0;
+      st.calls++;
+      timeline?.push([msg.request.type, Math.round(t0 - statsSince), Math.round(performance.now() - statsSince)]);
+    }
     // The parent is the Scanner page; a sandboxed page has an opaque origin, so '*' is the only target it can name.
     window.parent.postMessage(reply, '*', transfer);
-  });
+  };
+  if (ALONGSIDE.has(msg.request.type) || msg.request.type === 'stats') void work();
+  else queue = queue.then(work);
 });
 
 window.parent.postMessage({ channel: CHANNEL, hello: true }, '*');

@@ -56,6 +56,8 @@ export function printIndexNamer(idx: PrintIndex): Namer {
   return {
     size,
     prints,
+    // Padded · CLS only: the squashed run's vectors would go unused.
+    runs: ['pad'],
     name: async (cards) => {
       const queries = sideQueries(cards, INDEX_METHOD);
       if (!cards.length || queries.some((q) => !q)) return cards.map(() => ({}));

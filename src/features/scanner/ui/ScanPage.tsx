@@ -10,7 +10,7 @@ import { ExportProgressModal, RecentExportsModal } from '@/lib/export/ui/ExportP
 import { siteOf } from '@/lib/sites/registry';
 import type { Quad } from '../geometry';
 import type { LabelCard } from '../labels';
-import { checkPhoto, disposePhoto, loadPhoto, nameQuads, scanPhoto, ScanStopped } from '../pipeline';
+import { checkPhotos, disposePhoto, loadPhoto, nameQuads, scanPhoto, ScanStopped } from '../pipeline';
 import { ClosedError } from '../protocol';
 import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
 import { cardStatus, chosenPrint, listed, toExportItems } from '../scan-export';
@@ -183,13 +183,13 @@ function ScanSession() {
     const next = nextJob(photos, { check: checkable });
     if (!next) return;
     const engine = rt.engine;
-    const p = photos.find((x) => x.id === next.photoId)!;
     const my = gen.current;
     const live = () => gen.current === my;
-    setJob({ ...next, done: 0, total: next.kind === 'check' ? next.cards.length : 0 });
+    setJob({ ...next, done: 0, total: next.kind === 'check' ? next.photos.reduce((n, x) => n + x.cards.length, 0) : 0 });
     void (async () => {
       try {
         if (next.kind === 'name') {
+          const p = photos.find((x) => x.id === next.photoId)!;
           const scan = await scanPhoto(engine, new File([p.blob], p.name, { type: p.type }), rt.namer, { scale: 1, modelThreshold: 0.2, cleanup: true, check: null, stop: () => !live() }, (done, total) =>
             setJob((j) => live() && j ? { ...j, done, total } : j),
           );
@@ -205,20 +205,27 @@ function ScanSession() {
             disposePhoto(scan);
           }
         } else if (checkOpts) {
-          const cards = p.cards.filter((c) => next.cards.includes(c.n));
-          await checkPhoto(
+          // Every photo with cards to check, in one job: the next photo's cards are read during a photo's last checks.
+          const todo = next.photos.flatMap(({ photoId, cards: ns }) => {
+            const p = photos.find((x) => x.id === photoId);
+            return p ? [{ p, cards: p.cards.filter((c) => ns.includes(c.n)) }] : [];
+          });
+          await checkPhotos(
             engine,
-            p.blob,
-            cards.map((c) => ({ quad: c.quad, result: c.result })),
+            todo.map(({ p, cards }) => ({ file: p.blob, cards: cards.map((c) => ({ quad: c.quad, result: c.result })) })),
             checkOpts,
-            async (k, { check }) => {
+            async (i, k, { check }) => {
               if (!live()) return;
+              const { p, cards } = todo[i];
               const card = cards[k];
               // The card as it is now: an outline moved meanwhile is checked again on its own.
               show(await updateSessionCard(p.id, card.n, (c) => (sameQuad(c.quad, card.quad) ? { ...c, check: withoutLines(check) } : c)));
-              setJob((j) => j && { ...j, done: k + 1 });
+              // Cards finish out of order (several are checked at once): counted.
+              setJob((j) => j && { ...j, done: j.done + 1 });
             },
-            () => !live() || shouldYield(photosRef.current) || !readingRef.current || !photosRef.current.some((x) => x.id === p.id),
+            () => !live() || shouldYield(photosRef.current) || !readingRef.current,
+            // A photo removed meanwhile: its cards not started yet are passed over.
+            (i) => !photosRef.current.some((x) => x.id === todo[i].p.id),
           );
         }
       } catch (e) {
@@ -227,9 +234,10 @@ function ScanSession() {
         if (!live() || e instanceof ScanStopped || e instanceof ClosedError) return;
         const msg = (e as Error).message;
         if (next.kind === 'name') {
+          const p = photos.find((x) => x.id === next.photoId)!;
           const failed: StoredPhoto = { ...p, status: 'failed', error: msg };
           if (await replaceSessionPhoto(failed)) show(failed);
-        } else setError(`Checking ${p.name}: ${msg}`);
+        } else setError(`Checking the cards: ${msg}`);
       } finally {
         if (live()) setJob(null);
       }
@@ -335,11 +343,18 @@ function ScanSession() {
     show(again);
   };
 
-  const jobPhoto = job ? photos?.find((p) => p.id === job.photoId) : undefined;
+  // The text models loaded and their usual shapes compiled ahead of the first card (7–8 s on the first card
+  // otherwise), once no photo waits to be named: the rows come first.
+  const toName = (photos ?? []).filter((p) => p.status === 'queued').length;
+  useEffect(() => {
+    if (rt.state === 'ready' && checkable && !toName) void rt.textModels?.warm();
+  }, [rt.state, checkable, toName, rt.textModels]);
+
+  const jobPhoto = job?.kind === 'name' ? photos?.find((p) => p.id === job.photoId) : undefined;
   const jobText = job
     ? job.kind === 'name'
       ? `Finding the cards in ${jobPhoto?.name ?? 'a photo'}${job.total ? ` (${job.done} of ${job.total})` : ''}…`
-      : `Reading prints and languages in ${jobPhoto?.name ?? 'a photo'}: card ${Math.min(job.done + 1, job.total)} of ${job.total}…`
+      : `Reading prints and languages${job.photos.length > 1 ? ` in ${job.photos.length} photos` : ''}: card ${Math.min(job.done + 1, job.total)} of ${job.total}…`
     : null;
   const waiting = (photos ?? []).filter((p) => p.status === 'queued').length;
   const pickingCard = shown && picking !== null ? shown.cards.find((c) => c.n === picking) : undefined;
@@ -360,7 +375,7 @@ function ScanSession() {
     const c = shown?.cards.find((x) => String(x.n) === l.id);
     return !!c && listed(c) && (statusOf(c) === 'pending' || renaming.has(`${shown!.id}:${c.n}`));
   };
-  const checkingShown: 'now' | 'waiting' | 'off' = !checkable ? 'off' : job?.kind === 'check' && job.photoId === shownId ? 'now' : 'waiting';
+  const checkingShown: 'now' | 'waiting' | 'off' = !checkable ? 'off' : job?.kind === 'check' && job.photos.some((x) => x.photoId === shownId) ? 'now' : 'waiting';
 
   return (
     <Stack>

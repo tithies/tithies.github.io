@@ -4,7 +4,7 @@
  * same steps. Each flattened card is resized for each model run (squashed, padded), its CLS
  * and mean vectors taken; then the same for the card turned 180°.
  */
-import * as ort from 'onnxruntime-web';
+import * as ort from './ort';
 import { quadSize, type Quad } from '../geometry';
 import { CARD_H, CARD_W, DIM, INPUT, MEAN, RUNS, STD, VARIANTS, type ModelRun } from '../models';
 import { l2normalize } from '../match';
@@ -153,11 +153,12 @@ function fillInput(cv: CV, card: Mat, mode: ModelRun['mode'], data: Float32Array
   }
 }
 
-/** The vectors (every variant) of 488 × 680 RGBA cards, in batches of BATCH pictures. */
-export async function featuresMany(cv: CV, cards: Mat[]): Promise<Features[]> {
+/** The vectors of 488 × 680 RGBA cards (the variants of `runs`, every run by default), in batches of BATCH pictures. */
+export async function featuresMany(cv: CV, cards: Mat[], runs?: readonly string[]): Promise<Features[]> {
   if (!session) throw new Error('The model is not loaded');
   const s = session;
-  const jobs = cards.flatMap((_, ci) => RUNS.map((run) => ({ ci, run })));
+  const made = runs ? RUNS.filter((r) => runs.includes(r.id)) : RUNS;
+  const jobs = cards.flatMap((_, ci) => made.map((run) => ({ ci, run })));
   const vectors = cards.map((): Record<string, Float32Array> => ({}));
   const times: string[] = [];
   for (let i = 0; i < jobs.length; i += BATCH) {

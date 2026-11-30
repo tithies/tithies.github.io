@@ -89,7 +89,8 @@ export type EngineRequest =
   | { type: 'loadDetector'; bytes: ArrayBuffer }
   | { type: 'loadPhoto'; photoId: string; bitmap: ImageBitmap }
   | { type: 'detect'; photoId: string; options: DetectOptions }
-  | { type: 'cardFeatures'; photoId: string; quads: Quad[] }
+  /** `runs`: the model runs to make (models.ts RUNS ids; all of them by default). */
+  | { type: 'cardFeatures'; photoId: string; quads: Quad[]; runs?: string[] }
   | { type: 'imageFeatures'; bitmaps: ImageBitmap[] }
   | { type: 'releasePhoto'; photoId: string }
   /** An OCR model; a recognizer comes with its characters (its inference.yml's). */
@@ -107,7 +108,13 @@ export type EngineRequest =
   /** Frees a cut-out (all of them without an id). */
   | { type: 'releaseDetail'; detailId?: string }
   /** Prototype tuning, from the console: times the model with other session options. */
-  | { type: 'bench'; ep: 'webgpu' | 'wasm'; opt: 'disabled' | 'basic' | 'extended' | 'all'; runs: number; gpuOutputs?: boolean; batch?: number };
+  | { type: 'bench'; ep: 'webgpu' | 'wasm'; opt: 'disabled' | 'basic' | 'extended' | 'all'; runs: number; gpuOutputs?: boolean; batch?: number }
+  /** Prototype tuning, from the console: times the OCR models (on a card cut-out kept by cardDetail, else a blank one). */
+  /** Prototype tuning, from the console: time spent on each request type since the last reset. */
+  | { type: 'stats'; reset?: boolean; timeline?: boolean }
+  /** Prototype tuning, from the console: the visual check's workers started again, this many (0: on the engine thread). */
+  | { type: 'visualWorkers'; count: number }
+  | { type: 'benchText'; runs: number; widths?: number[]; lines?: number; model?: Exclude<TextModelName, 'det'>; detailId?: string; profile?: boolean };
 
 export interface EngineResults {
   init: EngineInfo;
@@ -126,6 +133,9 @@ export interface EngineResults {
   releaseDetail: null;
   warmText: { ms: number };
   bench: { create: number; runs: number[]; reads: number[] };
+  visualWorkers: { workers: number };
+  stats: { since: number; byType: Record<string, { ms: number; calls: number }>; timeline?: [string, number, number][] };
+  benchText: { det: { run: number; post: number; boxes: number }[]; rec: Record<string, number[]>; kernels: Record<string, number> };
 }
 
 export interface EngineCall {

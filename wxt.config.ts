@@ -28,5 +28,10 @@ export default defineConfig({
     action: { default_title: 'Open Tithies dashboard' },
     homepage_url: RELEASE_PAGE_URL,
     key: EXTENSION_KEY,
+    // The Scanner's engine page (scanner.html): Chrome's default sandbox policy, plus workers from blob: URLs (its
+    // visual-check workers, each with its own OpenCV.js). Extension pages keep Chrome's default policy.
+    content_security_policy: {
+      sandbox: "sandbox allow-scripts allow-forms allow-popups allow-modals; script-src 'self' 'unsafe-inline' 'unsafe-eval'; child-src 'self'; worker-src 'self' blob:;",
+    },
   },
 });

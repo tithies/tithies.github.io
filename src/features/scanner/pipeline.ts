@@ -8,15 +8,18 @@ import type { ScannerEngine } from './engine-client';
 import { cleanupShapes, type CleanupReason } from './cleanup';
 import { boundingBox, centroid, quadSize, type Box, type Quad } from './geometry';
 import { nameMargin, type Hit } from './match';
-import { ALL_METHODS } from './models';
+import { ALL_METHODS, RUNS } from './models';
 import type { CardFeatures, CardSource, DetectOptions, RejectedShape } from './protocol';
 import type { PrintInfo } from './reference';
+import { candidates } from './print-check';
 import { CHECK_METHOD, CHECKED_METHOD, checkCard, type CardCheck, type TextModels } from './scanner-check';
 import { searchIndex, type RefIndex } from './search-index';
 
 export const TOP_K = 5;
-/** Cards per engine call: 4 cards × 2 ways up × 2 model runs = one batch of 16 pictures. */
-const CARD_GROUP = 4;
+/** Pictures per model run (engine/features.ts BATCH): each card is 2 ways up × its model runs. */
+const PICTURES = 16;
+/** Cards per engine call: one batch, so 4 cards with both model runs, 8 with one (the every-print index). */
+const cardGroup = (runs: readonly string[] | undefined) => Math.max(1, Math.floor(PICTURES / (2 * (runs?.length ?? RUNS.length))));
 
 export interface CardMatch extends PrintInfo {
   score: number;
@@ -125,6 +128,8 @@ export interface Namer {
   size: number;
   /** Its prints (the labelling mode's print picker). */
   prints: readonly PrintInfo[];
+  /** The model runs its methods need (models.ts RUNS ids; all of them when absent). */
+  runs?: readonly string[];
   name(cards: readonly Pick<CardFeatures, 'upright' | 'turned'>[]): Promise<Record<string, MethodResult>[]>;
 }
 
@@ -155,7 +160,9 @@ export function pairResults(hits: readonly Hit[][], prints: readonly PrintInfo[]
 /** Names cards at corners placed by hand, in a photo already loaded in the engine (full-resolution pixels). */
 export async function nameQuads(engine: ScannerEngine, photoId: string, quads: readonly Quad[], namer: Namer | null): Promise<{ crop: ImageBitmap; heightPx: number; byMethod: Record<string, MethodResult> }[]> {
   const feats: CardFeatures[] = [];
-  for (let g = 0; g < quads.length; g += CARD_GROUP) feats.push(...(await engine.call({ type: 'cardFeatures', photoId, quads: quads.slice(g, g + CARD_GROUP) })).cards);
+  const runs = namer?.runs ? [...namer.runs] : undefined;
+  const group = cardGroup(runs);
+  for (let g = 0; g < quads.length; g += group) feats.push(...(await engine.call({ type: 'cardFeatures', photoId, quads: quads.slice(g, g + group), runs })).cards);
   const named = namer?.size ? await namer.name(feats) : feats.map(() => ({}));
   return feats.map((f, i) => ({ crop: f.crop, heightPx: f.heightPx, byMethod: named[i] }));
 }
@@ -190,10 +197,90 @@ export interface CheckOptions {
 }
 
 /**
- * Phase 3 on cards of a photo loaded in the engine: each card's print and language (scanner-check.ts), from its
- * search result (it needs the every-print index's top 20, `more`). Cards without one are skipped.
+ * Cards checked at once: while one card's pictures download and its visual check runs on the engine's workers, the
+ * next ones' text is found and read on the GPU (the engine still takes those requests one at a time).
  */
-export async function checkCards(
+export const CARDS_IN_FLIGHT = 4;
+
+/**
+ * The order cards are checked in: those whose artwork has other prints among their top 20 first (they may need the
+ * visual check, the longest step, which then runs alongside the others' reading), then the rest, each in photo order.
+ * The order changes no result.
+ */
+export function checkOrder(cards: readonly { result: MethodResult | undefined }[]): number[] {
+  const many = (k: number) => candidates(cards[k].result?.more ?? cards[k].result?.candidates ?? []).length > 1;
+  const all = cards.map((_, k) => k);
+  return [...all.filter(many), ...all.filter((k) => !many(k))];
+}
+
+/** A photo whose cards to check: already loaded in the engine (`photoId`), or its file, loaded when its turn comes. */
+export type PhotoToCheck = { cards: readonly { quad: Quad; result: MethodResult | undefined }[] } & ({ photoId: string } | { file: Blob });
+
+/**
+ * Phase 3 on the cards of several photos: each card's print and language (scanner-check.ts), from its search result
+ * (it needs the every-print index's top 20, `more`; cards without one are skipped). Up to CARDS_IN_FLIGHT cards at a
+ * time, the photos in order and each photo's cards in checkOrder, so a photo's last visual checks run while the next
+ * photo's cards are read. A photo given by its file is loaded (full resolution) for its first card and released after
+ * its last. `onCard` hears each card as it's done (photo index, card index). `stop` starts no new card (the ones
+ * under way finish); `skip` passes over a photo's cards not started yet (it was removed). A card that fails stops the
+ * others and its error is thrown.
+ */
+export async function checkPhotos(
+  engine: ScannerEngine,
+  photos: readonly PhotoToCheck[],
+  opts: CheckOptions,
+  onCard: (photo: number, k: number, out: { result: MethodResult; check: CardCheck }) => void | Promise<void>,
+  stop?: () => boolean,
+  skip?: (photo: number) => boolean,
+): Promise<void> {
+  if (!opts.prints && !opts.language) return;
+  const items = photos.flatMap((p, i) => checkOrder(p.cards).flatMap((k) => (p.cards[k].result?.more ? [{ i, k }] : [])));
+  const left = photos.map((_, i) => items.filter((x) => x.i === i).length);
+  const loaded = new Map<number, Promise<string>>();
+  const idOf = (i: number): Promise<string> => {
+    const p = photos[i];
+    if ('photoId' in p) return Promise.resolve(p.photoId);
+    let id = loaded.get(i);
+    if (!id) loaded.set(i, (id = loadPhoto(engine, p.file).then((r) => r.id)));
+    return id;
+  };
+  const release = async (i: number) => {
+    const id = loaded.get(i);
+    loaded.delete(i);
+    if (id) await engine.call({ type: 'releasePhoto', photoId: await id }).catch(() => undefined);
+  };
+  let next = 0;
+  let failed = false;
+  const lane = async () => {
+    while (next < items.length && !failed) {
+      if (stop?.()) return;
+      const { i, k } = items[next++];
+      try {
+        if (skip?.(i)) continue;
+        const c = photos[i].cards[k];
+        const id = await idOf(i);
+        await onCard(i, k, await checkCard(engine, opts.models, id, c.quad, c.result!, opts));
+      } catch (e) {
+        failed = true;
+        throw e;
+      } finally {
+        // The photo's last card: no lane needs it any more.
+        if (--left[i] === 0) await release(i);
+      }
+    }
+  };
+  try {
+    const lanes = await Promise.allSettled(Array.from({ length: Math.min(CARDS_IN_FLIGHT, items.length) }, lane));
+    const error = lanes.find((l): l is PromiseRejectedResult => l.status === 'rejected');
+    if (error) throw error.reason;
+  } finally {
+    // Stopped early: the photos loaded here and not finished.
+    await Promise.all([...loaded.keys()].map(release));
+  }
+}
+
+/** Phase 3 on the cards of a photo loaded in the engine (checkPhotos). */
+export function checkCards(
   engine: ScannerEngine,
   photoId: string,
   cards: readonly { quad: Quad; result: MethodResult | undefined }[],
@@ -201,33 +288,7 @@ export async function checkCards(
   onCard: (k: number, out: { result: MethodResult; check: CardCheck }) => void | Promise<void>,
   stop?: () => boolean,
 ): Promise<void> {
-  if (!opts.prints && !opts.language) return;
-  for (const [k, c] of cards.entries()) {
-    if (stop?.()) return;
-    if (!c.result?.more) continue;
-    await onCard(k, await checkCard(engine, opts.models, photoId, c.quad, c.result, opts));
-  }
-}
-
-/**
- * Phase 3 on a photo named earlier (the Scanner page names every photo first, then checks): the photo is loaded
- * again at full resolution, its cards checked, then released.
- */
-export async function checkPhoto(
-  engine: ScannerEngine,
-  file: Blob,
-  cards: readonly { quad: Quad; result: MethodResult | undefined }[],
-  opts: CheckOptions,
-  onCard: (k: number, out: { result: MethodResult; check: CardCheck }) => void | Promise<void>,
-  /** Stops between two cards (the page: a new photo waits to be named). */
-  stop?: () => boolean,
-): Promise<void> {
-  const { id } = await loadPhoto(engine, file);
-  try {
-    await checkCards(engine, id, cards, opts, onCard, stop);
-  } finally {
-    await engine.call({ type: 'releasePhoto', photoId: id }).catch(() => undefined);
-  }
+  return checkPhotos(engine, [{ photoId, cards }], opts, (_, k, out) => onCard(k, out), stop);
 }
 
 export async function scanPhoto(
@@ -248,11 +309,13 @@ export async function scanPhoto(
     const t2 = performance.now();
     const ordered = readingOrder(det.cards);
     const feats: CardFeatures[] = [];
-    for (let g = 0; g < ordered.length; g += CARD_GROUP) {
+    const runs = namer?.runs ? [...namer.runs] : undefined;
+    const size = cardGroup(runs);
+    for (let g = 0; g < ordered.length; g += size) {
       if (opts.stop?.()) throw new ScanStopped();
-      const group = ordered.slice(g, g + CARD_GROUP);
+      const group = ordered.slice(g, g + size);
       const tc = performance.now();
-      const res = await engine.call({ type: 'cardFeatures', photoId: id, quads: group.map((c) => c.quad) });
+      const res = await engine.call({ type: 'cardFeatures', photoId: id, quads: group.map((c) => c.quad), runs });
       const each = (performance.now() - tc) / group.length;
       group.forEach((c, k) => {
         const f = res.cards[k];
@@ -281,11 +344,12 @@ export async function scanPhoto(
     const kept = cards.filter((_, i) => !drop.has(i)).map((c, k) => ({ ...c, n: k + 1 }));
     // Phase 3, on the kept cards, while the photo is still in the engine.
     if (opts.check) {
+      let checked = 0;
       await checkCards(engine, id, kept.map((c) => ({ quad: c.quad, result: c.byMethod[CHECKED_METHOD] })), opts.check, (k, { result, check }) => {
         const c = kept[k];
         c.byMethod = { ...c.byMethod, [CHECK_METHOD]: result };
         c.check = check;
-        onCheck?.(k + 1, kept.length);
+        onCheck?.(++checked, kept.length);
       });
     }
     const dropped: RejectedShape[] = [...drop].map(([i, reason]) => {

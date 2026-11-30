@@ -9,7 +9,7 @@
  *   width ÷ height and read 16 at a time, the batch padded to a fixed width (WIDTHS: on WebGPU each new input
  *   width compiles new shaders); greedy CTC decoding (0 = blank).
  */
-import * as ort from 'onnxruntime-web';
+import * as ort from './ort';
 import { free, type CV, type Mat } from './opencv';
 
 export type TextModel = 'det' | 'latin' | 'main' | 'korean' | 'cyrillic';
@@ -100,7 +100,7 @@ function orderBox(pts: [number, number][]): [number, number][] {
 }
 
 /** The text lines of a card cut-out (RGBA), top to bottom. */
-export async function detectText(cv: CV, card: Mat, limit = 960, thresh = 0.3, boxThresh = 0.6, unclip = 1.5): Promise<TextBox[]> {
+export async function detectText(cv: CV, card: Mat, limit = 960, thresh = 0.3, boxThresh = 0.6, unclip = 1.5, times?: { run: number; post: number }): Promise<TextBox[]> {
   const h = card.rows;
   const w = card.cols;
   const s = Math.max(h, w) > limit ? limit / Math.max(h, w) : 1;
@@ -115,10 +115,12 @@ export async function detectText(cv: CV, card: Mat, limit = 960, thresh = 0.3, b
     cv.resize(card, resized, new cv.Size(nw, nh), 0, 0, cv.INTER_LINEAR);
     const input = new ort.Tensor('float32', bgrTensor(resized, (v, c) => (v - MEAN[c]) / STD[c]), [1, 3, nh, nw]);
     const sess = session('det');
+    const t0 = performance.now();
     const out = await sess.run({ [sess.inputNames[0]]: input });
     const t = out[sess.outputNames[0]];
     const prob = (await t.getData()) as Float32Array;
     for (const v of Object.values(out)) v.dispose();
+    const t1 = performance.now();
     probMat = cv.matFromArray(nh, nw, cv.CV_32F, prob);
     cv.threshold(probMat, bin, thresh, 1, cv.THRESH_BINARY);
     bin.convertTo(bin, cv.CV_8U);
@@ -131,13 +133,16 @@ export async function detectText(cv: CV, card: Mat, limit = 960, thresh = 0.3, b
         if (c.rows < 4) continue;
         const rect = cv.minAreaRect(c);
         if (Math.min(rect.size.width, rect.size.height) < 3) continue;
-        // The contour's mean probability.
-        const mask = cv.Mat.zeros(nh, nw, cv.CV_8U);
+        // The contour's mean probability, over its bounding box only: the polygon filled there, shifted, covers
+        // the same pixels as on the whole map (the trainer's full-size mask), so the mean is the same.
+        const r = cv.boundingRect(c);
+        const mask = cv.Mat.zeros(r.height, r.width, cv.CV_8U);
         const one = new cv.MatVector();
         one.push_back(c);
-        cv.fillPoly(mask, one, new cv.Scalar(1));
-        const score = cv.countNonZero(mask) ? cv.mean(probMat, mask)[0] : 0;
-        free(mask, one);
+        cv.fillPoly(mask, one, new cv.Scalar(1), cv.LINE_8, 0, new cv.Point(-r.x, -r.y));
+        const roi = probMat.roi(r);
+        const score = cv.countNonZero(mask) ? cv.mean(roi, mask)[0] : 0;
+        free(mask, one, roi);
         if (score < boxThresh) continue;
         const area = cv.contourArea(c);
         const perim = cv.arcLength(c, true);
@@ -150,6 +155,10 @@ export async function detectText(cv: CV, card: Mat, limit = 960, thresh = 0.3, b
       }
     }
     const mean = (b: TextBox, k: 0 | 1) => b.pts.reduce((s2, p) => s2 + p[k], 0) / 4;
+    if (times) {
+      times.run += t1 - t0;
+      times.post += performance.now() - t1;
+    }
     return boxes.sort((a, b) => mean(a, 1) - mean(b, 1) || mean(a, 0) - mean(b, 0));
   } finally {
     free(resized, bin, contours, hierarchy, probMat);
@@ -241,4 +250,45 @@ export async function recognize(cv: CV, name: TextModel, crops: Mat[], batch = B
     });
   }
   return out;
+}
+
+/**
+ * Times the OCR models (developer tuning, from the console): the detector on a card cut-out (its run, read-back
+ * included, and its post-processing), and a recognizer on `lines` blank lines at each width.
+ */
+export async function benchText(cv: CV, card: Mat | null, o: { runs: number; widths: readonly number[]; lines: number; model: Exclude<TextModel, 'det'>; profile?: boolean }) {
+  const blank = card ? null : new cv.Mat(936, 672, cv.CV_8UC4, new cv.Scalar(255, 255, 255, 255));
+  const det: { run: number; post: number; boxes: number }[] = [];
+  const rec: Record<string, number[]> = {};
+  // GPU time per kernel type (ms), when this onnxruntime build reports it (the JSEP one does).
+  const kernels: Record<string, number> = {};
+  const webgpu = ort.env.webgpu as unknown as { profiling?: unknown };
+  const before = webgpu.profiling;
+  if (o.profile) webgpu.profiling = { mode: 'default', ondata: (d: { kernelType: string; startTime: number; endTime: number }) => (kernels[d.kernelType] = (kernels[d.kernelType] ?? 0) + (d.endTime - d.startTime) / 1e6) };
+  try {
+    if (sessions.has('det')) {
+      for (let i = 0; i < o.runs; i++) {
+        const t = { run: 0, post: 0 };
+        const boxes = await detectText(cv, card ?? blank, 960, 0.3, 0.6, 1.5, t);
+        det.push({ run: Math.round(t.run), post: Math.round(t.post), boxes: boxes.length });
+      }
+    }
+    for (const w of o.widths) {
+      const crops = Array.from({ length: o.lines }, () => new cv.Mat(48, w, cv.CV_8UC4, new cv.Scalar(255, 255, 255, 255)));
+      try {
+        rec[w] = [];
+        for (let i = 0; i < o.runs; i++) {
+          const t = performance.now();
+          await recognize(cv, o.model, crops);
+          rec[w].push(Math.round(performance.now() - t));
+        }
+      } finally {
+        free(...crops);
+      }
+    }
+  } finally {
+    free(blank);
+    if (o.profile) webgpu.profiling = before;
+  }
+  return { det, rec, kernels: Object.fromEntries(Object.entries(kernels).map(([k, v]) => [k, Math.round(v)])) };
 }
