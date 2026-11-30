@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Button, Group, Tooltip } from '@mantine/core';
+import { ActionIcon, Box, Button, Center, Group, Text, Tooltip } from '@mantine/core';
 import { IconMinus, IconPlus } from '@tabler/icons-react';
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { centroid, orderCorners, type Point, type Quad } from '../geometry';
@@ -9,6 +9,10 @@ import { centerOn, clampView, FIT, fitFrame, MAX_ZOOM, onScreen, panBy, ZOOM_STE
 const MAX_FRAME = 0.7;
 /** A press that moves less than this (screen pixels) is a click, not a drag of the photo. */
 const DRAG_PX = 4;
+/** The key held to zoom with the wheel (a trackpad's pinch sends it too); the wheel alone scrolls the page. */
+const ZOOM_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+/** How long "Hold Ctrl…" stays on the photo after a wheel turn without the key. */
+const HINT_MS = 1500;
 
 export interface LabelEditorProps {
   /** Object URL of the photo (the <img> applies its orientation, like the labels' corners). */
@@ -34,8 +38,9 @@ export interface LabelEditorProps {
 
 /**
  * The photo with its labels drawn over it, in the photo's full-resolution pixels (viewBox), in a frame that works
- * like a map (photo-view.ts): the whole photo at first ("Fit"), the mouse wheel zooms around the pointer, dragging
- * moves it, and +/− zoom around the middle. Selecting a card off screen (from the table) brings it into view.
+ * like a map (photo-view.ts): the whole photo at first ("Fit"), Ctrl (⌘) and the mouse wheel zoom around the
+ * pointer, dragging moves it, and +/− zoom around the middle. The wheel alone scrolls the page, and says on the photo
+ * which key zooms. Selecting a card off screen (from the table) brings it into view.
  * The selected card is tinted with its colour (a card under the pointer, lighter), and shows its 4 corners as
  * handles to drag, drawn above every outline so a corner over another card can still be grabbed; the card's own
  * top-left corner is the filled one. In "adding" mode, clicks place 4 corners (any order).
@@ -77,22 +82,36 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   // A new photo starts whole.
   useEffect(() => setView(FIT), [src]);
 
-  // The mouse wheel zooms around the pointer; at the fit, scrolling down goes on scrolling the page.
+  // Ctrl (⌘) and the wheel zoom around the pointer (and not the browser's page). The wheel alone scrolls the page,
+  // and shows which key zooms.
+  const [hint, setHint] = useState(false);
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
+    let timer = 0;
     const onWheel = (e: WheelEvent) => {
-      const { frame: f, view: v } = live.current;
-      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * f.boxH : e.deltaY;
-      if (!dy || (dy > 0 && v.z <= 1)) return;
+      if (!e.ctrlKey && !e.metaKey) {
+        setHint(true);
+        clearTimeout(timer);
+        timer = window.setTimeout(() => setHint(false), HINT_MS);
+        return;
+      }
       e.preventDefault();
+      clearTimeout(timer);
+      setHint(false);
+      const f = live.current.frame;
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * f.boxH : e.deltaY;
+      if (!dy) return;
       const r = el.getBoundingClientRect();
       const cx = e.clientX - r.left - el.clientLeft;
       const cy = e.clientY - r.top - el.clientTop;
       setView((cur) => zoomAt(cur, live.current.frame, Math.exp(-dy * 0.002), cx, cy));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    return () => {
+      clearTimeout(timer);
+      el.removeEventListener('wheel', onWheel);
+    };
   }, []);
 
   // Dragging the photo moves it (a press that hardly moves stays a click).
@@ -281,6 +300,12 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
           )}
         </svg>
       </div>
+      {/* The wheel turned without the key: how to zoom (it fades away; clicks go through). */}
+      <Center pos="absolute" inset={0} style={{ background: 'rgba(0, 0, 0, 0.45)', pointerEvents: 'none', opacity: hint ? 1 : 0, transition: 'opacity 200ms' }}>
+        <Text c="white" fw={600} size="lg" ta="center" px="md">
+          Hold {ZOOM_KEY} and use the mouse wheel to zoom
+        </Text>
+      </Center>
       {/* Like a map's: zoom out and in around the middle, and back to the whole photo. */}
       <Group gap={6} style={{ position: 'absolute', right: 8, bottom: 8 }} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
         <Tooltip label="Show the whole photo" withinPortal>
@@ -289,12 +314,12 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
           </Button>
         </Tooltip>
         <ActionIcon.Group>
-          <Tooltip label="Zoom out (or the mouse wheel)" withinPortal>
+          <Tooltip label={`Zoom out (or ${ZOOM_KEY} + the mouse wheel)`} withinPortal>
             <ActionIcon variant="default" aria-label="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={view.z <= 1}>
               <IconMinus size={16} />
             </ActionIcon>
           </Tooltip>
-          <Tooltip label="Zoom in (or the mouse wheel)" withinPortal>
+          <Tooltip label={`Zoom in (or ${ZOOM_KEY} + the mouse wheel)`} withinPortal>
             <ActionIcon variant="default" aria-label="Zoom in" onClick={() => zoomBy(ZOOM_STEP)} disabled={view.z >= MAX_ZOOM}>
               <IconPlus size={16} />
             </ActionIcon>

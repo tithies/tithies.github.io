@@ -1,6 +1,6 @@
 /**
  * The photo viewer's zoom and pan, like a map: the photo in a frame, "fit" showing all of it (zoom 1), zoomed in
- * around a point (the mouse wheel, the +/− buttons) and moved by dragging, never past its edges.
+ * around a point (Ctrl and the mouse wheel, the +/− buttons) and moved by dragging, never past its edges.
  */
 
 /** How far in, from the fit (8: a 4,000-pixel photo shown about twice its size on a laptop). */

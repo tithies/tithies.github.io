@@ -744,7 +744,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
           {shown.status === 'named' ? (
             <>
               <Text size="xs" c="dimmed">
-                Click a card to find its row; drag the corners of the selected one to fix its outline (it's named again). The mouse wheel zooms, and dragging moves the photo.
+                Click a card to find its row; drag the corners of the selected one to fix its outline (it's named again). Ctrl and the mouse wheel zoom, and dragging moves the photo.
               </Text>
               <LabelEditor
                 src={urlOf(shown.blob)}
