@@ -29,12 +29,15 @@ export interface LabelEditorProps {
 
 /**
  * The photo with its labels drawn over it, in the photo's full-resolution pixels (viewBox).
- * The selected card shows its 4 corners as handles to drag; the card's own top-left corner is
- * the filled one. In "adding" mode, clicks place 4 corners (any order).
+ * The selected card is tinted with its colour (a card under the pointer, lighter), and shows its 4 corners as
+ * handles to drag, drawn above every outline so a corner over another card can still be grabbed; the card's own
+ * top-left corner is the filled one. In "adding" mode, clicks place 4 corners (any order).
  */
 export function LabelEditor({ src, width, height, cards, colorOf, selected, onSelect, onQuadChange, adding, onAdded, zoom, numberOf = (_, i) => i + 1, busy }: LabelEditorProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ id: string; corner: number; quad: Quad } | null>(null);
+  /** The card under the pointer (tinted lighter than the selected one). */
+  const [hovered, setHovered] = useState<string | null>(null);
   const [clicks, setClicks] = useState<Point[]>([]);
   // The corners clicked so far, also in a ref: quick clicks must not read a stale list.
   const clicksRef = useRef<Point[]>([]);
@@ -101,18 +104,21 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
             const quad = drag && drag.id === c.id ? drag.quad : c.quad;
             const color = colorOf(c);
             const isSel = selected === c.id;
+            const tint = isSel ? 0.4 : hovered === c.id && !adding && !drag ? 0.2 : 0;
             const center = centroid(quad);
             return (
               <g key={c.id}>
                 <polygon
                   points={svgPoints(quad)}
-                  // The selected card tinted with its own colour (a CSS variable or hex: the opacity works for both).
-                  fill={isSel ? color : 'transparent'}
-                  fillOpacity={isSel ? 0.2 : undefined}
+                  // Tinted with the card's own colour (a CSS variable or hex: the opacity works for both).
+                  fill={tint ? color : 'transparent'}
+                  fillOpacity={tint || undefined}
                   stroke={color}
                   strokeWidth={isSel ? stroke * 2 : stroke}
                   strokeDasharray={c.hidden ? `${stroke * 4} ${stroke * 3}` : undefined}
                   style={{ cursor: adding ? 'crosshair' : 'pointer' }}
+                  onPointerEnter={() => setHovered(c.id!)}
+                  onPointerLeave={() => setHovered((h) => (h === c.id ? null : h))}
                   onClick={(e) => {
                     if (adding) return;
                     e.stopPropagation();
@@ -130,25 +136,31 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
                 <text x={center.x} y={center.y} fill="white" fontSize={font} fontWeight={700} textAnchor="middle" dominantBaseline="central" pointerEvents="none">
                   {numberOf(c, i)}
                 </text>
-                {isSel &&
-                  !adding &&
-                  quad.map((p, k) => (
-                    <circle
-                      key={k}
-                      cx={p.x}
-                      cy={p.y}
-                      r={handle}
-                      fill={k === 0 ? color : 'white'}
-                      stroke={color}
-                      strokeWidth={stroke}
-                      style={{ cursor: 'move' }}
-                      onPointerDown={(e) => startDrag(e, c.id!, k, quad)}
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                  ))}
               </g>
             );
           })}
+          {/* The selected card's corners, after every card: above the outlines of the cards drawn later. */}
+          {!adding &&
+            (() => {
+              const c = cards.find((x) => x.id === selected && x.quad);
+              if (!c) return null;
+              const quad = drag && drag.id === c.id ? drag.quad : c.quad!;
+              const color = colorOf(c);
+              return quad.map((p, k) => (
+                <circle
+                  key={k}
+                  cx={p.x}
+                  cy={p.y}
+                  r={handle}
+                  fill={k === 0 ? color : 'white'}
+                  stroke={color}
+                  strokeWidth={stroke}
+                  style={{ cursor: 'move' }}
+                  onPointerDown={(e) => startDrag(e, c.id!, k, quad)}
+                  onClick={(e) => e.stopPropagation()}
+                />
+              ));
+            })()}
           {adding && clicks.length > 0 && (
             <>
               <polyline points={svgPoints(clicks)} fill="none" stroke="magenta" strokeWidth={stroke} pointerEvents="none" />

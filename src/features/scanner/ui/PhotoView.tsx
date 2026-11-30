@@ -52,7 +52,7 @@ export function PhotoView({ photo, src, method, selected, onSelect, showRejected
               <polygon
                 points={c.quad.map((p) => `${p.x},${p.y}`).join(' ')}
                 fill={isSel ? color : 'transparent'}
-                fillOpacity={isSel ? 0.2 : undefined}
+                fillOpacity={isSel ? 0.4 : undefined}
                 stroke={color}
                 strokeWidth={isSel ? stroke * 2 : stroke}
               >
