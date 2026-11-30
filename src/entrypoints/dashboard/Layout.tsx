@@ -1,7 +1,7 @@
-import { ActionIcon, AppShell, Box, Burger, Divider, Group, NavLink, Stack, Text, Title, Tooltip, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
+import { ActionIcon, AppShell, Box, Burger, Divider, Group, Loader, NavLink, Stack, Text, Title, Tooltip, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconArrowsDiff, IconCards, IconCash, IconHistory, IconListDetails, IconMoon, IconSettings, IconSun } from '@tabler/icons-react';
-import { useEffect } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
 import { AccountSelector } from '@/lib/ui/AccountSelector';
@@ -31,6 +31,10 @@ const NAV: { label: string; icon: typeof IconCash; links: { to: string; label: s
   },
 ];
 
+/** The Scanner's page (loaded on the first visit): kept running behind the other pages until its work is done. */
+const ScanPage = lazy(() => import('@/features/scanner/ui/ScanPage').then((m) => ({ default: m.ScanPage })));
+const SCANNER_PATH = '/collection/scanner';
+
 /** A site's logo on a small white tile, so its dark lines show in the dark theme too. */
 function NavLinkIcon({ icon: Icon }: { icon: NavIcon }) {
   if (typeof Icon !== 'string') return <Icon size={18} />;
@@ -45,6 +49,14 @@ export function Layout() {
   const { key: accountKey, loading } = useCurrentAccount();
   // Phones: the menu covers the page, so going to a page closes it.
   useEffect(close, [pathname]);
+  // The Scanner keeps scanning behind other pages (and through an account switch) until it has nothing left to do,
+  // then it closes (ScanPage's onIdleAway) and frees the graphics card; its route renders nothing itself.
+  const onScanner = pathname === SCANNER_PATH;
+  const [keepScanner, setKeepScanner] = useState(onScanner);
+  useEffect(() => {
+    if (onScanner) setKeepScanner(true);
+  }, [onScanner]);
+  const closeScanner = useCallback(() => setKeepScanner(false), []);
 
   return (
     // The initial-sync prompt of new accounts, opened from the menu and from pages.
@@ -134,6 +146,11 @@ export function Layout() {
           <UpdateToast />
           {/* Every page remounts when the account changes: no state of one account survives into another's view. */}
           {!loading && <Outlet key={accountKey ?? 'none'} />}
+          {!loading && (onScanner || keepScanner) && (
+            <Suspense fallback={onScanner ? <Loader size="sm" /> : null}>
+              <ScanPage visible={onScanner} onIdleAway={closeScanner} />
+            </Suspense>
+          )}
         </AppShell.Main>
       </AppShell>
     </InitialSyncProvider>

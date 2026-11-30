@@ -14,7 +14,8 @@ import { checkPhotos, disposePhoto, loadPhoto, nameQuads, scanPhoto, ScanStopped
 import { ClosedError } from '../protocol';
 import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
 import { cardStatus, chosenPrint, listed, toExportItems } from '../scan-export';
-import { nextJob, shouldYield, type ScanJob } from '../scan-queue';
+import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
+import { needsCheck, nextJob, shouldYield, type ScanJob } from '../scan-queue';
 import {
   addSessionPhotos,
   clearScannerSession,
@@ -94,27 +95,48 @@ function useSingleTab(name: string): boolean | null {
   return mine;
 }
 
+/** How long the Scanner stays loaded once its work is done while another page is shown (then it frees the GPU). */
+const IDLE_AWAY_MS = 60_000;
+
+export interface ScanPageProps {
+  /** Shown (the Scanner's page is open), or kept running behind another dashboard page (Layout.tsx). */
+  visible?: boolean;
+  /** Nothing left to do for a while, and another page is shown: the dashboard may close the Scanner. */
+  onIdleAway?: () => void;
+}
+
+/** Calls `onIdleAway` once `idle` has held for IDLE_AWAY_MS while the page is hidden. */
+function useIdleAway(visible: boolean, idle: boolean, onIdleAway?: () => void) {
+  useEffect(() => {
+    if (visible || !idle || !onIdleAway) return;
+    const t = setTimeout(onIdleAway, IDLE_AWAY_MS);
+    return () => clearTimeout(t);
+  }, [visible, idle, onIdleAway]);
+}
+
 /**
  * Collection → Scanner: photos of cards in, one row per card found, the user's corrections, then the cards added to the
  * account's collection or a binder (lib/export). Every photo is found and named first, then each card's print and
- * language are checked (scan-queue.ts). The session is kept in IndexedDB until "Clear scan" (scan-session.ts).
+ * language are checked (scan-queue.ts). The session is kept in IndexedDB until "Clear scan" (scan-session.ts). The
+ * dashboard keeps this page running behind its other pages until its work is done (`visible`, `onIdleAway`).
  */
-export function ScanPage() {
-  const mine = useSingleTab('tithies-scanner-page');
-  if (mine === null) return <Loader size="sm" />;
+export function ScanPage({ visible = true, onIdleAway }: ScanPageProps) {
+  const mine = useSingleTab(SCANNER_LOCK);
+  useIdleAway(visible, mine === false, onIdleAway);
+  if (mine === null) return visible ? <Loader size="sm" /> : null;
   if (!mine)
-    return (
+    return visible ? (
       <Stack>
         <Title order={2}>Scanner</Title>
         <Alert color="blue" title="The Scanner is open in another tab">
           Use that tab: only one runs the Scanner at a time. This one takes over when the other closes.
         </Alert>
       </Stack>
-    );
-  return <ScanSession />;
+    ) : null;
+  return <ScanSession visible={visible} onIdleAway={onIdleAway} />;
 }
 
-function ScanSession() {
+function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const [photos, setPhotos] = useState<StoredPhoto[] | null>(null);
   const photosRef = useRef<StoredPhoto[]>([]);
   photosRef.current = photos ?? [];
@@ -308,8 +330,9 @@ function ScanSession() {
   };
   const items = useMemo(() => toExportItems(photos ?? [], assumed ?? 'en'), [photos, assumed]);
 
-  // Keys: A adds a missed card, Esc stops, N goes to the next card to review.
+  // Keys: A adds a missed card, Esc stops, N goes to the next card to review (only while the page is shown).
   useEffect(() => {
+    if (!visible) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
@@ -343,9 +366,47 @@ function ScanSession() {
     show(again);
   };
 
+  // Kept running behind another page: its dialogs and modes close, its work goes on.
+  useEffect(() => {
+    if (visible) return;
+    setAdding(false);
+    setPicking(null);
+    setExporting(false);
+    setPickingExport(false);
+    setViewedExport(null);
+  }, [visible]);
+
+  // The work left, for the menu's "Running" entry (scan-activity.ts) and for closing the Scanner once idle away.
+  const toName = (photos ?? []).filter((p) => p.status === 'queued').length;
+  const toCheck = checkable ? (photos ?? []).reduce((n, p) => n + (p.status === 'named' ? p.cards.filter(needsCheck).length : 0), 0) : 0;
+  const named = (photos ?? []).filter((p) => p.status === 'named').length;
+  const checked = (photos ?? []).reduce((n, p) => n + p.cards.filter((c) => !!c.check).length, 0);
+  const canRun = rt.state === 'starting' || rt.state === 'loading' || rt.state === 'ready';
+  const busy = !!photos && canRun && (toName > 0 || toCheck > 0 || !!job);
+  /** What was done when the work last started: the entry counts from there. */
+  const runBase = useRef<{ named: number; checked: number } | null>(null);
+  useEffect(() => {
+    if (!busy) {
+      runBase.current = null;
+      void setScanActivity(null);
+      return;
+    }
+    runBase.current ??= { named, checked };
+    const b = runBase.current;
+    const doneNamed = Math.max(0, named - b.named);
+    const doneChecked = Math.max(0, checked - b.checked);
+    void setScanActivity(
+      rt.state !== 'ready'
+        ? { phase: 'starting', done: 0, total: 0, at: Date.now() }
+        : toName > 0
+          ? { phase: 'name', done: doneNamed, total: doneNamed + toName, at: Date.now() }
+          : { phase: 'check', done: doneChecked, total: doneChecked + toCheck, at: Date.now() },
+    );
+  }, [busy, named, checked, toName, toCheck, rt.state]);
+  useEffect(() => () => void setScanActivity(null), []);
+  useIdleAway(visible, !busy && editing === 0, onIdleAway);
   // The text models loaded and their usual shapes compiled ahead of the first card (7–8 s on the first card
   // otherwise), once no photo waits to be named: the rows come first.
-  const toName = (photos ?? []).filter((p) => p.status === 'queued').length;
   useEffect(() => {
     if (rt.state === 'ready' && checkable && !toName) void rt.textModels?.warm();
   }, [rt.state, checkable, toName, rt.textModels]);
@@ -378,7 +439,7 @@ function ScanSession() {
   const checkingShown: 'now' | 'waiting' | 'off' = !checkable ? 'off' : job?.kind === 'check' && job.photos.some((x) => x.photoId === shownId) ? 'now' : 'waiting';
 
   return (
-    <Stack>
+    <Stack style={visible ? undefined : { display: 'none' }}>
       <Group justify="space-between" align="flex-end">
         <Stack gap={2}>
           <Title order={2}>Scanner</Title>

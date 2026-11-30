@@ -1,5 +1,6 @@
-/** Everything running in the background, for every account: exports, Selling checks and deck syncs. */
+/** Everything running in the background, for every account: exports, Selling checks, deck syncs and the Scanner. */
 import { useLiveQuery } from 'dexie-react-hooks';
+import { readScanActivity, scanActivityText, scannerTabOpen } from '@/features/scanner/scan-activity';
 import { accountData, listAccounts, unfinishedRuns } from '@/lib/accounts/data';
 import type { AccountKey } from '@/lib/accounts/types';
 import { db } from '@/lib/db';
@@ -8,10 +9,10 @@ import type { ExportDetails } from '@/lib/export/types';
 
 export interface ActivityItem {
   id: string;
-  kind: 'export' | 'run' | 'sync';
-  /** The account whose page `to` shows (switched to before opening it). */
-  accountKey: AccountKey;
-  /** The account the job acts as. */
+  kind: 'export' | 'run' | 'sync' | 'scan';
+  /** The account whose page `to` shows (switched to before opening it); null for the Scanner, which isn't an account's. */
+  accountKey: AccountKey | null;
+  /** The account the job acts as ('' for the Scanner). */
   userName: string;
   title: string;
   detail: string;
@@ -43,6 +44,7 @@ function syncDetail(s: SyncState): string {
 }
 
 export async function readActivity(): Promise<ActivityItem[]> {
+  const scan = await readScanActivity();
   const accounts = await listAccounts();
   const names = new Map(accounts.map((a) => [a.key, a.nickname || a.userName]));
   const items: ActivityItem[] = [];
@@ -111,6 +113,20 @@ export async function readActivity(): Promise<ActivityItem[]> {
       detail: syncDetail(s),
       progress: s.overall ?? (s.phase === 'decks' && s.total > 0 ? { done: s.done, total: s.total } : undefined),
       to: '/collection/comparator',
+    });
+  }
+
+  // The Scanner, while a tab runs it. Asked last: after a non-Dexie await, liveQuery no longer sees what's read.
+  if (scan && (await scannerTabOpen())) {
+    items.push({
+      id: 'scan',
+      kind: 'scan',
+      accountKey: null,
+      userName: '',
+      title: 'Scanner',
+      detail: scanActivityText(scan),
+      progress: scan.phase === 'starting' ? undefined : { done: scan.done, total: scan.total },
+      to: '/collection/scanner',
     });
   }
   return items;

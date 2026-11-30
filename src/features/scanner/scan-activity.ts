@@ -1,0 +1,43 @@
+/**
+ * The Scanner's work for the menu's "Running" list (lib/activity.ts), in every dashboard tab: the Scanner page writes
+ * what it's doing to the scanner DB's meta as it goes, and clears it when there's nothing left. A tab that closed
+ * without clearing it no longer holds the Scanner's Web Lock, so the entry only shows while a tab holds it.
+ */
+import { scannerDb } from './store';
+
+/** The Web Lock of the tab that runs the Scanner (one tab at a time). */
+export const SCANNER_LOCK = 'tithies-scanner-page';
+
+export interface ScanActivity {
+  /** Finding and naming the cards of photos, or reading the cards' prints and languages. */
+  phase: 'starting' | 'name' | 'check';
+  /** Since the work last started: photos named (phase name) or cards read (phase check), and of how many. */
+  done: number;
+  total: number;
+  at: number;
+}
+
+const KEY = 'scanActivity';
+
+export async function setScanActivity(a: ScanActivity | null): Promise<void> {
+  if (a) await scannerDb.meta.put({ key: KEY, value: a });
+  else await scannerDb.meta.delete(KEY);
+}
+
+export async function readScanActivity(): Promise<ScanActivity | null> {
+  return ((await scannerDb.meta.get(KEY))?.value as ScanActivity | undefined) ?? null;
+}
+
+/** Some tab holds the Scanner's lock (true when the browser has no Web Locks: the entry then trusts the row). */
+export async function scannerTabOpen(): Promise<boolean> {
+  if (!navigator.locks?.query) return true;
+  const { held = [] } = await navigator.locks.query();
+  return held.some((l) => l.name === SCANNER_LOCK);
+}
+
+/** The entry's text. */
+export function scanActivityText(a: ScanActivity): string {
+  const at = Math.min(a.done + 1, Math.max(1, a.total));
+  if (a.phase === 'starting') return 'Starting the models…';
+  return a.phase === 'name' ? `Finding the cards · photo ${at} of ${a.total}` : `Reading prints and languages · card ${at} of ${a.total}`;
+}

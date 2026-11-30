@@ -1,12 +1,12 @@
 import { Anchor, Button, Group, Loader, Popover, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconArrowsDiff, IconHistory, IconListDetails } from '@tabler/icons-react';
+import { IconArrowsDiff, IconHistory, IconListDetails, IconScan } from '@tabler/icons-react';
 import { Link, useNavigate } from 'react-router';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
 import { useActivity, type ActivityItem } from '@/lib/activity';
 import { JobProgress } from './JobProgress';
 
-const ICON = { export: IconListDetails, run: IconHistory, sync: IconArrowsDiff } as const;
+const ICON = { export: IconListDetails, run: IconHistory, sync: IconArrowsDiff, scan: IconScan } as const;
 
 /** Menu button, only there while something runs in the background: lists each job and links to it. */
 export function ActivityButton() {
@@ -18,8 +18,8 @@ export function ActivityButton() {
 
   const open = async (it: ActivityItem) => {
     close();
-    // Pages show the current account's data: go to the job's account first.
-    if (it.accountKey !== current) await switchTo(it.accountKey);
+    // Pages show the current account's data: go to the job's account first (the Scanner isn't an account's).
+    if (it.accountKey && it.accountKey !== current) await switchTo(it.accountKey);
     navigate(it.to);
   };
 
@@ -44,7 +44,7 @@ export function ActivityButton() {
                     </Text>
                     <Text size="xs" c="dimmed">
                       {it.detail}
-                      {accounts.length > 1 ? ` · ${it.userName}` : ''}
+                      {accounts.length > 1 && it.userName ? ` · ${it.userName}` : ''}
                     </Text>
                     <JobProgress size="xs" done={it.progress?.done ?? 0} total={it.progress?.total ?? 0} />
                   </Stack>

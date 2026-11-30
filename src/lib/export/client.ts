@@ -12,12 +12,37 @@ import type { ExportDetails, ReadProgress, TargetRead } from './types';
 
 export const readExportTarget = (type: SiteType, accountKey: AccountKey, read: TargetRead) => sendMessage('readExportTarget', { type, accountKey, read });
 
+type ReadProgressMessage = { accountKey: AccountKey } & ReadProgress;
+
+/**
+ * The background's preview-read progress, to every dialog that listens. The messaging library takes one listener per
+ * message in a page, and two pages' export dialogs can be mounted at once (the Scanner keeps running behind the
+ * others): one listener here hands each message to them all.
+ */
+const readListeners = new Set<(m: ReadProgressMessage) => void>();
+let stopReadListener: (() => void) | null = null;
+
+function onReadProgress(fn: (m: ReadProgressMessage) => void): () => void {
+  readListeners.add(fn);
+  stopReadListener ??= onMessage('exportReadProgress', ({ data }) => {
+    for (const l of readListeners) l(data);
+  });
+  return () => {
+    readListeners.delete(fn);
+    if (!readListeners.size) {
+      stopReadListener?.();
+      stopReadListener = null;
+    }
+  };
+}
+
 /** Progress of the preview read of `accountKey` (null when none is running). */
 export function useReadProgress(accountKey: AccountKey | null): ReadProgress | null {
   const [p, setP] = useState<ReadProgress | null>(null);
   useEffect(() => {
     setP(null);
-    return onMessage('exportReadProgress', ({ data }) => {
+    if (!accountKey) return;
+    return onReadProgress((data) => {
       if (data.accountKey === accountKey) setP({ done: data.done, total: data.total });
     });
   }, [accountKey]);

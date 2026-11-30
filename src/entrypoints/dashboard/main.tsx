@@ -46,7 +46,8 @@ const router = createHashRouter([
       { path: 'collection/comparator', element: <ComparisonPage /> },
       // The Scanner (SCANNER_DEV.md), and its developer page (labelling, scores, other models): neither is in the menu for now.
       // Lazy, so the dashboard loads the engine only when one of them opens.
-      { path: 'collection/scanner', lazy: async () => ({ Component: (await import('@/features/scanner/ui/ScanPage')).ScanPage }) },
+      // The Scanner's page is rendered by the Layout (it keeps running behind the other pages): its route shows nothing.
+      { path: 'collection/scanner', Component: () => null },
       { path: 'collection/scanner/dev', lazy: async () => ({ Component: (await import('@/features/scanner/ui/ScannerPage')).ScannerPage }) },
       // Earlier addresses of the same page.
       ...['decks/comparison', 'decks/comparisons', 'decks/mismatches'].map((path) => ({ path, element: <Navigate to="/collection/comparator" replace /> })),
