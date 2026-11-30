@@ -16,13 +16,14 @@
   - the scan kept in IndexedDB until cleared;
   - the scan goes on behind the dashboard's other pages, shown in the menu's "Running" list.
 - **The developer page** (`#/collection/scanner/dev`, not in the menu):
-  - other model sources: dropped files, DINOv2, a reference set built here;
+  - dropped model and index files;
+  - "Only my prints": the every-print index limited to the current account's prints;
   - the labelling mode;
   - the scores table, "Copy results JSON".
 - **Engines:** OpenCV.js 4.12 and onnxruntime-web 1.31.1 on WebGPU (WASM otherwise), in a sandboxed iframe.
 - **Detection:** a trained detector (`card-detector.onnx`). The first classic passes (contours, lines, binder grid) and the pHash baseline were deleted on 2026-11-27: the detector and the image vectors beat them by far.
-- **Recognition:** a fine-tuned DINOv2-small (`card-recognizer.onnx`); DINOv2-small as downloaded, on the developer page.
-- **Matching:** against every print, from an index made by the trainer, published with the models on Hugging Face and refreshed daily. "Only my prints" is a filter on it.
+- **Recognition:** a fine-tuned DINOv2-small (`card-recognizer.onnx`).
+- **Matching:** against every print, from an index made by the trainer, published with the models on Hugging Face and refreshed daily. The developer page's "Only my prints" is a filter on it; the Scanner page always searches every print.
 - **Print and language check:** the print among same-art reprints, from the bottom line's text or a comparison with the candidates' pictures, and the card's language from its own text. It uses PaddlePaddle's OCR models, published with the index.
 - **Training kit:** the private repo `tithies-scanner-trainer`, cloned next to this one. It holds the code, the labelled photos and the model versions (`models/vN`); the training runs on the user's PC.
 
@@ -37,7 +38,7 @@
 - **The page gives the trainer's numbers:**
   - the search: `python -m trainer evaluate --index`, photo for photo;
   - the check: `python -m trainer verify prints`, the same cards fixed and broken. The shared test cases (`tests/fixtures/scanner-check`) keep the rules equal.
-- **Against the owned collection only** (the developer path, 3,910 pictures): names 98.5 %, prints 96.5 %. Fewer prints share an artwork there.
+- **Against the owned collection only** (the trainer's `owned` gallery, 3,910 pictures): names 98.5 %, prints 96.5 %. Fewer prints share an artwork there.
 - **Index formats:** int8-384 gives exactly the f32 numbers; int8-256 loses 4 prints, f16 nothing.
 - **What the check fixes and misses:**
   - **fixed (32):** 26 by reading the bottom line's set code and number; 6 by the visual check alone (The List's icon, a promo stamp, a reprint's set symbol).
@@ -90,9 +91,9 @@
    - the corners are scaled back to the full photo.
 2. **Flatten** each card from the **full-resolution** photo to 488 × 680 (`warpCard`: warped at up to 2×, then shrunk with area averaging), both ways up.
 3. **Name it** (`models.ts`, `engine/features.ts`, `match.ts`):
-   - each cut-out goes to 224 × 224, the card padded to 161 px wide on grey (the ImageNet mean); against the every-print index only this padded run is made (8 cards, both ways up, per model run of 16 pictures), the developer page's reference set also makes the squashed one;
+   - each cut-out goes to 224 × 224, the card padded to 161 px wide on grey (the ImageNet mean); only this padded run is made for the every-print index (8 cards, both ways up, per model run of 16 pictures);
    - the model's `pooler_output` gives the vector ("padded · CLS", the method kept);
-   - the vector is compared by cosine with the every-print index (in a worker, on WebGPU) or the reference set built here, brute force; the better side up wins;
+   - the vector is compared by cosine with the every-print index (in a worker, on WebGPU), brute force; the better side up wins;
    - all the cards of a photo are named in one search (`Namer` in `pipeline.ts`), which keeps the top 20 (the check's pool) and the lead over the first other name.
 4. **Cleanup** (`cleanup.ts`):
    - a shape covering two or more better-named shapes (coverage ≥ 0.8) goes;
@@ -140,18 +141,15 @@
 - **Files** (`useScanner`, the published files only):
   - "Get the Scanner" downloads them, with their size shown;
   - a new index alone downloads by itself and is swapped in between jobs; new models wait for "Update";
-  - "Only my prints" is the index's mask.
 - **The session** (`tithies-scanner` → `scanPhotos`, Dexie version 4), one row per photo:
   - the photo file itself;
   - its cards: quad in full-resolution pixels, cut-out as WebP (an ImageBitmap can't be stored), the search's top 20, the check (without its text lines), the user's corrections (`edit`), when sent.
   - It stays until "Clear scan". Settings → Stored data lists it as "Scanner photos" (its own group); Remove all data clears it too.
-- **How cards are taken** (a selector, kept in the browser, `tithies:scanner:cards`):
-  - **"Read each card"** (the default): the print and language check runs;
-  - **"All in <language>":** nothing is read (faster), and every card nothing was read on takes that language. Cards already read keep what was read.
+- **Every card is read** (print and language), when the OCR files are installed. A card whose language can't be read is English; the user changes it per row. (Until 2026-11-30 a selector could take every card to be in one language and read nothing, and a switch limited the search to the account's prints.)
 - **Job order** (`scan-queue.ts`), one engine job at a time:
   - every queued photo is found and named first, so its rows show at once;
   - then the cards are checked, in one job over every photo with cards left, oldest first (`checkPhotos` loads each photo again for its first card and releases it after its last), so a photo's last visual checks run while the next photo's cards are read;
-  - a check job stops between two cards when a new photo waits or the selector leaves "Read each card"; a removed photo's cards not started yet are passed over.
+  - a check job stops between two cards when a new photo waits; a removed photo's cards not started yet are passed over.
 - **Stopping:** a generation counter is bumped when the page goes and when "Clear scan" is clicked (it works at any time).
   - The running job stops at its next card group or card (`scanPhoto`'s and `checkPhotos`' `stop`), and its results are dropped.
   - The photo stays queued, or its cards still to check, for when the page comes back.
@@ -196,7 +194,7 @@
 - **Search:** the page keeps the prints; a worker keeps the vectors.
   - It runs on WebGPU (one dispatch for up to 32 queries), checked against the CPU path when the index opens: 105,000 rows take 34 ms for 4 cards, 124 ms for 16.
   - Otherwise it runs on the CPU, about 1.3 s for 4 cards in Chrome.
-  - "Only my prints" masks the same rows: the collection's prints by id, else by set, number and face.
+  - The developer page's "Only my prints" masks the same rows: the collection's prints by id, else by set, number and face.
 - **The tests** check the TypeScript search against the trainer's own results (`tests/fixtures/scanner-index`, written by `python -m trainer index --fixture`).
 
 **Published files** (`published.ts`):
@@ -206,13 +204,7 @@
 - **OCR files:** the text detector, the Latin recognizer and the dictionaries (`dicts.json`) download with the rest. The Chinese–Japanese, Korean and Cyrillic recognizers download on first need. Without them nothing is read.
 - **Developer path:** dropping `manifest.json` with its index and prints files (and the models, if wanted) on the developer page installs them the same way. Such an install has no commit, so it isn't updated by itself; "Update" goes back to the published one.
 
-**Reference set built here** (developer page: `reference.ts`, `store.ts`), for models without an index:
-- **What's in it:** the owned prints of the synced collection. Their Scryfall `normal` pictures are fetched politely (4 at a time, at most 10 a second), not kept. The vectors go to IndexedDB `tithies-scanner` → `refs`.
-- **Rows:** keyed per model (`MODEL_KEY` for DINOv2, `tuned|<size>|<hash>|<runs>#<id>` for a tuned model), so models never mix; two-faced prints also get their back (`<id>~back`). A new tuned file replaces the old one and its rows.
-- **Placeholders:** a non-English print Scryfall only has a placeholder of gets the picture of the English print with the same set and number (`pictureStandIns`).
-- **Building it** takes 15–20 minutes for 3,910 pictures, and resumes where it stopped.
-
-**Models on the developer page** (`model-cache.ts`, `published.ts`): the published ones (started on open), files dropped on the photos box (any `.onnx` is the detector; a name with "recognizer" is the recognizer), or DINOv2-small from Hugging Face at a pinned revision (Xenova's export, 88.5 MB) with a dropped detector.
+**Models on the developer page** (`model-cache.ts`, `published.ts`): the published ones (started on open), or files dropped on the photos box (any `.onnx` is the detector; a name with "recognizer" is the recognizer). A dropped recognizer names cards only with its own index, dropped too (`manifest.json`, `index-*.bin`, `prints-*.json.gz`). The reference set the page once built from the collection ("Built here") and DINOv2 as downloaded were removed on 2026-11-30: the database's version 5 drops the stored rows, and the DINOv2 file is deleted from Cache Storage.
 
 **Other files:**
 
@@ -221,7 +213,7 @@
 | `protocol.ts`, `engine-client.ts` | The messages to the engine and their types |
 | `geometry.ts` | Quads: IoU, coverage, area, ordering |
 | `labels.ts`, `score.ts` | `labels.json` and the scoring of scans against it |
-| `store.ts` | The Dexie database: reference rows, metadata (the installed manifest, the last check), label drafts, the scan session |
+| `store.ts` | The Dexie database: metadata (the installed manifest, the last check), label drafts, the scan session |
 | `scan-session.ts`, `scan-queue.ts`, `scan-export.ts` | The Scanner page's stored scan, its job order, and what each card says and exports |
 | `scanner-check.ts` | The check per card: the cut-out, the staged reading, the print and language decisions, the OCR models loaded on first use |
 | `print-check.ts`, `language.ts`, `languages.json` | The print and language rules (the trainer's) |
@@ -323,14 +315,13 @@ Format 2:
 - **A new version on the page:**
   - **Published:** after `python -m trainer index vN` and `publish vN` on the PC, the page offers "Update" (or "Check for update" first). Index updates after that come from the daily job by themselves.
   - **Before publishing** (developer page): `git pull` the trainer repo, then drop `work/index/vN/manifest.json`, `index-*.bin` and `prints-*.json.gz` (written by `python -m trainer index vN` on the PC) and the two models on the photos box. Files over 50 MB go through the browser tool in parts.
-  - **A small index of the collection to try the page:** `python -m trainer index v2 --gallery owned --out work/index/v2-owned --no-eval`. `publish` refuses it.
-  - **Without an index:** "Built here (my prints)", then "Build the reference set" for the new recognizer.
+  - A new recognizer always needs its index first (`python -m trainer index vN` on the PC): the page names cards against nothing else.
 - **Changing the print or language rules:**
   - the page's `print-check.ts` and `language.ts` and the trainer's `trainer/verify.py` hold the same rules; change both;
   - `python -m trainer verify fixture --out ../tithies/tests/fixtures/scanner-check`, then `npm test`: the page must read the same boxes and decide the same;
   - measure with `verify prints --index work/hub/index-<commit> --split test` (about 15 minutes on the CPU; also `--split train`), `verify labelled-languages` and `verify languages --per-lang 30` (about 2 hours). Names must not move. The published index under `work/hub/` is the one `refresh --check` downloads.
   - On the developer page: the 33 test photos in batches of 6 (`input[type=file]`), then the scores table's "Print, first try" rows, summed over the batches. About 18 minutes.
-- **Photos:** a new batch is stripped of its metadata (`python -m trainer photos strip`: GPS, motion-photo video; pixels unchanged), labelled on the developer page, and committed in the trainer repo's `photos/`. `photos/owned-prints.json` is read from the page's reference set, so the evaluation uses the same gallery.
+- **Photos:** a new batch is stripped of its metadata (`python -m trainer photos strip`: GPS, motion-photo video; pixels unchanged), labelled on the developer page, and committed in the trainer repo's `photos/`. `photos/owned-prints.json` is the collection's prints, one row per face (the trainer's `owned` and `mine` galleries).
 - **Running the pages:**
   1. build (`npm run build:win` copies it to the Windows folder Chrome loads) and reload the extension;
   2. the Scanner page is `#/collection/scanner`; the developer page `#/collection/scanner/dev` (the published models start by themselves, dropped ones with "Start the model");

@@ -115,8 +115,7 @@ The export is reusable by other pages: `src/lib/export/` (export list, dialog, p
 1. **The first time**, **Get the Scanner** downloads its models and card index from Hugging Face (about 195 MB, once). They're kept in the browser (Settings → Stored data) and stay current: a new card index (new sets) downloads by itself; new models wait for **Update**.
 2. **Add photos** (pick or drop them, several at once). Full camera resolution reads the most. Photos never leave the browser.
    - Each photo's cards are found and named first, so its rows show within seconds.
-   - Then each card's print and language are read (**Read each card**, the default), about 1 s a card on a laptop's graphics card, several cards at once. Until then the card is violet, with a spinning ring around its number.
-   - Or pick **All in English**, **All in French**…: nothing is read, it's faster, every card takes that language, and the prints among same-art reprints are left to you.
+   - Then each card's print and language are read, about 1 s a card on a laptop's graphics card, several cards at once. Until then the card is violet, with a spinning ring around its number. A card whose language can't be read (too small or blurred) is taken as English: change it on its row.
    - The scan goes on while you use the dashboard's other pages: **Running** in the menu shows it, and opens the Scanner. A minute after it's done, away from its page, the Scanner closes to free the graphics card. **Clear scan** stops everything at any time.
 3. **Review.** The photo shows numbered outlines, and the table one row per card: violet while being read, green when sure, orange to review (**Next to review**, key N), red when not recognized, blue once you corrected it.
    - **Pick print**: the prints with the same artwork first (they differ only by the set symbol, the collector line at the bottom and stamps), then every print of that card, then any card by name.
