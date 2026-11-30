@@ -6,12 +6,14 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
 1. Read `SCANNER_DEV.md` section 1 (where it stands), then "Remaining work" below.
 2. In the trainer repo (`tithies-scanner-trainer`, cloned next to this one), run `git pull`. `models/README.md` lists the model versions and their scores; its README has every command.
 3. **Working rules:**
-   - Commits go on master, with the neutral identity. The user pushes; a push of this repo is a release.
+   - Commits go on master, with the neutral identity. Push only when the user asks: a push of this repo is a release (the version counts the commits touching `src/`).
    - Another session may be working in this repo: commit only the files you changed.
    - No machine paths, logins or personal details in any file, commit or log.
    - Training runs on the user's Windows PC: I prepare the code and the commands, they run them and push `models/vN` (`python -m trainer release vN`).
    - The name, print and language rules live in two places that must agree: the page (`name-check.ts`, `print-check.ts`, `language.ts`) and the trainer (`trainer/verify.py`). Change both, run `python -m trainer verify fixture --out ../tithies/tests/fixtures/scanner-check` and `verify names … --out` (the same folder), and `npm test`, then measure (`SCANNER_DEV.md` section 5).
    - The user's Chrome is live: the scan session and the label drafts there are theirs. Read stored data before changing any of it, test with your own photos, and remove only those.
+   - **No technical words in the page** (the user's rule): no model, AI, GPU, graphics card, index or Hugging Face in what the user reads; errors say what to do, their details go to the console. The developer page is the exception.
+   - Changes that alter which print or name is picked are measured in the trainer first, and built with the user's go; colours (what shows as sure) are measured too.
 4. **Plan mode first** for any big step below, with its open decisions asked before building.
 
 ---
@@ -22,10 +24,10 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
   - **Decided with the user:**
     - Hugging Face hosts the files (a `tithies` account, neutral e-mail);
     - the index carries the print list;
-    - every print by default, with "only my prints" as a filter, no tie-breaker;
+    - every print, no tie-breaker ("only my prints" stays a filter on the developer page only);
     - cards only: no tokens, emblems or art series;
     - the daily refresh stops when names drop or more than 2,000 rows change.
-- **Phase 3 — same-art reprints and the language** (2026-11-25 to 27): prints **76.4 % → 91.0 %** on the test photos, names unchanged; the language read from the card's own text.
+- **Phase 3 — same-art reprints and the language** (2026-11-25 to 27): prints **76.4 % → 91.0 %** on the test photos (91.5 % since the name read on the card), names unchanged; the language read from the card's own text.
   - **Decided with the user:**
     - the print from both the bottom line's text and a visual check;
     - the language from the card's own words (name, type line, rules text, not only the bottom line's code: the user's idea), plus the printed-name lookup.
@@ -39,7 +41,6 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
     - English when nothing is read;
     - the classic detection passes and pHash deleted;
     - the table is the export list;
-    - how cards are taken is a selector: "Read each card" (the default) or "All in <language>" (nothing read);
     - pending cards in violet with a spinning ring;
     - "Clear scan" stops everything at any time.
 - **Simpler** (2026-11-30, the user's choice): every card is read (the "All in <language>" selector is gone), the Scanner page always names against every print (no "Only my prints" switch). The developer page keeps "Only my prints" over the published index, the one source of truth; its reference set built from the collection ("Built here") and DINOv2 are gone, and so is the trainer's small collection index (`index --gallery owned`). The trainer keeps its `owned` gallery (cheap, for releases) and `mine`.
@@ -47,12 +48,20 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
   - **How:** the padded run only when naming; the text boxes scored on their bounding box; the visual check on 4 workers; 4 cards checked at once, those with other prints first; one check job over every photo; the text models warmed on open.
   - **Decided with the user:** exact speed-ups only (B and C below wait for the new numbers); the scan keeps running behind other pages (option D) and shows under "Running", like exports and Selling checks.
   - **Measured:** the GPU itself is what's slow (no fixed cost, no CPU fallback), and onnxruntime's native WebGPU build was no faster than JSEP (SCANNER_DEV §6).
-- **Part 1 — green only when it can be trusted** (2026-11-30, the user's choice; part 2 in section 2 makes the picks themselves right): a print is sure from its bottom line, or from the picture alone only with a 0.40 lead (frames that really differ); never between twins showing the same collector line (promo-stamped and The List's prints) left by the bottom line; never from a number read on a card under 400 px. The pick doesn't change, only its colour: else "Unsure: check the print", the tooltip saying why. On every labelled photo (302 cards with same-art prints): 233 sure with 15 wrong → 129 sure, none wrong; 104 more to check, 89 of them right (SCANNER_DEV §2).
-  - **Decided with the user:** the picture alone from a 0.40 lead (not never: The List's reprints of old cards win by 0.35 to 0.84, all right; not 0.20: Path of Ancestry, wrong at 0.33).
-  - **Also that day:** the "Known limitations" label by the Scanner's title; the photo zooms like a map (Ctrl + wheel, drag, Fit, − and +; O hides the outlines); each photo's state on its thumbnail; one progress bar in two steps; a warning before adding cards still being read or to review; an orange card says why.
 - **The name read on the card** (2026-11-30, the user's idea): when the picture's name isn't sure, another of its 20 closest names replaces it if the bottom line shows one of its prints' set code and number, else if the name line reads it; that print must score within 0.1 of the top. On every labelled photo: test names 195 → 196 (a foil in a toploader), the mostly hidden cards 24 → 28 of 51, none broken (SCANNER_DEV §2).
   - **Decided with the user:** both rules, only on names not sure; sure ("green") from the set code and number, to review from the name line alone.
   - **Decided while measuring:** the number alone isn't enough (it broke 3 right names); the read print stays among the top 20 rather than any print of the index, so a misread can't name a random card.
+- **Part 1 — green only when it can be trusted** (2026-11-30, the user's choice; part 2 in section 2 makes the picks themselves right): a print is sure from its bottom line, or from the picture alone only with a 0.40 lead (frames that really differ); never between twins showing the same collector line (promo-stamped and The List's prints) left by the bottom line; never from a number read on a card under 400 px. The pick doesn't change, only its colour: else "Unsure: check the print", the tooltip saying why. On every labelled photo (302 cards with same-art prints): 233 sure with 15 wrong → 129 sure, none wrong; 104 more to check, 89 of them right (SCANNER_DEV §2).
+  - **Decided with the user:** the picture alone from a 0.40 lead (not never: The List's reprints of old cards win by 0.35 to 0.84, all right; not 0.20: Path of Ancestry, wrong at 0.33).
+  - **Measured** with one-off scripts in the trainer's ignored `work/odric/` (`sure.py` runs the check on every labelled card with its rivals, `sure_rules.py` tries the rules): not in the repo, so a fresh clone measures again from `trainer/verify.py`'s functions.
+  - **Found while measuring:** a label was wrong. Path to Redemption is TLA #31, its bottom line reads "C 0031 TLA" (trainer `7bb9522`, checked on the real card by the user).
+- **The page, polished with the user** (2026-11-30, SCANNER_DEV §2):
+  - "Pick print" always shows the chosen print, and its card search takes words of the name, set code, set name or number in any order (`sol ring mkc`);
+  - until it's ready the Scanner takes the whole page, in plain words; the menu says *Market → Selling to F2F*;
+  - an orange card says why ("Not sure it's this card" with the other cards it may be, "Unsure: check the print" with the reason);
+  - each photo's state on its thumbnail (colour and icon), one progress bar in two steps with the photo count, a warning before adding cards still being read or to review;
+  - the photo zooms like a map (Ctrl and the wheel, dragging, Fit, − and +), O hides the outlines, a moved corner stays where it's dropped;
+  - "Known limitations" in red by the title (promo and List prints, foil, small or covered cards).
 
 ---
 
@@ -84,11 +93,12 @@ Since 2026-11-30 a print chosen from the picture alone shows in orange below a 0
 3. **The index status in Settings** (version, date, size, "Check for update"): today it's on the Scanner page, and the files' size in Settings → Stored data.
 4. **A Selling run from a scanned list** (F2F buy prices).
 5. **The website** (`site/`) doesn't mention the Scanner yet; the user updates it.
+6. **"Clear scan" asks nothing:** one click empties the whole session. A confirmation would guard it.
 
 ### 4. Measurements and models
 
 - **Real foreign photos:** the languages were measured on Scryfall's foreign pictures "photographed" in generated scenes. Photos of some of the user's 13 foreign cards (8 French, 4 Japanese, 1 German), labelled as usual, would check them on real ones.
-- **v3 models,** only if new labelled photos show weak spots worth training on. Today's misses are cards mostly covered by others (1 missed, 3 wrong names). v2's PyTorch weights are in `models/v2`, so `--from v2` works.
+- **v3 models,** only if new labelled photos show weak spots worth training on. Today's misses are cards mostly covered by others (1 missed, 2 wrong names on the test photos). v2's PyTorch weights are in `models/v2`, so `--from v2` works.
 - **The developer page's "Method shown"** still defaults to the search alone, so its top 5 hides the check's pick (the scores table shows both). One line.
 
 ### 5. Ideas, not planned
@@ -100,6 +110,6 @@ Since 2026-11-30 a print chosen from the picture alone shows in orange below a 0
 ## Open decisions
 
 1. **Speed:** whether any of options B, C, E, F (section 1) is worth measuring.
-2. **Part 2 (section 2):** the user wants it, later, for promo-stamped and The List's prints above all.
+2. **Part 2 (section 2):** wanted, later, for promo-stamped and The List's prints above all; when to start, and in which order, is the user's call.
 
 **Prices** for token estimates: Opus 5.5 list prices, $20 per million output tokens, $5 per million cache writes, $0.20 per million cache reads. Actual billing depends on the plan.

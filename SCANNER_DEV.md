@@ -21,10 +21,10 @@
   - the labelling mode;
   - the scores table, "Copy results JSON".
 - **Engines:** OpenCV.js 4.12 and onnxruntime-web 1.31.1 on WebGPU (WASM otherwise), in a sandboxed iframe.
-- **Detection:** a trained detector (`card-detector.onnx`). The first classic passes (contours, lines, binder grid) and the pHash baseline were deleted on 2026-11-27: the detector and the image vectors beat them by far.
+- **Detection:** a trained detector (`card-detector.onnx`); the first classic passes and the pHash baseline were deleted on 2026-11-27, beaten by far.
 - **Recognition:** a fine-tuned DINOv2-small (`card-recognizer.onnx`).
 - **Matching:** against every print, from an index made by the trainer, published with the models on Hugging Face and refreshed daily. The developer page's "Only my prints" is a filter on it; the Scanner page always searches every print.
-- **Name, print and language check:** when the picture's name isn't sure, another of the closest names that the card's own text names (the bottom line's set code and number, or the name line); the print among same-art reprints, from the bottom line's text or a comparison with the candidates' pictures; and the card's language from its own text. It uses PaddlePaddle's OCR models, published with the index.
+- **Name, print and language check:** when the picture's name isn't sure, another of the closest names that the card's own text names (the bottom line's set code and number, or the name line); the print among same-art reprints, from the bottom line's text or a comparison with the candidates' pictures, shown as sure only when it can be trusted; and the card's language from its own text. It uses PaddlePaddle's OCR models, published with the index.
 - **Training kit:** the private repo `tithies-scanner-trainer`, cloned next to this one. It holds the code, the labelled photos and the model versions (`models/vN`); the training runs on the user's PC.
 
 **On the 33 test photos** (199 scored cards), against every print (the v2 index: 104,897 pictures, int8-384):
@@ -98,7 +98,7 @@
 4. **Cleanup** (`cleanup.ts`):
    - a shape covering two or more better-named shapes (coverage ≥ 0.8) goes;
    - of two outlines named the same (IoU ≥ 0.25, or the smaller one ≥ 0.6 inside the other), the better stays.
-5. **Confidence** (`confidence` in `pipeline.ts`): the tuned model is "sure" from 0.6 with a lead of 0.08, and "review" from 0.4. DINOv2 keeps 0.5 / 0.05 / 0.3.
+5. **Confidence** (`confidence` in `pipeline.ts`, its limits `NAME_LIMITS` in `name-check.ts`): "sure" from 0.6 with a lead of 0.08 over the first other name, "review" from 0.4, else "not recognized".
 
 **Name, print and language check** (`scanner-check.ts`, `name-check.ts`, `print-check.ts`, `language.ts`, and in the engine `engine/text.ts`, `engine/print-visual.ts`):
 - **When:** after naming, for each card, when the every-print index and the OCR files are installed. Up to 4 cards at a time (`checkPhotos`), those whose artwork has other prints first (they may need the visual check, the longest step); the order changes no result.
@@ -142,19 +142,21 @@
      - a script needs 8 of its characters (noise on a small English card gives 1–3).
   3. **Otherwise the bottom line's code** (EN, FR, DE…, JP, KR, CS, CT), read right after the print's set code. The set code may be misread by one character, but it must start a word: on a frame without a code, "ERIC DESCHAMPS" once gave "MIC, DE".
   4. **Otherwise the name** as read, against the card's printed name in each language (a Scryfall search, cached).
-  5. **Otherwise English**, or the language the scan is set to.
+  5. **Otherwise English.**
 - **On the developer page:** the check's result is its own method (`dino-pad-cls+check`), so the scores table shows before and after; "Copy results JSON" has how each card was decided and the time of each step.
 - **The same rules as the trainer** (`trainer/verify.py`): `tests/fixtures/scanner-check` holds real cards read and decided there (`cases.json` from `python -m trainer verify fixture`, `names.json` from `verify names`). The page's rules must read the same boxes and decide the same.
 
 **The Scanner page** (`ui/ScanPage.tsx`, `ui/useScanner.ts`, `ui/ScanTable.tsx`, `ui/ScanPrintPicker.tsx`, `scan-session.ts`, `scan-queue.ts`, `scan-export.ts`, `scan-progress.ts`):
+- **Until it's ready** (`ScannerSetup`), the Scanner takes the whole page, centred: "Getting the Scanner ready…" (about 6–8 s on each visit), the one-time download ("Get the Scanner", then its progress), or what went wrong with "Reload". The ready line says "Ready · knows every card up to 28 November 2026" (the time it took in its tooltip).
+- **No technical words** (the user's rule): the page, the menu's "Running" entry and Settings never say model, AI, GPU, index or Hugging Face; errors say what to do, and their details go to the console (`useScanner`).
 - **Files** (`useScanner`, the published files only):
   - "Get the Scanner" downloads them, with their size shown;
-  - a new index alone downloads by itself and is swapped in between jobs; new models wait for "Update";
-- **The session** (`tithies-scanner` → `scanPhotos`, Dexie version 4), one row per photo:
+  - a new index alone downloads by itself ("adding the newest cards…") and is swapped in between jobs; new models wait for "Update";
+- **The session** (`tithies-scanner` → `scanPhotos`, since the database's version 4), one row per photo:
   - the photo file itself;
   - its cards: quad in full-resolution pixels, cut-out as WebP (an ImageBitmap can't be stored), the search's top 20, the check (without its text lines), the user's corrections (`edit`), when sent.
   - It stays until "Clear scan". Settings → Stored data lists it as "Scanner photos" (its own group); Remove all data clears it too.
-- **Every card is read** (print and language), when the OCR files are installed. A card whose language can't be read is English; the user changes it per row. (Until 2026-11-30 a selector could take every card to be in one language and read nothing, and a switch limited the search to the account's prints.)
+- **Every card is read** (print and language), when the OCR files are installed. A card whose language can't be read is English; the user changes it per row.
 - **Job order** (`scan-queue.ts`), one engine job at a time:
   - every queued photo is found and named first, so its rows show at once;
   - then the cards are checked, in one job over every photo with cards left, oldest first (`checkPhotos` loads each photo again for its first card and releases it after its last), so a photo's last visual checks run while the next photo's cards are read;
@@ -175,7 +177,7 @@
 - **The menu's "Running" list** (`scan-activity.ts`, `lib/activity.ts`): the page writes what it's doing to `tithies-scanner` → `meta` (`scanActivity`) as it goes, and clears it when idle. Every dashboard tab shows the Scanner there ("Finding the cards · photo 2 of 5", "Reading prints and languages · photo 3 of 5 · card 12 of 40", with the run's bar) while some tab holds the lock; it opens the Scanner page.
 - **What a card says** (`scan-export.ts`):
   - **print:** the user's pick, else the check's (its print, among the prints of the name it read when it read one), else the search's best;
-  - **language:** the user's, else the one read, else the scan's language (English when it reads its cards);
+  - **language:** the user's, else the one read, else English;
   - **finish:** the user's when the print exists in it, else the print's default (the index's `finishes` bitmask): non-foil, or foil or etched for a print that exists only so.
 - **Colours** (outlines on the photo, numbers in the table):
   - **violet with a spinning ring:** still to be read, or being named again;
@@ -183,6 +185,7 @@
   - **orange:** to review ("Next to review", N). The row says why (`nameDoubt` in `scan-export.ts`): "Not sure it's this card" when the name itself is unsure (its tooltip names the next close cards, and the picker offers them under "Other cards it may be", the button then saying "Pick card or print"), "Name read on the card" from the name line, or the print column's "Unsure: check the print" (its tooltip says why: the picture only, a promo or List twin, a small card) or "Unsure: pick the print"; the number's tooltip says it too;
   - **red:** not recognized;
   - **blue:** corrected by the user.
+- **"Known limitations"** (`KnownLimits` in `ScanPage.tsx`), in red by the title: on hover, the README's limits in plain words (promo-stamped and The List's prints, foil, small or covered cards). Keep both lists the same.
 - **Corrections are final:** a check or a re-naming saves a card with its current corrections (`updateSessionCard`, `putSessionCard`, in transactions).
 - **The photo** (`ui/LabelEditor.tsx`, `ui/photo-view.ts`, both pages) works like a map: a frame as tall as the photo at the page's width, at most 70 % of the window; "Fit" shows the whole photo; Ctrl (⌘ on a Mac) and the mouse wheel zoom around the pointer, a trackpad's pinch too (the browser's own zoom is held back); the wheel alone scrolls the page and shows "Hold Ctrl and use the mouse wheel to zoom" on the photo for 1.5 s; dragging moves it (a press that moves under 4 px stays a click); − and + zoom ×1.5 around the middle, up to 8 times the fit. A card selected off screen (from the table) comes to the middle. O, or the eye button by the zoom buttons, hides the outlines, numbers and corners to see the cards themselves ("Outlines hidden · O shows them"; adding a missed card shows them again; only while the photo is on screen).
 - **Outlines:** a dragged corner, or a missed card's 4 corners (A), load the photo at full resolution, then `nameQuads` and `checkCard`. A moved outline is drawn where it was dropped at once (`moved`), with the spinning ring, until the card is saved again.
@@ -227,14 +230,16 @@
 | `geometry.ts` | Quads: IoU, coverage, area, ordering |
 | `labels.ts`, `score.ts` | `labels.json` and the scoring of scans against it |
 | `store.ts` | The Dexie database: metadata (the installed manifest, the last check), label drafts, the scan session |
-| `scan-session.ts`, `scan-queue.ts`, `scan-export.ts` | The Scanner page's stored scan, its job order, and what each card says and exports |
+| `scan-session.ts`, `scan-queue.ts`, `scan-export.ts` | The Scanner page's stored scan, its job order, and what each card says, how sure it is (`cardStatus`, `printDoubt`, `nameDoubt`) and exports |
+| `scan-progress.ts` | Each photo's state, and the run's progress in two steps |
+| `print-search.ts` | The card search of the print pickers (words of the name, set, number, in any order) |
 | `scanner-check.ts` | The check per card: the cut-out, the staged reading, the print and language decisions, the OCR models loaded on first use |
 | `name-check.ts`, `print-check.ts`, `language.ts`, `languages.json` | The name read on the card, the print and language rules (the trainer's) |
 | `engine/text.ts`, `engine/print-visual.ts` | In the engine: PP-OCRv5 text detection and reading, the visual print check |
 | `engine/visual-pool.ts`, `engine/visual.worker.ts` | The visual check's workers (blob: workers of the sandbox, each with its own OpenCV.js) |
 | `engine/ort.ts` | The onnxruntime-web build the engine uses (JSEP WebGPU) |
 | `scan-activity.ts` | The Scanner's entry in the menu's "Running" list |
-| `ui/` | The Scanner page (`ScanPage`, `useScanner`, `ScanTable`, `ScanPrintPicker`); the developer page (`ScannerPage`, `PhotoView`, `CardsTable`, `ResultsTable`, `LabelsTable`, `PrintPicker`); `LabelEditor` (outlines and corners) serves both |
+| `ui/` | The Scanner page (`ScanPage`, `useScanner`, `ScanTable`, `ScanPrintPicker`); the developer page (`ScannerPage`, `PhotoView`, `CardsTable`, `ResultsTable`, `LabelsTable`, `PrintPicker`); `LabelEditor` (the photo with its outlines and corners, zoomed by `photo-view.ts`) serves both |
 
 ---
 
@@ -290,7 +295,7 @@ Real photos only help the models once each card has its corners and its print. T
   - **Add a card** (A): click its 4 corners, in any order.
   - **Remove a junk shape** (Del), or **turn a card 180°**.
   - **Print:** from the top 5, from any print of the index (search), or a card not there (name, set, number).
-  - **Helpers:** "Checked", "Mostly hidden", "Mark all checked", "Next photo to check" (N); the photo zooms like the Scanner page's (below).
+  - **Helpers:** "Checked", "Mostly hidden", "Mark all checked", "Next photo to check" (N); the photo zooms like the Scanner page's (section 2, "The photo").
 - **Colours:** checked = blue; otherwise the confidence colour; mostly hidden = dashed.
 - **Saving:**
   - drafts are saved in the browser as you go (`labels` table of `tithies-scanner`);
@@ -311,7 +316,8 @@ Format 2:
 - **`hidden`:** mostly covered. It's neither a miss nor an extra shape, and not a recognition pair.
 - **`checked`:** a person looked at the card, corners and print.
 - **`manual`:** a person gave the print (or it came from an older name-only file).
-- **Two copies:** the browser's drafts (what the page scores against) and the trainer repo's `photos/labels.json` (what the trainer measures with). A correction made in one must be made in the other, or exported again.
+- **Two copies:** the browser's drafts (what the page scores against) and the trainer repo's `photos/labels.json` (what the trainer measures with, the reference). A correction made in one must be made in the other, or exported again. On 2026-11-30 the browser's drafts were empty (cleared), so the Path to Redemption fix (TLA #31) went into `labels.json` only: drop it on the developer page before labelling there again.
+- **Labels can be wrong:** a print the check reads against its label is worth a look on the real card (Path to Redemption, read "C 0031 TLA", labelled TLE #271 from a wrong print in the collection).
 
 **Split:** `split.json` fixes the test photos, which are never trained on:
 - the first 19 photos and 1 in 4 of the others, by a hash of the file name;
@@ -323,7 +329,7 @@ Format 2:
 ## 5. Working method
 
 - **Training** happens on the user's Windows PC (RTX 4070, 12 GB), from the trainer repo:
-  - I change the code there and commit (neutral identity); the user pushes, pulls on the PC, trains;
+  - I change the code there and commit (neutral identity); pushes only when the user asks; the user pulls on the PC and trains;
   - `python -m trainer release vN` makes `models/vN` (both `.onnx` files and their PyTorch weights in Git LFS, logs, evaluation), which the user commits and pushes; `--from vN` fine-tunes from those weights.
 - **A new version on the page:**
   - **Published:** after `python -m trainer index vN` and `publish vN` on the PC, the page offers "Update" (or "Check for update" first). Index updates after that come from the daily job by themselves.
@@ -332,7 +338,8 @@ Format 2:
 - **Changing the name, print or language rules:**
   - the page's `name-check.ts`, `print-check.ts` and `language.ts` and the trainer's `trainer/verify.py` hold the same rules; change both;
   - `python -m trainer verify fixture --out ../tithies/tests/fixtures/scanner-check` (prints and languages) and `verify names --index work/hub/index-<commit> --split all --out ../tithies/tests/fixtures/scanner-check` (the name read; about 10 minutes), then `npm test`: the page must read the same boxes and decide the same;
-  - measure with `verify prints --index work/hub/index-<commit> --split test` (about 15 minutes on the CPU; also `--split train`), `verify labelled-languages` and `verify languages --per-lang 30` (about 2 hours). Names must not move. The published index under `work/hub/` is the one `refresh --check` downloads.
+  - measure with `verify prints --index work/hub/index-<commit> --split test` (about 15 minutes on the CPU; also `--split train`), `verify names --index … --split all` (about 10 minutes), `verify labelled-languages` and `verify languages --per-lang 30` (about 2 hours). Names move only by the name read on the card. The published index under `work/hub/` is the one `refresh --check` downloads.
+  - **What shows as sure** (`printDoubt`, `nameDoubt`, `cardStatus` in `scan-export.ts`) only colours the cards, so it needs no trainer change, but it's measured too: on every labelled card, how many are green and how many of those are wrong.
   - On the developer page: the 33 test photos in batches of 6 (`input[type=file]`), then the scores table's "Print, first try" rows, summed over the batches. About 18 minutes.
 - **Photos:** a new batch is stripped of its metadata (`python -m trainer photos strip`: GPS, motion-photo video; pixels unchanged), labelled on the developer page, and committed in the trainer repo's `photos/`. `photos/owned-prints.json` is the collection's prints, one row per face (the trainer's `owned` and `mine` galleries).
 - **Running the pages:**
@@ -344,7 +351,10 @@ Format 2:
   - `call({ type: 'bench', ep: 'webgpu', opt: 'all', runs: 5, batch: 16 })` (the recognizer), `call({ type: 'benchText', runs: 3, widths: [480, 960], lines: 10, profile: true })` (the OCR models; `profile` gives each kernel type's GPU time on JSEP);
   - `call({ type: 'visualWorkers', count: 2 })` starts the visual check's workers again with another count (0: on the engine thread);
   - compare runs in the same tab state: a background tab ran the old build 1.5 times slower.
-- **Testing in the user's Chrome:** the scan session there is the user's. Test with your own photos and remove only those (each thumbnail's own "Remove photo"); never "Clear scan" theirs.
+- **Testing in the user's Chrome:** the scan session there is the user's. Test with your own photos, under names of your own, and remove only those (each thumbnail's own "Remove photo"); never "Clear scan" theirs, and never drag a corner of their cards (it names the card again).
+  - Reload the extension only while no scan runs (a running photo starts over). The reload also cuts Tithies' panel in open Moxfield tabs: tell the user to reload them.
+  - The Scanner page shows only "Getting the Scanner ready…" until it's ready: wait for "Ready ·".
+  - A browser-tool call can hang while the page is busy; stop it, and the next call reconnects.
 - **Local checks:**
   - a CPU Python environment runs the trainer's short runs and `evaluate` (about 12 minutes for a new recognizer's gallery, 1.5 minutes when cached);
   - data loaders start their workers with `spawn`, because forked ones hang on Linux;
@@ -394,13 +404,13 @@ Format 2:
 - images: no cropping of the copyright or artist line, no distortion or colour changes when shown.
 
 **Recognition limits:**
-- **Same-art reprints:** only the set symbol, the bottom line and stamps differ. The check reads the bottom line and compares the pictures there; promo stamps and The List's icon are still often missed (section 1), and the user picks.
+- **Same-art reprints:** only the set symbol, the bottom line, the copyright year and stamps differ. The check reads the bottom line and compares the pictures; promo stamps and The List's icon are still often missed (section 1). Such picks show orange unless the bottom line, or a clearly different frame, decided (section 2); the user checks them.
 - **Old cards:** cards from 2003–2014 carry a collector number only, and cards before 1998 none.
 - **Small cards:** below about 700 px of card height the bottom line is often unreadable (some read down to 350 px); names hold to much smaller sizes.
 - **Covered cards:** fanned or overlapping cards match only on their visible part; a mostly covered card may be missed or misnamed (orange).
 - **Glare** through sleeves, toploaders or pockets can hide details.
 - **Duplicates:** one card photographed twice is two rows; "Not a card" leaves one out.
-- **Language:** a card too small or blurred to read comes out English (or the scan's language), and the user changes it.
+- **Language:** a card too small or blurred to read comes out English, and the user changes it.
 - **Foil:** not detected.
 
 **Privacy:** photos never leave the browser. Only Scryfall pictures and the models are downloaded. For the language, a card whose text says little is looked up on Scryfall by its name (its printed names).
