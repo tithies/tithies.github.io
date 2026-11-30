@@ -6,14 +6,15 @@
 
 ---
 
-## 1. Where it stands (2026-11-27)
+## 1. Where it stands (2026-11-30)
 
 **Built** (on master):
 - **The Scanner page** (`dashboard.html#/collection/scanner`; hidden from the menu for now, by the user's choice):
   - photos in, one row per card (name, print, language, finish);
   - the user's corrections;
   - the cards exported to a Moxfield binder or collection;
-  - the scan kept in IndexedDB until cleared.
+  - the scan kept in IndexedDB until cleared;
+  - the scan goes on behind the dashboard's other pages, shown in the menu's "Running" list.
 - **The developer page** (`#/collection/scanner/dev`, not in the menu):
   - other model sources: dropped files, DINOv2, a reference set built here;
   - the labelling mode;
@@ -65,14 +66,14 @@
   - Of the 60 misses, 53 come out English, mostly by reading nothing at 450 px. 7 give a wrong language (Portuguese as French 3 times, traditional as simplified Chinese twice, Spanish as French and Japanese as Chinese once each).
   - The bottom line's code, when read after the set code, was right every time: 460 foreign pictures, 312 labelled cards.
 
-**Time, in the user's Chrome** (AMD RDNA2 GPU):
-- **Opening:** ready about 8 s after a reload, with the files installed. The first download of the models and index (181 MB) took 9.5 s; the OCR files add about 13 MB.
-- **Finding and naming:** about 6.4 s per photo, under 1 s per card: the rows show then.
-- **The check:** 3.2 s per card on average (median 1.7 s), so 33 s for a 6-card photo with it.
-  - the visual check 46 % (4.2 s each, on the 80 of 233 cards that needed it; up to 23 s with 6 pictures);
-  - the first Latin reading 29 %;
-  - the text detection 14 %;
-  - the later readings for the language 6 %.
+**Time, in the user's Chrome** (a laptop's Radeon 680M, integrated; measured 2026-11-30 in the foreground, the old and new builds on the same 24 test photos, 175 cards):
+- **Opening:** ready about 8 s after a reload, with the files installed. The first download of the models and index (181 MB) took 9.5 s; the OCR files add about 13 MB. The text models are warmed then, once no photo waits.
+- **Finding and naming:** 3.3 s per photo (4.5 s before the speed work): the rows show then.
+- **The check:** about 1.3 s per card in all, several cards at once (2.1 s per card one at a time before).
+  - What's left is the GPU's text reading: per card, the text detection about 0.33 s and the first Latin reading 0.6–1 s, compute-bound (the GPU kernels' own time adds up to it).
+  - The visual check (on the 58 of 175 cards that need it) runs on 4 workers beside it: 6 pictures in 4.0 s instead of 10.9 s.
+- **The whole run:** 24 photos in 389 s against 529 s before, Playwright's upload of the photos (about 19 s per 6) included in both.
+- **On the Scanner page:** 6 photos (24 cards) read 74 s after they were added. With the dashboard tab in the background it's no slower (the page doesn't draw).
 - **Export:** a real one to a private test binder was checked by the export itself: all 18 copies in the binder, a French one included, nothing else changed.
 
 **How it got here** (names right at the first try): classic detection with DINOv2 41 % (19 photos) → trained detector 78 % → fine-tuned recognizer 98 % → v2, both models also trained on labelled photos, 98.5 % (33 test photos, owned collection).
@@ -81,7 +82,7 @@
 
 ## 2. How it works
 
-**Per photo** (`pipeline.ts`; the heavy work runs in the sandboxed engine, `engine/`):
+**Per photo** (`pipeline.ts`; the heavy work runs in the sandboxed engine, `engine/`, one request at a time except the visual check, which runs on its workers):
 1. **Find the cards** (`engine/detector.ts`, `detector-decode.ts`):
    - the photo (phone orientation applied) is shrunk to fit 768 px, at the top-left of a grey (114) square;
    - the detector gives a heat map of card centres on 4-pixel cells, and at each cell the card's 4 corners;
@@ -89,7 +90,7 @@
    - the corners are scaled back to the full photo.
 2. **Flatten** each card from the **full-resolution** photo to 488 × 680 (`warpCard`: warped at up to 2×, then shrunk with area averaging), both ways up.
 3. **Name it** (`models.ts`, `engine/features.ts`, `match.ts`):
-   - each cut-out goes to 224 × 224, the card padded to 161 px wide on grey (the ImageNet mean);
+   - each cut-out goes to 224 × 224, the card padded to 161 px wide on grey (the ImageNet mean); against the every-print index only this padded run is made (8 cards, both ways up, per model run of 16 pictures), the developer page's reference set also makes the squashed one;
    - the model's `pooler_output` gives the vector ("padded · CLS", the method kept);
    - the vector is compared by cosine with the every-print index (in a worker, on WebGPU) or the reference set built here, brute force; the better side up wins;
    - all the cards of a photo are named in one search (`Namer` in `pipeline.ts`), which keeps the top 20 (the check's pool) and the lead over the first other name.
@@ -99,7 +100,7 @@
 5. **Confidence** (`confidence` in `pipeline.ts`): the tuned model is "sure" from 0.6 with a lead of 0.08, and "review" from 0.4. DINOv2 keeps 0.5 / 0.05 / 0.3.
 
 **Print and language check** (`scanner-check.ts`, `print-check.ts`, `language.ts`, and in the engine `engine/text.ts`, `engine/print-visual.ts`):
-- **When:** after naming, for each card, when the every-print index and the OCR files are installed.
+- **When:** after naming, for each card, when the every-print index and the OCR files are installed. Up to 4 cards at a time (`checkPhotos`), those whose artwork has other prints first (they may need the visual check, the longest step); the order changes no result.
 - **The cut-out:** 672 × 936 from the full photo, the size of Scryfall's `large` pictures.
 - **The text:**
   - PaddlePaddle's PP-OCRv5 mobile models (Apache-2.0) through onnxruntime, on WebGPU (else WASM);
@@ -115,6 +116,7 @@
      - a candidate's printed set and number are those on the card: The List's original set and number, a promo set's main set;
      - exactly one candidate agreeing gives the print ("read"); several leave only those.
   2. **Otherwise the visual check**, against up to 6 candidates' Scryfall `large` pictures:
+     - on 4 workers in the sandbox (`engine/visual-pool.ts`, `visual.worker.ts`), each with its own OpenCV.js, as separate steps (`cardOnto` per picture, `comparePair` per pair, `decide`): the same numbers as on one thread, which is the fallback;
      - the cut-out is aligned onto each picture (ECC homography at 1/4, then 1/2 size);
      - for each pair of pictures, only where they differ (blurred difference above 0.08, inside the card, not where the photo is near white), the photo's windowed correlation (15 × 15) with each;
      - the winner leads every other picture; its margin is its smallest lead.
@@ -148,14 +150,19 @@
   - **"All in <language>":** nothing is read (faster), and every card nothing was read on takes that language. Cards already read keep what was read.
 - **Job order** (`scan-queue.ts`), one engine job at a time:
   - every queued photo is found and named first, so its rows show at once;
-  - then its cards are checked, photo by photo (`checkPhoto` loads the photo again);
-  - a check job stops between two cards when a new photo waits, the selector leaves "Read each card", or its photo is removed.
+  - then the cards are checked, in one job over every photo with cards left, oldest first (`checkPhotos` loads each photo again for its first card and releases it after its last), so a photo's last visual checks run while the next photo's cards are read;
+  - a check job stops between two cards when a new photo waits or the selector leaves "Read each card"; a removed photo's cards not started yet are passed over.
 - **Stopping:** a generation counter is bumped when the page goes and when "Clear scan" is clicked (it works at any time).
-  - The running job stops at its next card group or card (`scanPhoto`'s and `checkPhoto`'s `stop`), and its results are dropped.
+  - The running job stops at its next card group or card (`scanPhoto`'s and `checkPhotos`' `stop`), and its results are dropped.
   - The photo stays queued, or its cards still to check, for when the page comes back.
   - A call to the engine or the search worker after it was closed fails at once (`ClosedError`): a terminated worker would never answer.
   - The install read again from storage keeps its object when it's the same install, so the open index isn't reopened under a running search. That reopening was the stall after coming back to the page.
 - **One tab at a time:** a Web Lock (`tithies-scanner-page`). Another tab shows a notice, and takes over when the first one closes.
+- **Behind the other pages** (`Layout.tsx`): once visited, the page stays mounted (hidden) while another dashboard page is shown, through an account switch too; its route itself renders nothing.
+  - Its work, engine and lock go on; its dialogs close and its keys stop while hidden.
+  - A minute after its work is done with another page shown (`onIdleAway`), it closes and frees the GPU; coming back starts it again (about 8 s).
+  - Two pages' export dialogs are then mounted together: their read-progress listener is shared (`lib/export/client.ts`), as the messaging library takes one listener per message in a page.
+- **The menu's "Running" list** (`scan-activity.ts`, `lib/activity.ts`): the page writes what it's doing to `tithies-scanner` → `meta` (`scanActivity`) as it goes, and clears it when idle. Every dashboard tab shows the Scanner there ("Finding the cards · photo 2 of 5", "Reading prints and languages · card 12 of 40", with a bar) while some tab holds the lock; it opens the Scanner page.
 - **What a card says** (`scan-export.ts`):
   - **print:** the user's pick, else the check's, else the search's best;
   - **language:** the user's, else the one read, else the scan's language (English when it reads its cards);
@@ -219,6 +226,9 @@
 | `scanner-check.ts` | The check per card: the cut-out, the staged reading, the print and language decisions, the OCR models loaded on first use |
 | `print-check.ts`, `language.ts`, `languages.json` | The print and language rules (the trainer's) |
 | `engine/text.ts`, `engine/print-visual.ts` | In the engine: PP-OCRv5 text detection and reading, the visual print check |
+| `engine/visual-pool.ts`, `engine/visual.worker.ts` | The visual check's workers (blob: workers of the sandbox, each with its own OpenCV.js) |
+| `engine/ort.ts` | The onnxruntime-web build the engine uses (JSEP WebGPU) |
+| `scan-activity.ts` | The Scanner's entry in the menu's "Running" list |
 | `ui/` | The Scanner page (`ScanPage`, `useScanner`, `ScanTable`, `ScanPrintPicker`); the developer page (`ScannerPage`, `PhotoView`, `CardsTable`, `ResultsTable`, `LabelsTable`, `PrintPicker`); `LabelEditor` (outlines and corners) serves both |
 
 ---
@@ -325,6 +335,11 @@ Format 2:
   1. build (`npm run build:win` copies it to the Windows folder Chrome loads) and reload the extension;
   2. the Scanner page is `#/collection/scanner`; the developer page `#/collection/scanner/dev` (the published models start by themselves, dropped ones with "Start the model");
   3. on the developer page, drop photos (full camera resolution) with `labels.json` to get the scores table; "Copy results JSON" copies every result without pixels; "Rejected shapes" shows the outlines the cleanup dropped.
+- **Measuring speed** (console of the developer page or the Scanner page, `scannerEngine`):
+  - `call({ type: 'stats', reset: true, timeline: true })`, then `call({ type: 'stats' })`: the time spent on each request type, and each request's start and end. The GPU queue's idle gaps show what sets the pace;
+  - `call({ type: 'bench', ep: 'webgpu', opt: 'all', runs: 5, batch: 16 })` (the recognizer), `call({ type: 'benchText', runs: 3, widths: [480, 960], lines: 10, profile: true })` (the OCR models; `profile` gives each kernel type's GPU time on JSEP);
+  - `call({ type: 'visualWorkers', count: 2 })` starts the visual check's workers again with another count (0: on the engine thread);
+  - compare runs in the same tab state: a background tab ran the old build 1.5 times slower.
 - **Testing in the user's Chrome:** the scan session there is the user's. Test with your own photos and remove only those (each thumbnail's own "Remove photo"); never "Clear scan" theirs.
 - **Local checks:**
   - a CPU Python environment runs the trainer's short runs and `evaluate` (about 12 minutes for a new recognizer's gallery, 1.5 minutes when cached);
@@ -338,17 +353,23 @@ Format 2:
 - **Both engines need a sandboxed page:**
   - OpenCV.js (embind) and every onnxruntime-web build with WebGPU call `new Function`, which MV3 extension pages forbid;
   - they run in `scanner.html`, a manifest `sandbox` page in a hidden iframe: an opaque origin, no storage, no extension APIs;
-  - the page sends it the photos, the model bytes and onnxruntime's WebAssembly, and keeps every result itself. Leaving the page closes it.
+  - the page sends it the photos, the model bytes and onnxruntime's WebAssembly, and keeps every result itself. Closing the Scanner (idle, away from its page) closes it.
+- **Workers in the sandbox:** its opaque origin can start workers from blob: URLs once the manifest's sandbox CSP allows them (`worker-src 'self' blob:`, `wxt.config.ts`; Chrome's default sandbox policy has only `child-src 'self'`). Vite's `?worker&inline` bundles them, so OpenCV.js ships twice (about +10 MB).
 - **OpenCV.js trap:** Emscripten's Module has a `then` that resolves with itself, so awaiting it loops forever. `engine/opencv.ts` wraps it and deletes `then`. In Node it must be loaded with `require`.
 - **DINOv2-small's ONNX export has fixed position embeddings:** 224 × 224 input only, so the card's proportions are kept by padding.
-- **WebGPU on the test machine has a large fixed cost per run:** 680 ms for 1 picture, 1.7 s for 16. Runs are therefore batched by 16 pictures: 8 reference pictures × 2 variants, or 4 cards × 2 sides × 2 variants. Console: `await scannerEngine.call({ type: 'bench', ep: 'webgpu', opt: 'all', runs: 5, batch: 16 })` (developer page).
+- **The GPU is what's slow, not a fixed cost** (measured 2026-11-30, Radeon 680M integrated, the machine's only GPU):
+  - a trivial read-back takes 3–10 ms in the engine's frame, hidden or not; a DINOv2 run returns in 35–45 ms with its outputs left on the GPU, and its result arrives 170–400 ms later: that's the GPU computing;
+  - the OCR kernels' GPU time adds up to the run's time (Conv the most), and the recognizer's time grows with lines × width (1 line at width 960 about 0.16 s, 10 lines 0.85 s);
+  - so runs are still batched (16 pictures), but merging the cards' OCR into bigger batches wouldn't gain anything.
+- **onnxruntime's native WebGPU build** (`onnxruntime-web/webgpu`, asyncify) gave exactly the same results, the card recognizer about as fast (naming 4.5 s a photo either way), the OCR recognizer slower on wide lines (10 lines at 960: 1.1–1.4 s against 0.85 s), and the whole run slower (583 s against 544 s): the JSEP build stays (`engine/ort.ts`).
 - **onnxruntime build:** the JSEP build (29.5 MB of WebAssembly), single-threaded. Several threads would need cross-origin isolation, which would break the card thumbnails on other pages. Its sessions log only errors: its notice that shape ops run on the CPU showed as console errors.
-- **Size:** the unpacked extension went from about 2.5 MB to about 43 MB (OpenCV.js 10.9 MB, onnxruntime's WebAssembly 29.5 MB). The models aren't bundled.
+- **Size:** the unpacked extension went from about 2.5 MB to about 51 MB (OpenCV.js 10.9 MB, twice with the workers' copy; onnxruntime's WebAssembly 29.5 MB). The models aren't bundled.
 - **Text reading on WebGPU:**
   - the first run at each new input width compiles shaders (0.2–3 s), so the line widths are padded to a fixed list and the common ones compiled when the page opens;
   - padding every batch to 16 lines as well made it slower, not faster;
   - the recognizer is costly per wide line: 10 lines at width 960 take 0.9 s on the test machine's GPU, 2.5 s on one CPU thread.
-- **The visual check is CPU work** (OpenCV.js, single-threaded): 65 % of it is the ECC alignments (21 of them with 6 pictures: the cut-out onto each picture, and each pair of pictures).
+- **The visual check is CPU work** (OpenCV.js, single-threaded): 65 % of it is the ECC alignments (21 of them with 6 pictures: the cut-out onto each picture, and each pair of pictures). On 4 workers, 6 pictures take 4.0 s instead of 10.9 s; with 2 workers a 6-photo batch took 104 s against 97 s (more than 4 weren't tried).
+- **The text detector's post-processing** made a full-size mask for each contour to take its mean: on its bounding box, the same pixels and mean (checked on 19,614 contours), 13 times faster; 6–11 ms a card now.
 - **A terminated Web Worker never answers:** a call after `terminate()` hangs forever, so the clients refuse calls once closed (`ClosedError`).
 - **Playwright and file pickers:** while the browser tool is attached to the user's Chrome, it intercepts native file dialogs, so "Add photos" looks dead to the user. Drag and drop and the tool's file upload work.
 

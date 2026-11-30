@@ -42,6 +42,10 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
     - how cards are taken is a selector: "Read each card" (the default) or "All in <language>" (nothing read);
     - pending cards in violet with a spinning ring;
     - "Clear scan" stops everything at any time.
+- **Speed** (2026-11-30): the same results on every test card, the work about 1.45 times faster (24 test photos in 389 s against 529 s, both in the foreground; naming 4.5 → 3.3 s a photo, the check about 2.1 → 1.3 s a card), and the scan goes on behind the dashboard's other pages, shown in the menu's "Running" list.
+  - **How:** the padded run only when naming; the text boxes scored on their bounding box; the visual check on 4 workers; 4 cards checked at once, those with other prints first; one check job over every photo; the text models warmed on open.
+  - **Decided with the user:** exact speed-ups only (B and C below wait for the new numbers); the scan keeps running behind other pages (option D) and shows under "Running", like exports and Selling checks.
+  - **Measured:** the GPU itself is what's slow (no fixed cost, no CPU fallback), and onnxruntime's native WebGPU build was no faster than JSEP (SCANNER_DEV §6).
 
 ---
 
@@ -49,25 +53,13 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
 
 ### 1. Speed of the check
 
-**Today**, in the user's Chrome, the check takes 3.2 s per card on average (median 1.7 s). A 6-card photo takes 33 s with it, against 6.4 s for finding and naming alone. The rows show before the checks, so the wait is mostly while reviewing.
+**Today** (SCANNER_DEV §1): about 1.3 s a card in all, several at once. What's left is the GPU's text reading, compute-bound on the test machine's integrated GPU: per card, the text detection about 0.33 s and the first Latin reading 0.6–1 s; the visual check runs beside it on 4 workers.
 
-Where the time goes:
-- **the visual check, 46 %:**
-  - 4.2 s each, on the 80 of 233 cards that needed it; up to 23 s with 6 pictures;
-  - 65 % of it is OpenCV.js's ECC alignments, single-threaded: 21 of them with 6 pictures (the cut-out onto each picture, and each pair of pictures).
-- **the first Latin reading, 29 %;** the text detection 14 %; the later readings for the language 6 %. These run on the GPU, and the OCR model itself is what's slow, so there's no cheap gain there.
-
-**The options** (they can be combined):
-- **A. The visual check in 3–4 Web Workers,** each with its own OpenCV.js, started by the sandboxed engine.
-  - The same results; that step about 3 times faster, so a photo goes from about 33 s to about 26 s.
-  - Medium work. Check first that the sandboxed page (an opaque origin) can start workers.
-- **B. The candidates' pictures aligned onto one of them,** instead of pair by pair: 11 alignments instead of 21 with 6 pictures.
-  - The results change slightly: measured again in the trainer (about an hour).
-- **C. At most 4 pictures instead of 6:** about twice as fast on the slowest cards.
-  - The right print could be 5th or 6th and get missed: measured again.
-- **D. Keep scanning while on other dashboard pages.** Today, leaving the Scanner page closes its engine, and the work pauses until you come back.
-  - The engine and the job runner would move to the dashboard's layout, started on the first visit to the Scanner.
-  - Medium work. The models stay loaded (GPU memory) while the dashboard is open.
+**The options left all change the results slightly**, so each needs measuring again in the trainer (`verify prints`, `verify labelled-languages`, `verify languages`) and the user's go:
+- **B. The candidates' pictures aligned onto one of them,** instead of pair by pair: 11 alignments instead of 21 with 6 pictures. The visual check is beside the GPU's work now, so it matters mostly at the end of a scan.
+- **C. At most 4 pictures instead of 6:** about twice as fast on the slowest visual checks. The right print could be 5th or 6th and get missed.
+- **E. Each line read at its own width:** a batch is padded to its widest line's width today (a bottom-line number padded to a rules line's 1280 px), and the recognizer's time grows with the width. Reading lines grouped by width would cut that work, but padding changes the model's output a little.
+- **F. Half-precision OCR models** (the GPU has `shader-f16`): likely the biggest gain on the reading, but new model files (published, pinned by SHA-256) and different numbers.
 
 ### 2. Prints the check still misses
 
@@ -96,7 +88,7 @@ Where the time goes:
 
 ## Open decisions
 
-1. **Speed:** which of options A–D (section 1), if any.
+1. **Speed:** whether any of options B, C, E, F (section 1) is worth measuring.
 2. **Promo and List prints:** whether they're worth a trained verifier (section 2).
 
 **Prices** for token estimates: Opus 5.5 list prices, $20 per million output tokens, $5 per million cache writes, $0.20 per million cache reads. Actual billing depends on the plan.
