@@ -1,11 +1,12 @@
-import { ActionIcon, Alert, Badge, Button, Card, Center, Group, Image, Kbd, Loader, Progress, SegmentedControl, Stack, Text, Title, Tooltip } from '@mantine/core';
-import { IconArrowRight, IconCamera, IconPhotoPlus, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
+import { ActionIcon, Alert, Badge, Box, Button, Card, Center, Group, Image, Kbd, Loader, Modal, Progress, SegmentedControl, Stack, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconArrowRight, IconCamera, IconCheck, IconHourglass, IconPhotoOff, IconPhotoPlus, IconPlus, IconRefresh, IconSend, IconTrash, IconX } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
 import { useRecentExports } from '@/lib/export/client';
 import { ExportDialog } from '@/lib/export/ui/ExportDialog';
 import { ExportProgressModal, RecentExportsModal } from '@/lib/export/ui/ExportProgress';
 import { longDate } from '@/lib/format';
+import { JobProgress } from '@/lib/ui/JobProgress';
 import { siteOf } from '@/lib/sites/registry';
 import type { Quad } from '../geometry';
 import type { LabelCard } from '../labels';
@@ -14,7 +15,8 @@ import { ClosedError } from '../protocol';
 import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
 import { cardStatus, chosenPrint, listed, toExportItems } from '../scan-export';
 import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
-import { needsCheck, nextJob, shouldYield, type ScanJob } from '../scan-queue';
+import { photoSummary, scanCounts, scanProgress, type PhotoState, type PhotoSummary, type RunBase, type ScanProgress } from '../scan-progress';
+import { nextJob, shouldYield, type ScanJob } from '../scan-queue';
 import {
   addSessionPhotos,
   clearScannerSession,
@@ -105,6 +107,53 @@ function useIdleAway(visible: boolean, idle: boolean, onIdleAway?: () => void) {
     const t = setTimeout(onIdleAway, IDLE_AWAY_MS);
     return () => clearTimeout(t);
   }, [visible, idle, onIdleAway]);
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Each photo state's colour (the cards' colours: violet being read, orange to review…), what it says and its icon. */
+const PHOTO_LOOK: Record<PhotoState, { color: string; text: (s: PhotoSummary) => string }> = {
+  waiting: { color: 'gray', text: () => 'Waiting to be scanned' },
+  finding: { color: 'violet', text: () => 'Finding its cards…' },
+  toRead: { color: 'violet', text: (s) => `${plural(s.cards, 'card')} found: ${s.pending} still to read` },
+  reading: { color: 'violet', text: (s) => `Reading its cards: ${s.pending} left` },
+  failed: { color: 'red', text: () => 'It couldn’t be scanned' },
+  empty: { color: 'gray', text: () => 'No card found' },
+  review: { color: 'orange', text: (s) => `${s.review} of its ${plural(s.cards, 'card')} to review` },
+  sure: { color: 'green', text: (s) => (s.cards === 1 ? 'Its card is sure' : `All ${s.cards} cards sure`) },
+  sent: { color: 'teal', text: () => 'All added' },
+};
+
+/** The icon in the middle of a photo's thumbnail. */
+function PhotoStateIcon({ state }: { state: PhotoState }) {
+  const color = PHOTO_LOOK[state].color;
+  const icon =
+    state === 'finding' || state === 'reading' ? (
+      <Loader size={14} color="white" />
+    ) : state === 'waiting' || state === 'toRead' ? (
+      <IconHourglass size={16} />
+    ) : state === 'failed' ? (
+      <IconX size={16} />
+    ) : state === 'empty' ? (
+      <IconPhotoOff size={16} />
+    ) : state === 'review' ? (
+      <IconAlertTriangle size={16} />
+    ) : state === 'sent' ? (
+      <IconSend size={16} />
+    ) : (
+      <IconCheck size={16} />
+    );
+  return (
+    <ThemeIcon color={color} radius="xl" size={28} style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', boxShadow: '0 0 0 2px rgba(0, 0, 0, 0.35)' }}>
+      {icon}
+    </ThemeIcon>
+  );
+}
+
+/** The step running, and where it is: "Finding the cards · photo 2 of 5". */
+function progressText(p: ScanProgress, photoName: string | undefined): string {
+  if (p.step === 1) return `Finding the cards · photo ${p.photo.at} of ${p.photo.of}${photoName ? ` (${photoName})` : ''}`;
+  return `Reading prints and languages · photo ${p.photo.at} of ${p.photo.of}${p.card ? ` · card ${p.card.at} of ${p.card.of}` : ''}`;
 }
 
 /** The whole page, its content centred (the dashboard has no header: the page's padding above and below). */
@@ -390,6 +439,9 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setSelected(c.n);
   };
   const items = useMemo(() => toExportItems(photos ?? []), [photos]);
+  const reviewPhotos = new Set(toReview.map(({ p }) => p.id)).size;
+  /** "Add to …" with cards still being read or to review: asked first. */
+  const [confirmExport, setConfirmExport] = useState(false);
 
   // Keys: A adds a missed card, Esc stops, N goes to the next card to review (only while the page is shown).
   useEffect(() => {
@@ -433,37 +485,35 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setAdding(false);
     setPicking(null);
     setExporting(false);
+    setConfirmExport(false);
     setPickingExport(false);
     setViewedExport(null);
   }, [visible]);
 
-  // The work left, for the menu's "Running" entry (scan-activity.ts) and for closing the Scanner once idle away.
-  const toName = (photos ?? []).filter((p) => p.status === 'queued').length;
-  const toCheck = checkable ? (photos ?? []).reduce((n, p) => n + (p.status === 'named' ? p.cards.filter(needsCheck).length : 0), 0) : 0;
-  const named = (photos ?? []).filter((p) => p.status === 'named').length;
-  const checked = (photos ?? []).reduce((n, p) => n + p.cards.filter((c) => !!c.check).length, 0);
+  // The work left (scan-progress.ts): the progress bar, the menu's "Running" entry (scan-activity.ts), and closing
+  // the Scanner once idle away.
+  const counts = useMemo(() => scanCounts(photos ?? [], checkable), [photos, checkable]);
+  const { toName, toCheck } = counts;
   const canRun = rt.state === 'starting' || rt.state === 'loading' || rt.state === 'ready';
   const busy = !!photos && canRun && (toName > 0 || toCheck > 0 || !!job);
-  /** What was done when the work last started: the entry counts from there. */
-  const runBase = useRef<{ named: number; checked: number } | null>(null);
+  /** What was done when the work last started: the progress counts from there. */
+  const runBase = useRef<RunBase | null>(null);
+  const base: RunBase = runBase.current ?? { named: counts.named, checked: counts.checked, read: counts.read };
+  const finding = job?.kind === 'name' ? { done: job.done, total: job.total } : undefined;
+  const progress = busy && rt.state === 'ready' ? scanProgress(photos ?? [], base, checkable, finding) : null;
+  // The entry is written when the progress changes (not on every render).
+  const progressKey = JSON.stringify(progress);
   useEffect(() => {
     if (!busy) {
       runBase.current = null;
       void setScanActivity(null);
       return;
     }
-    runBase.current ??= { named, checked };
-    const b = runBase.current;
-    const doneNamed = Math.max(0, named - b.named);
-    const doneChecked = Math.max(0, checked - b.checked);
-    void setScanActivity(
-      rt.state !== 'ready'
-        ? { phase: 'starting', done: 0, total: 0, at: Date.now() }
-        : toName > 0
-          ? { phase: 'name', done: doneNamed, total: doneNamed + toName, at: Date.now() }
-          : { phase: 'check', done: doneChecked, total: doneChecked + toCheck, at: Date.now() },
-    );
-  }, [busy, named, checked, toName, toCheck, rt.state]);
+    runBase.current ??= base;
+    const at = Date.now();
+    if (rt.state !== 'ready') void setScanActivity({ phase: 'starting', done: 0, total: 0, at });
+    else if (progress) void setScanActivity({ phase: progress.step === 1 ? 'name' : 'check', done: progress.done, total: progress.total, photo: progress.photo, card: progress.card, at });
+  }, [busy, rt.state, progressKey]);
   useEffect(() => () => void setScanActivity(null), []);
   useIdleAway(visible, !busy && editing === 0, onIdleAway);
   // The text models loaded and their usual shapes compiled ahead of the first card (7–8 s on the first card
@@ -473,12 +523,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   }, [rt.state, checkable, toName, rt.textModels]);
 
   const jobPhoto = job?.kind === 'name' ? photos?.find((p) => p.id === job.photoId) : undefined;
-  const jobText = job
-    ? job.kind === 'name'
-      ? `Finding the cards in ${jobPhoto?.name ?? 'a photo'}${job.total ? ` (${job.done} of ${job.total})` : ''}…`
-      : `Reading prints and languages${job.photos.length > 1 ? ` in ${job.photos.length} photos` : ''}: card ${Math.min(job.done + 1, job.total)} of ${job.total}…`
-    : null;
-  const waiting = (photos ?? []).filter((p) => p.status === 'queued').length;
   const pickingCard = shown && picking !== null ? shown.cards.find((c) => c.n === picking) : undefined;
   const labelCards = useMemo<LabelCard[]>(
     () =>
@@ -560,56 +604,83 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               or drop them here. Full camera resolution reads the most.
             </Text>
           </Group>
-          {(jobText || waiting > 0) && (
-            <Group gap="xs">
-              <Loader size="xs" />
-              <Text size="sm">
-                {jobText ?? 'Waiting for the Scanner…'}
-                {waiting > (job?.kind === 'name' ? 1 : 0) ? ` · ${waiting - (job?.kind === 'name' ? 1 : 0)} photo(s) waiting` : ''}
-              </Text>
-            </Group>
+          {progress && (
+            <Stack gap={4}>
+              <Text size="sm">{progressText(progress, jobPhoto?.name)}</Text>
+              <JobProgress size="sm" done={progress.done} total={progress.total} note={progress.steps > 1 ? `step ${progress.step} of ${progress.steps}` : undefined} color="violet" />
+            </Stack>
           )}
           {!!photos?.length && (
             <Group gap="xs">
-              {photos.map((p) => (
-                <Card key={p.id} padding={4} withBorder onClick={() => setShownId(p.id)} style={{ cursor: 'pointer', outline: p.id === shownId ? '2px solid var(--mantine-color-blue-5)' : undefined }}>
-                  <Stack gap={2} align="center">
-                    <Image src={urlOf(p.blob)} h={64} w={86} fit="cover" radius={3} alt={p.name} />
-                    <Group gap={4}>
-                      <Badge size="xs" variant="light" color={p.status === 'failed' ? 'red' : p.status === 'queued' ? 'gray' : 'blue'}>
-                        {p.status === 'queued' ? 'waiting' : p.status === 'failed' ? 'failed' : `${p.cards.filter(listed).length} card${p.cards.filter(listed).length === 1 ? '' : 's'}`}
-                      </Badge>
-                      {p.status === 'failed' && (
-                        <Tooltip label="Try again" withinPortal>
+              {photos.map((p) => {
+                const sum = photoSummary(p, {
+                  checking: checkable,
+                  finding: job?.kind === 'name' && job.photoId === p.id,
+                  reading: job?.kind === 'check' && job.photos.some((x) => x.photoId === p.id),
+                });
+                const look = PHOTO_LOOK[sum.state];
+                const line = sum.state === 'review' ? `${sum.review} to review` : sum.state === 'toRead' || sum.state === 'reading' ? `${sum.pending} to read` : sum.state === 'sure' ? 'all sure' : sum.state === 'sent' ? 'all added' : null;
+                return (
+                  <Tooltip key={p.id} label={`${p.name} · ${look.text(sum)}`} withinPortal openDelay={300}>
+                    <Card
+                      padding={4}
+                      withBorder
+                      onClick={() => setShownId(p.id)}
+                      style={{
+                        cursor: 'pointer',
+                        borderWidth: 2,
+                        borderColor: `var(--mantine-color-${look.color}-6)`,
+                        outline: p.id === shownId ? '2px solid var(--mantine-color-blue-4)' : undefined,
+                        outlineOffset: 2,
+                      }}
+                    >
+                      <Stack gap={2} align="center">
+                        <Box pos="relative">
+                          <Image src={urlOf(p.blob)} h={64} w={86} fit="cover" radius={3} alt={p.name} />
+                          <PhotoStateIcon state={sum.state} />
+                        </Box>
+                        <Group gap={4}>
+                          <Badge size="xs" variant="light" color={look.color}>
+                            {sum.state === 'waiting' ? 'waiting' : sum.state === 'finding' ? 'scanning' : sum.state === 'failed' ? 'failed' : sum.state === 'empty' ? 'no card' : plural(sum.cards, 'card')}
+                          </Badge>
+                          {p.status === 'failed' && (
+                            <Tooltip label="Try again" withinPortal>
+                              <ActionIcon
+                                size="xs"
+                                variant="subtle"
+                                aria-label="Try again"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void retryPhoto(p);
+                                }}
+                              >
+                                <IconRefresh size={12} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
                           <ActionIcon
                             size="xs"
                             variant="subtle"
-                            aria-label="Try again"
+                            color="red"
+                            aria-label="Remove photo"
                             onClick={(e) => {
                               e.stopPropagation();
-                              void retryPhoto(p);
+                              void removePhoto(p.id);
                             }}
                           >
-                            <IconRefresh size={12} />
+                            <IconTrash size={12} />
                           </ActionIcon>
-                        </Tooltip>
-                      )}
-                      <ActionIcon
-                        size="xs"
-                        variant="subtle"
-                        color="red"
-                        aria-label="Remove photo"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void removePhoto(p.id);
-                        }}
-                      >
-                        <IconTrash size={12} />
-                      </ActionIcon>
-                    </Group>
-                  </Stack>
-                </Card>
-              ))}
+                        </Group>
+                        {line && (
+                          <Text size="xs" c={`${look.color}.6`} lh={1.1}>
+                            {line}
+                          </Text>
+                        )}
+                      </Stack>
+                    </Card>
+                  </Tooltip>
+                );
+              })}
             </Group>
           )}
           {!!photos?.length && (
@@ -617,7 +688,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               <Group gap="xs">
                 <Text size="sm">
                   {listedCards.length} card{listedCards.length === 1 ? '' : 's'} in {photos.length} photo{photos.length === 1 ? '' : 's'}
-                  {toReview.length ? ` · ${toReview.length} to review` : ''}
+                  {toReview.length ? ` · ${toReview.length} to review${reviewPhotos > 1 ? ` in ${reviewPhotos} photos` : ''}` : ''}
                   {pending ? ` · ${pending} being read` : ''}
                 </Text>
                 {toReview.length > 0 && (
@@ -639,7 +710,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                 </Tooltip>
                 {canExport && (
                   <Tooltip label={`${pending} card${pending === 1 ? ' is' : 's are'} still being read: ${pending === 1 ? 'its' : 'their'} print and language may change`} disabled={!pending} withinPortal>
-                    <Button size="xs" onClick={() => setExporting(true)} disabled={!items.length}>
+                    <Button size="xs" onClick={() => (pending || toReview.length ? setConfirmExport(true) : setExporting(true))} disabled={!items.length}>
                       Add {items.length} card{items.length === 1 ? '' : 's'} to {site.label}…
                     </Button>
                   </Tooltip>
@@ -741,6 +812,46 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         onClose={() => setPickingExport(false)}
       />
       <ExportProgressModal opId={viewedExport} onClose={() => setViewedExport(null)} />
+      <Modal opened={confirmExport} onClose={() => setConfirmExport(false)} title={`Add the cards to ${site.label} now?`} centered>
+        <Stack>
+          {pending > 0 && (
+            <Text size="sm">
+              {plural(pending, 'card')} {pending === 1 ? 'is' : 'are'} still being read: {pending === 1 ? 'its' : 'their'} print and language may still change. Added now, {pending === 1 ? 'it goes' : 'they go'} as {pending === 1 ? 'it is' : 'they are'}.
+            </Text>
+          )}
+          {toReview.length > 0 && (
+            <Text size="sm">
+              {plural(toReview.length, 'card')}
+              {reviewPhotos > 1 ? ` in ${reviewPhotos} photos` : ''} {toReview.length === 1 ? 'needs' : 'need'} a look (orange or red): the card or its print may be wrong.
+            </Text>
+          )}
+          <Group justify="flex-end">
+            {toReview.length > 0 ? (
+              <Button
+                variant="default"
+                onClick={() => {
+                  setConfirmExport(false);
+                  nextToReview();
+                }}
+              >
+                Review first
+              </Button>
+            ) : (
+              <Button variant="default" onClick={() => setConfirmExport(false)}>
+                Wait
+              </Button>
+            )}
+            <Button
+              onClick={() => {
+                setConfirmExport(false);
+                setExporting(true);
+              }}
+            >
+              Add anyway
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Stack>
   );
 }

@@ -143,7 +143,7 @@
 - **On the developer page:** the check's result is its own method (`dino-pad-cls+check`), so the scores table shows before and after; "Copy results JSON" has how each card was decided and the time of each step.
 - **The same rules as the trainer** (`trainer/verify.py`): `tests/fixtures/scanner-check` holds real cards read and decided there (`cases.json` from `python -m trainer verify fixture`, `names.json` from `verify names`). The page's rules must read the same boxes and decide the same.
 
-**The Scanner page** (`ui/ScanPage.tsx`, `ui/useScanner.ts`, `ui/ScanTable.tsx`, `ui/ScanPrintPicker.tsx`, `scan-session.ts`, `scan-queue.ts`, `scan-export.ts`):
+**The Scanner page** (`ui/ScanPage.tsx`, `ui/useScanner.ts`, `ui/ScanTable.tsx`, `ui/ScanPrintPicker.tsx`, `scan-session.ts`, `scan-queue.ts`, `scan-export.ts`, `scan-progress.ts`):
 - **Files** (`useScanner`, the published files only):
   - "Get the Scanner" downloads them, with their size shown;
   - a new index alone downloads by itself and is swapped in between jobs; new models wait for "Update";
@@ -166,7 +166,10 @@
   - Its work, engine and lock go on; its dialogs close and its keys stop while hidden.
   - A minute after its work is done with another page shown (`onIdleAway`), it closes and frees the GPU; coming back starts it again (about 8 s).
   - Two pages' export dialogs are then mounted together: their read-progress listener is shared (`lib/export/client.ts`), as the messaging library takes one listener per message in a page.
-- **The menu's "Running" list** (`scan-activity.ts`, `lib/activity.ts`): the page writes what it's doing to `tithies-scanner` → `meta` (`scanActivity`) as it goes, and clears it when idle. Every dashboard tab shows the Scanner there ("Finding the cards · photo 2 of 5", "Reading prints and languages · card 12 of 40", with a bar) while some tab holds the lock; it opens the Scanner page.
+- **Progress** (`scan-progress.ts`): one bar for the run (since the work last started), `JobProgress` as the dashboard's other jobs, in two steps: finding the cards (photo by photo, a photo weighing `FIND_WEIGHT` = 2.5 cards' reading) then reading them (card by card); a photo not scanned yet counts the scan's average cards (6 before any). The line above says the step and where it is ("Reading prints and languages · photo 3 of 5 · card 12 of 40").
+- **Photo states** (`photoSummary`), the thumbnail's border colour and the icon in its middle: waiting (gray hourglass), finding or reading now (violet spinner), cards found but still to read (violet hourglass), failed (red), no card (gray), to review (orange, "N to review"), all sure (green; corrected cards count), all added (teal). The tooltip says it in words.
+- **"Add N cards to …"** asks first while cards are still being read ("Wait" / "Add anyway") or need a look ("Review first" jumps to the next one).
+- **The menu's "Running" list** (`scan-activity.ts`, `lib/activity.ts`): the page writes what it's doing to `tithies-scanner` → `meta` (`scanActivity`) as it goes, and clears it when idle. Every dashboard tab shows the Scanner there ("Finding the cards · photo 2 of 5", "Reading prints and languages · photo 3 of 5 · card 12 of 40", with the run's bar) while some tab holds the lock; it opens the Scanner page.
 - **What a card says** (`scan-export.ts`):
   - **print:** the user's pick, else the check's (its print, among the prints of the name it read when it read one), else the search's best;
   - **language:** the user's, else the one read, else the scan's language (English when it reads its cards);

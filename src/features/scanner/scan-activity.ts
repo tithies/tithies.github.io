@@ -11,9 +11,12 @@ export const SCANNER_LOCK = 'tithies-scanner-page';
 export interface ScanActivity {
   /** Finding and naming the cards of photos, or reading the cards' prints and languages. */
   phase: 'starting' | 'name' | 'check';
-  /** Since the work last started: photos named (phase name) or cards read (phase check), and of how many. */
+  /** Since the work last started, the whole run (scan-progress.ts, in cards read): done, of total. */
   done: number;
   total: number;
+  /** The photo being worked on (from 1) of the run's photos, and in phase check the card being read. */
+  photo?: { at: number; of: number };
+  card?: { at: number; of: number };
   at: number;
 }
 
@@ -37,7 +40,7 @@ export async function scannerTabOpen(): Promise<boolean> {
 
 /** The entry's text. */
 export function scanActivityText(a: ScanActivity): string {
-  const at = Math.min(a.done + 1, Math.max(1, a.total));
   if (a.phase === 'starting') return 'Getting the Scanner ready…';
-  return a.phase === 'name' ? `Finding the cards · photo ${at} of ${a.total}` : `Reading prints and languages · card ${at} of ${a.total}`;
+  const photo = a.photo ? ` · photo ${a.photo.at} of ${a.photo.of}` : '';
+  return a.phase === 'name' ? `Finding the cards${photo}` : `Reading prints and languages${photo}${a.card ? ` · card ${a.card.at} of ${a.card.of}` : ''}`;
 }
