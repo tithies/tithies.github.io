@@ -79,7 +79,7 @@ export function useScanner(idle: boolean): ScannerRuntime {
       const inst = (await installedFiles()) ?? null;
       if (!inst) return;
       const [det, rec] = [await readFile(inst.manifest.files.detector), await readFile(inst.manifest.files.recognizer)];
-      if (!det || !rec) throw new Error('The Scanner files are incomplete: download them again');
+      if (!det || !rec) throw new Error('Some of its files are missing');
       await eng.call({ type: 'loadDetector', bytes: det }, [det]);
       setDetectorOn(true);
       const r = await eng.call({ type: 'loadModel', bytes: rec }, [rec]);
@@ -111,7 +111,8 @@ export function useScanner(idle: boolean): ScannerRuntime {
       })
       .catch((e: Error) => {
         if (cancelled) return;
-        setError(`The Scanner didn't start: ${e.message}`);
+        console.error('Scanner: the engine did not start', e);
+        setError('This browser couldn\'t run it.');
         setFailed(true);
       });
     void checkLatest().then((l) => !cancelled && setLatest(l));
@@ -141,7 +142,8 @@ export function useScanner(idle: boolean): ScannerRuntime {
     const l = latest?.manifest && latest.commit ? latest : await checkLatest({ force: true });
     setLatest(l);
     if (!l.manifest || !l.commit || !engine) {
-      setError(l.error ? `Hugging Face can't be reached: ${l.error}` : 'Hugging Face has no Scanner files');
+      if (l.error) console.error('Scanner: the published files could not be checked', l.error);
+      setError(l.error ? "The Scanner can't be downloaded right now: check the connection and try again." : "The Scanner isn't available right now: try again later.");
       return;
     }
     setError(null);
@@ -150,7 +152,8 @@ export function useScanner(idle: boolean): ScannerRuntime {
       await downloadPublished(l.manifest, l.commit, { onProgress: (done, total) => setProgress({ done, total }) });
       await startModels(engine);
     } catch (e) {
-      setError(`Downloading the Scanner files: ${(e as Error).message}`);
+      console.error('Scanner: the download failed', e);
+      setError('The download stopped before the end: try again.');
     } finally {
       setProgress(null);
     }
@@ -159,7 +162,8 @@ export function useScanner(idle: boolean): ScannerRuntime {
   const checkNow = useCallback(async () => {
     const l = await checkLatest({ force: true });
     setLatest(l);
-    setError(l.error ? `Checking for an update: ${l.error}` : null);
+    if (l.error) console.error('Scanner: the update check failed', l.error);
+    setError(l.error ? "Couldn't check for a new version: try again later." : null);
   }, []);
 
   // The installed every-print index: its prints here, its vectors in the search worker.
@@ -173,7 +177,11 @@ export function useScanner(idle: boolean): ScannerRuntime {
         if (cancelled) idx?.client.dispose();
         else setPrintIndex(idx);
       },
-      (e: Error) => !cancelled && setError(`The card index didn't open: ${e.message}`),
+      (e: Error) => {
+        if (cancelled) return;
+        console.error('Scanner: the card index did not open', e);
+        setError("The Scanner couldn't open its card list: reload the page to try again.");
+      },
     );
     return () => {
       cancelled = true;
@@ -189,7 +197,10 @@ export function useScanner(idle: boolean): ScannerRuntime {
     setIndexUpdating(true);
     downloadPublished(latest.manifest, latest.commit)
       .then(async () => setPendingInstall((await installedFiles()) ?? null))
-      .catch((e: Error) => setError(`Updating the card index: ${e.message}`))
+      .catch((e: Error) => {
+        console.error('Scanner: the index update failed', e);
+        setError("The newest cards couldn't be added: the Scanner tries again next time it opens.");
+      })
       .finally(() => {
         updating.current = false;
         setIndexUpdating(false);

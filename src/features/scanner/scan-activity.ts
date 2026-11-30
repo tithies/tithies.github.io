@@ -38,6 +38,6 @@ export async function scannerTabOpen(): Promise<boolean> {
 /** The entry's text. */
 export function scanActivityText(a: ScanActivity): string {
   const at = Math.min(a.done + 1, Math.max(1, a.total));
-  if (a.phase === 'starting') return 'Starting the models…';
+  if (a.phase === 'starting') return 'Getting the Scanner ready…';
   return a.phase === 'name' ? `Finding the cards · photo ${at} of ${a.total}` : `Reading prints and languages · card ${at} of ${a.total}`;
 }

@@ -8,7 +8,7 @@ import { accountData, type AccountDataGroup } from '@/lib/accounts/data';
 import { accountLabel, type AccountKey, type AccountRow } from '@/lib/accounts/types';
 import { changeLogCounts } from '@/lib/changes/log';
 import { db, getMeta } from '@/lib/db';
-import { timeAgo } from '@/lib/format';
+import { longDate, timeAgo } from '@/lib/format';
 import { getSettings, settingsItem } from '@/lib/settings';
 import { siteOf } from '@/lib/sites/registry';
 import { SettingsSection } from '@/lib/ui/SettingsSection';
@@ -188,14 +188,13 @@ export function StoredDataSection() {
     id: 'scanner',
     group: 'scanner',
     account: null,
-    title: 'Scanner models and index',
+    title: 'Scanner download',
     kind: CACHE,
     details: [
-      ...(s.scannerFiles ? [`Its every-print index (${s.scannerFiles.manifest.version}, ${n(s.scannerFiles.manifest.count)} pictures, of ${s.scannerFiles.manifest.created.slice(0, 10)}) and its models`] : []),
-      'Its image models, once downloaded (about 90 MB each)',
+      ...(s.scannerFiles ? [`What the Scanner needs to recognize cards: every card up to ${longDate(s.scannerFiles.manifest.created)} (${n(s.scannerFiles.manifest.count)} pictures)`] : []),
       ...(s.scannerDrafts ? [`The developer page's label drafts of ${n(s.scannerDrafts)} photos`] : []),
     ],
-    effect: "Shared by every account. The Scanner downloads its models and index again (about 195 MB); the developer page's label drafts are gone.",
+    effect: "Shared by every account. The Scanner downloads it again (about 195 MB) the next time it opens; the developer page's label drafts are gone.",
     empty: !s.scannerDrafts && !s.scannerFiles,
   };
   const scanSession: Row = {

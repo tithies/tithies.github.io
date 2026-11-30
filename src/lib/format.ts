@@ -3,6 +3,9 @@ import type { Finish } from '@/lib/cards/types';
 
 export const dateTime = (t: number) => new Date(t).toLocaleString();
 
+/** "28 November 2026", in English like the rest of the UI. */
+export const longDate = (d: string | number | Date) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d));
+
 // English like the rest of the UI (the browser locale would mix in e.g. French).
 const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 /** "5 minutes ago", "yesterday"… */

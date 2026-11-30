@@ -1,10 +1,11 @@
-import { ActionIcon, Alert, Badge, Button, Card, Group, Image, Kbd, Loader, Progress, SegmentedControl, Stack, Text, Title, Tooltip } from '@mantine/core';
-import { IconArrowRight, IconPhotoPlus, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
+import { ActionIcon, Alert, Badge, Button, Card, Center, Group, Image, Kbd, Loader, Progress, SegmentedControl, Stack, Text, Title, Tooltip } from '@mantine/core';
+import { IconArrowRight, IconCamera, IconPhotoPlus, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
 import { useRecentExports } from '@/lib/export/client';
 import { ExportDialog } from '@/lib/export/ui/ExportDialog';
 import { ExportProgressModal, RecentExportsModal } from '@/lib/export/ui/ExportProgress';
+import { longDate } from '@/lib/format';
 import { siteOf } from '@/lib/sites/registry';
 import type { Quad } from '../geometry';
 import type { LabelCard } from '../labels';
@@ -31,7 +32,7 @@ import {
 import { LabelEditor } from './LabelEditor';
 import { ScanPrintPicker } from './ScanPrintPicker';
 import { STATUS_COLOR, ScanTable } from './ScanTable';
-import { useScanner } from './useScanner';
+import { useScanner, type ScannerRuntime } from './useScanner';
 
 const mb = (b: number) => `${Math.max(1, Math.round(b / 1e6))} MB`;
 /** The check's text lines are not kept. */
@@ -106,6 +107,72 @@ function useIdleAway(visible: boolean, idle: boolean, onIdleAway?: () => void) {
   }, [visible, idle, onIdleAway]);
 }
 
+/** The whole page, its content centred (the dashboard has no header: the page's padding above and below). */
+const WHOLE_PAGE = 'calc(100dvh - 2 * var(--mantine-spacing-md))';
+
+/**
+ * The Scanner until it's ready, on the whole page: getting ready, its one-time download, or what went wrong. No
+ * technical words here: the user sees "the Scanner", never its parts.
+ */
+function ScannerSetup({ rt, error }: { rt: ScannerRuntime; error: string | null }) {
+  const problem = rt.state === 'failed' ? null : (error ?? rt.error);
+  let body;
+  if (rt.state === 'needsFiles')
+    body = (
+      <>
+        <IconCamera size={48} stroke={1.4} color="var(--mantine-color-dimmed)" />
+        <Title order={3}>Get the Scanner</Title>
+        <Text c="dimmed" ta="center" maw={440}>
+          Add cards from photos of them. The Scanner needs a one-time download{rt.needed ? ` of about ${mb(rt.needed)}` : ''}, kept in this browser. Your photos never leave it.
+        </Text>
+        <Button size="md" leftSection={<IconPhotoPlus size={18} />} onClick={() => void rt.getFiles()}>
+          Get the Scanner
+        </Button>
+      </>
+    );
+  else if (rt.state === 'downloading' && rt.progress)
+    body = (
+      <>
+        <Text fw={500}>Downloading the Scanner…</Text>
+        <Progress w={340} value={(100 * rt.progress.done) / Math.max(1, rt.progress.total)} animated />
+        <Text size="sm" c="dimmed">
+          {mb(rt.progress.done)} of {mb(rt.progress.total)}
+        </Text>
+      </>
+    );
+  else if (rt.state === 'failed')
+    body = (
+      <>
+        <Title order={3}>The Scanner couldn't start</Title>
+        <Text c="dimmed" ta="center" maw={440}>
+          {rt.error ?? 'Something went wrong while it was getting ready.'} Reload the page to try again.
+        </Text>
+        <Button variant="light" leftSection={<IconRefresh size={16} />} onClick={() => location.reload()}>
+          Reload
+        </Button>
+      </>
+    );
+  else
+    body = (
+      <>
+        <Loader size="lg" />
+        <Text c="dimmed">Getting the Scanner ready…</Text>
+      </>
+    );
+  return (
+    <Center mih={WHOLE_PAGE}>
+      <Stack align="center" gap="md">
+        {body}
+        {problem && (
+          <Alert color="red" maw={480}>
+            {problem}
+          </Alert>
+        )}
+      </Stack>
+    </Center>
+  );
+}
+
 /**
  * Collection → Scanner: photos of cards in, one row per card found, the user's corrections, then the cards added to the
  * account's collection or a binder (lib/export). Every photo is found and named first, then each card's print and
@@ -115,7 +182,12 @@ function useIdleAway(visible: boolean, idle: boolean, onIdleAway?: () => void) {
 export function ScanPage({ visible = true, onIdleAway }: ScanPageProps) {
   const mine = useSingleTab(SCANNER_LOCK);
   useIdleAway(visible, mine === false, onIdleAway);
-  if (mine === null) return visible ? <Loader size="sm" /> : null;
+  if (mine === null)
+    return visible ? (
+      <Center mih={WHOLE_PAGE}>
+        <Loader size="lg" />
+      </Center>
+    ) : null;
   if (!mine)
     return visible ? (
       <Stack>
@@ -427,6 +499,9 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   };
   const checkingShown: 'now' | 'waiting' | 'off' = !checkable ? 'off' : job?.kind === 'check' && job.photos.some((x) => x.photoId === shownId) ? 'now' : 'waiting';
 
+  // Until it's ready, the Scanner takes the whole page (its work and the scan wait meanwhile).
+  if (rt.state !== 'ready') return visible ? <ScannerSetup rt={rt} error={error} /> : null;
+
   return (
     <Stack style={visible ? undefined : { display: 'none' }}>
       <Group justify="space-between" align="flex-end">
@@ -436,50 +511,19 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
             Photos of your cards: each card is found and named, its print and language read, then you add them to your collection or a binder.
           </Text>
         </Stack>
-        {rt.state === 'ready' && (
+        <Tooltip label={`Ready ${((rt.readyIn ?? 0) / 1000).toFixed(1)} s after opening`} disabled={rt.readyIn === null}>
           <Text size="xs" c="dimmed">
-            Ready{rt.readyIn !== null ? ` in ${(rt.readyIn / 1000).toFixed(1)} s` : ''} · {rt.backend === 'webgpu' ? 'on the graphics card' : 'on the processor (slower)'} · index of {rt.installed?.manifest.created.slice(0, 10)}
-            {rt.indexUpdating ? ' · updating the index…' : ''}
+            Ready · knows every card up to {rt.installed ? longDate(rt.installed.manifest.created) : '…'}
+            {rt.backend && rt.backend !== 'webgpu' ? ' · slower in this browser' : ''}
+            {rt.indexUpdating ? ' · adding the newest cards…' : ''}
           </Text>
-        )}
+        </Tooltip>
       </Group>
 
-      {rt.state === 'starting' && (
-        <Group gap="xs">
-          <Loader size="xs" />
-          <Text size="sm">Starting the Scanner…</Text>
-        </Group>
-      )}
-      {rt.state === 'loading' && (
-        <Group gap="xs">
-          <Loader size="xs" />
-          <Text size="sm">Starting the models…</Text>
-        </Group>
-      )}
-      {rt.state === 'needsFiles' && (
-        <Alert color="blue" title="The Scanner needs its models and card index">
-          <Stack gap="xs" align="flex-start">
-            <Text size="sm">
-              They're downloaded once from Hugging Face{rt.needed ? ` (about ${mb(rt.needed)})` : ''} and kept in this browser. Your photos never leave it.
-            </Text>
-            <Button leftSection={<IconPhotoPlus size={16} />} onClick={() => void rt.getFiles()}>
-              Get the Scanner{rt.needed ? ` (${mb(rt.needed)})` : ''}
-            </Button>
-          </Stack>
-        </Alert>
-      )}
-      {rt.state === 'downloading' && rt.progress && (
-        <Stack gap={4}>
-          <Text size="sm">
-            Downloading the Scanner ({mb(rt.progress.done)} of {mb(rt.progress.total)})…
-          </Text>
-          <Progress value={(100 * rt.progress.done) / Math.max(1, rt.progress.total)} animated />
-        </Stack>
-      )}
-      {rt.modelUpdate && rt.state === 'ready' && (
+      {rt.modelUpdate && (
         <Alert color="blue" title="A new version of the Scanner is out">
           <Group>
-            <Text size="sm">Its models changed{rt.needed ? ` (${mb(rt.needed)} to download)` : ''}.</Text>
+            {!!rt.needed && <Text size="sm">About {mb(rt.needed)} to download.</Text>}
             <Button size="xs" onClick={() => void rt.getFiles()} disabled={!!job}>
               Update
             </Button>
@@ -533,7 +577,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                     <Image src={urlOf(p.blob)} h={64} w={86} fit="cover" radius={3} alt={p.name} />
                     <Group gap={4}>
                       <Badge size="xs" variant="light" color={p.status === 'failed' ? 'red' : p.status === 'queued' ? 'gray' : 'blue'}>
-                        {p.status === 'queued' ? 'waiting' : p.status === 'failed' ? 'failed' : `${p.cards.filter(listed).length} cards`}
+                        {p.status === 'queued' ? 'waiting' : p.status === 'failed' ? 'failed' : `${p.cards.filter(listed).length} card${p.cards.filter(listed).length === 1 ? '' : 's'}`}
                       </Badge>
                       {p.status === 'failed' && (
                         <Tooltip label="Try again" withinPortal>
