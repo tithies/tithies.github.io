@@ -84,7 +84,7 @@ export function ScanPrintPicker({ card, prints, onPick, onClose }: { card: Store
           <Text fw={600} size="sm">
             Another card
           </Text>
-          <PrintPicker prints={prints} placeholder="Search a card by name…" nothingFound="No such card" w={360} onPick={(p) => pick({ ...p, score: 0 })} />
+          <PrintPicker prints={prints} placeholder="Name, set or number: sol ring mkc" nothingFound="No such card" w={360} onPick={(p) => pick({ ...p, score: 0 })} />
         </Stack>
       </Stack>
     </Modal>
