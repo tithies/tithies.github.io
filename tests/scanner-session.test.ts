@@ -1,5 +1,5 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, toExportItems } from '@/features/scanner/scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, pickerPrints, toExportItems } from '@/features/scanner/scan-export';
 import { needsCheck, nextJob, shouldYield } from '@/features/scanner/scan-queue';
 import { addSessionPhotos, clearScannerSession, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
@@ -124,6 +124,25 @@ describe('scanned cards as a list', () => {
     const many = (other: number) => ({ candidates: reprints, more: [...reprints, hit('x', '1', other, { name: 'Other card', art: 3 })], margin: 0.037, turned: false });
     expect(cardStatus(card(1, { result: many(0.5), check: { print: { pick: 0, how: 'read' }, ms: 1, times: {} } }))).toBe('sure');
     expect(cardStatus(card(1, { result: many(0.82), check: { print: { pick: 0, how: 'read' }, ms: 1, times: {} } }))).toBe('review');
+  });
+
+  it('always offers the chosen print in the picker', () => {
+    const liesa = (set: string, cn: string, art: number, score = 0) => hit(set, cn, score, { name: 'Liesa, Forgotten Archangel', art });
+    const other = hit('mh3', '366', 0.5, { name: 'Shilgengar, Sire of Famine', art: 7 });
+    const prints = [liesa('mid', '232', 5), liesa('mid', '319', 6), liesa('pmid', '232s', 5)];
+    const keys = (ps: CardMatch[]) => ps.map((p) => `${p.set} ${p.cn}`);
+    // The only print with its artwork in the top 20: no "Same artwork" group, so it heads the card's prints.
+    const only = pickerPrints(card(1, { result: result([liesa('mid', '319', 6, 0.7), other]) }), prints);
+    expect(only.sameArt).toEqual([]);
+    expect(keys(only.others)).toEqual(['mid 319', 'mid 232', 'pmid 232s']);
+    // Two same-art prints: their own group, the rest by set name.
+    const two = pickerPrints(card(1, { result: result([liesa('mid', '232', 5, 0.7), liesa('pmid', '232s', 5, 0.69), other]) }), prints);
+    expect(keys(two.sameArt)).toEqual(['mid 232', 'pmid 232s']);
+    expect(keys(two.others)).toEqual(['mid 319']);
+    // The user's pick among many prints comes first, ahead of "Show all".
+    const many = Array.from({ length: 30 }, (_, i) => liesa(`s${String(i).padStart(2, '0')}`, '1', 9));
+    const picked = pickerPrints(card(1, { result: result([liesa('mid', '319', 6, 0.7)]), edit: { print: many[29] } }), many);
+    expect(keys(picked.others.slice(0, 2))).toEqual(['s29 1', 's00 1']);
   });
 
   it('exports listed cards not sent yet, one item each', () => {

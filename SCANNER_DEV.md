@@ -173,7 +173,7 @@
   - **blue:** corrected by the user.
 - **Corrections are final:** a check or a re-naming saves a card with its current corrections (`updateSessionCard`, `putSessionCard`, in transactions).
 - **Outlines:** a dragged corner, or a missed card's 4 corners (A), load the photo at full resolution, then `nameQuads` and `checkCard`.
-- **Pick print:** the same-art candidates first (from the top 20), then every print of that name in the index, then any card by name.
+- **Pick print:** the same-art candidates first (from the top 20, a group only from two up), then every other print of that name in the index with the chosen one first, then any card by name (`pickerPrints` in `scan-export.ts`). The chosen print is always shown.
 - **Export:**
   - **items:** one per listed card not sent yet: `cardId` empty (Moxfield's CSV import finds the print by set and number), the row's language, `printLang` the print's own (English for almost all), note "Scanned"; the export merges the same print, finish and language;
   - **dialog:** the existing `ExportDialog`, with `sourceAccountKey` null and source "Scanner (N photos)"; recent exports are found by that source prefix (`useRecentExports`);

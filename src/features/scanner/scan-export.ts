@@ -5,8 +5,10 @@
  */
 import type { Finish } from '@/lib/cards/types';
 import type { ExportItem } from '@/lib/export/types';
+import { sameName } from './labels';
 import { confidence, type CardMatch, type Confidence, type MethodResult } from './pipeline';
 import { candidates, type PrintHow } from './print-check';
+import type { PrintInfo } from './reference';
 import { needsCheck } from './scan-queue';
 import type { StoredCard, StoredPhoto } from './scan-session';
 
@@ -50,6 +52,30 @@ export function cardFinish(c: StoredCard): Finish {
 
 /** The prints the check decides between: the same name and artwork among the search's top 20 (indices into `more`). */
 export const sameArtPrints = (c: StoredCard): number[] => (c.result.more ? candidates(c.result.more) : []);
+
+/** A print and face, for comparing picks. */
+export const printKey = (p: { scryfallId: string; back?: boolean }) => `${p.scryfallId}${p.back ? '~back' : ''}`;
+
+/**
+ * The prints the picker offers for a card:
+ * - `sameArt`: the same-artwork prints the check decides between, best first; a group only from two prints up;
+ * - `others`: every other print of the chosen print's name, by set name and number, the chosen one first.
+ * The chosen print is always in one of them (it was lost when it was the only same-art print in the top 20).
+ */
+export function pickerPrints(c: StoredCard, prints: readonly PrintInfo[]): { sameArt: CardMatch[]; others: CardMatch[] } {
+  const current = chosenPrint(c);
+  const hits = c.result.more ?? c.result.candidates;
+  const same = sameArtPrints(c).map((i) => hits[i]);
+  const sameArt = same.length > 1 ? same : [];
+  const seen = new Set(sameArt.map(printKey));
+  const name = current?.name ?? c.result.candidates[0]?.name ?? '';
+  const cur = current ? printKey(current) : '';
+  const others = prints
+    .filter((p) => sameName(name, p.name) && !seen.has(printKey(p)))
+    .sort((a, b) => Number(printKey(b) === cur) - Number(printKey(a) === cur) || a.setName.localeCompare(b.setName) || a.cn.localeCompare(b.cn, undefined, { numeric: true }))
+    .map((p): CardMatch => ({ ...p, score: 0 }));
+  return { sameArt, others };
+}
 
 const DECIDED: PrintHow[] = ['only print', 'read', 'read + checked', 'checked', 'checked: kept'];
 

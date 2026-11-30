@@ -2,13 +2,11 @@ import { Badge, Button, Group, Image, Modal, SimpleGrid, Stack, Text, Tooltip, U
 import { useMemo, useState } from 'react';
 import { scryfallImage } from '@/lib/f2f/links';
 import type { IndexPrint } from '../index-file';
-import { sameName } from '../labels';
 import type { CardMatch } from '../pipeline';
-import { chosenPrint, sameArtPrints } from '../scan-export';
+import { chosenPrint, pickerPrints, printKey as keyOf } from '../scan-export';
 import type { StoredCard } from '../scan-session';
 import { PrintPicker } from './PrintPicker';
 
-const keyOf = (p: { scryfallId: string; back?: boolean }) => `${p.scryfallId}${p.back ? '~back' : ''}`;
 /** Other prints shown before "Show all". */
 const FIRST = 24;
 
@@ -29,22 +27,12 @@ function Thumb({ p, current, onPick }: { p: CardMatch; current: boolean; onPick:
 
 /**
  * The print of one scanned card: the prints with its artwork first (those the check decides between), then every
- * other print of that card, then any other card of the index by name.
+ * other print of that card (the chosen one first), then any other card of the index by name.
  */
 export function ScanPrintPicker({ card, prints, onPick, onClose }: { card: StoredCard; prints: readonly IndexPrint[]; onPick: (p: CardMatch) => void; onClose: () => void }) {
   const current = chosenPrint(card);
   const [all, setAll] = useState(false);
-  const { sameArt, others } = useMemo(() => {
-    const hits = card.result.more ?? card.result.candidates;
-    const sameArt = sameArtPrints(card).map((i) => hits[i]);
-    const seen = new Set(sameArt.map(keyOf));
-    const name = current?.name ?? card.result.candidates[0]?.name ?? '';
-    const others = prints
-      .filter((p) => sameName(name, p.name) && !seen.has(keyOf(p)))
-      .sort((a, b) => a.setName.localeCompare(b.setName) || a.cn.localeCompare(b.cn, undefined, { numeric: true }))
-      .map((p): CardMatch => ({ ...p, score: 0 }));
-    return { sameArt, others };
-  }, [card, prints, current?.name]);
+  const { sameArt, others } = useMemo(() => pickerPrints(card, prints), [card, prints]);
   const isCurrent = (p: CardMatch) => !!current && keyOf(p) === keyOf(current);
   const pick = (p: CardMatch) => {
     onPick(p);
@@ -55,7 +43,7 @@ export function ScanPrintPicker({ card, prints, onPick, onClose }: { card: Store
   return (
     <Modal opened onClose={onClose} title={`The print of ${current?.name ?? 'this card'}`} size="xl">
       <Stack>
-        {sameArt.length > 1 && (
+        {sameArt.length > 0 && (
           <Stack gap="xs">
             <Group gap="xs">
               <Text fw={600} size="sm">
@@ -78,7 +66,7 @@ export function ScanPrintPicker({ card, prints, onPick, onClose }: { card: Store
         {others.length > 0 && (
           <Stack gap="xs">
             <Text fw={600} size="sm">
-              {sameArt.length > 1 ? 'Other prints of this card' : 'Prints of this card'} ({others.length})
+              {sameArt.length ? 'Other prints of this card' : 'Prints of this card'} ({others.length})
             </Text>
             <SimpleGrid cols={{ base: 3, sm: 5, md: 6 }}>
               {shown.map((p) => (
