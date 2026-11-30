@@ -91,7 +91,6 @@ export type EngineRequest =
   | { type: 'detect'; photoId: string; options: DetectOptions }
   /** `runs`: the model runs to make (models.ts RUNS ids; all of them by default). */
   | { type: 'cardFeatures'; photoId: string; quads: Quad[]; runs?: string[] }
-  | { type: 'imageFeatures'; bitmaps: ImageBitmap[] }
   | { type: 'releasePhoto'; photoId: string }
   /** An OCR model; a recognizer comes with its characters (its inference.yml's). */
   | { type: 'loadTextModel'; name: TextModelName; bytes: ArrayBuffer; chars?: string[]; prefer?: 'webgpu' | 'wasm' }
@@ -123,7 +122,6 @@ export interface EngineResults {
   loadPhoto: { width: number; height: number };
   detect: DetectResult;
   cardFeatures: { cards: CardFeatures[]; ms: number };
-  imageFeatures: { features: Features[]; ms: number };
   releasePhoto: null;
   loadTextModel: { backend: 'webgpu' | 'wasm'; ms: number };
   cardDetail: { ms: number };

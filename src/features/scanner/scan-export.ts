@@ -38,11 +38,8 @@ export function chosenPrint(c: StoredCard): PrintRow | undefined {
   return c.result.candidates[0];
 }
 
-/**
- * Scryfall language code: the user's, else the one read on the card, else `assumed` (the language the scan takes its
- * cards to be in when it doesn't read them, else English).
- */
-export const cardLang = (c: StoredCard, assumed = 'en'): string => c.edit?.lang ?? c.check?.language?.lang ?? assumed;
+/** Scryfall language code: the user's, else the one read on the card, else English. */
+export const cardLang = (c: StoredCard): string => c.edit?.lang ?? c.check?.language?.lang ?? 'en';
 
 /** The user's finish when the chosen print exists in it, else the print's default. */
 export function cardFinish(c: StoredCard): Finish {
@@ -62,9 +59,9 @@ const DECIDED: PrintHow[] = ['only print', 'read', 'read + checked', 'checked', 
  */
 export function nameConfidence(r: MethodResult): Confidence {
   const top = r.candidates[0];
-  if (!top || !r.more) return confidence(r, 'dino-pad-cls', 'tuned');
+  if (!top || !r.more) return confidence(r);
   const other = r.more.find((h) => h.name !== top.name);
-  return confidence({ ...r, margin: other ? top.score - other.score : 1 }, 'dino-pad-cls', 'tuned');
+  return confidence({ ...r, margin: other ? top.score - other.score : 1 });
 }
 
 /**
@@ -89,8 +86,8 @@ export function cardStatus(c: StoredCard, opts: { checking?: boolean } = {}): Ca
 /** A card in the list: not removed. */
 export const listed = (c: StoredCard): boolean => !c.edit?.removed;
 
-/** The session's cards to export: listed, not sent yet, one item each (key photo id:number); `assumed` as for cardLang. */
-export function toExportItems(photos: readonly StoredPhoto[], assumed = 'en'): ExportItem[] {
+/** The session's cards to export: listed, not sent yet, one item each (key photo id:number). */
+export function toExportItems(photos: readonly StoredPhoto[]): ExportItem[] {
   const out: ExportItem[] = [];
   for (const p of photos) {
     for (const c of p.cards) {
@@ -107,7 +104,7 @@ export function toExportItems(photos: readonly StoredPhoto[], assumed = 'en'): E
         setName: print.setName,
         cn: print.cn,
         finish: cardFinish(c),
-        lang: cardLang(c, assumed),
+        lang: cardLang(c),
         // The print's own language (the index's prints: English but for the few printed only in another language).
         printLang: print.lang ?? 'en',
         qty: 1,

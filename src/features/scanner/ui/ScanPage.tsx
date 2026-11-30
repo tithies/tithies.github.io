@@ -1,9 +1,7 @@
-import { ActionIcon, Alert, Badge, Button, Card, Group, Image, Kbd, Loader, Progress, SegmentedControl, Select, Stack, Switch, Text, Title, Tooltip } from '@mantine/core';
-import { useLocalStorage } from '@mantine/hooks';
+import { ActionIcon, Alert, Badge, Button, Card, Group, Image, Kbd, Loader, Progress, SegmentedControl, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { IconArrowRight, IconPhotoPlus, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
-import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import { useRecentExports } from '@/lib/export/client';
 import { ExportDialog } from '@/lib/export/ui/ExportDialog';
 import { ExportProgressModal, RecentExportsModal } from '@/lib/export/ui/ExportProgress';
@@ -58,12 +56,6 @@ function useBlobUrls(): (b: Blob) => string {
 }
 
 type RunningJob = ScanJob & { done: number; total: number };
-
-/** How the scan takes its cards' print and language: read on each card, or every card in one language (nothing read). */
-const CARDS_MODES = [
-  { group: 'Read each card', items: [{ value: 'read', label: 'Read each card: print and language' }] },
-  { group: 'All in one language: faster, nothing read', items: Object.entries(LANGUAGE_LABELS).map(([value, label]) => ({ value, label: `All in ${label}` })) },
-];
 
 /**
  * Whether this tab runs the Scanner: one tab at a time (they'd share the session's queue, and each would load the
@@ -142,12 +134,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   photosRef.current = photos ?? [];
   const [job, setJob] = useState<RunningJob | null>(null);
   const rt = useScanner(!job);
-  /** 'read' (the print and language check), or the language every card is taken to be in (nothing read). */
-  const [cardsMode, setCardsMode] = useLocalStorage<string>({ key: 'tithies:scanner:cards', defaultValue: 'read' });
-  const reading = cardsMode === 'read';
-  const assumed = reading ? null : cardsMode;
-  const readingRef = useRef(reading);
-  readingRef.current = reading;
   /** Bumped when the page goes or the scan is cleared: the work started before stops, and its results are dropped. */
   const gen = useRef(0);
   useEffect(
@@ -156,10 +142,12 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     },
     [],
   );
-  // The switch this mode replaced (2026-11-27).
+  // The settings the page no longer has: the check switch (2026-11-27), then the "All in <language>" selector
+  // (2026-11-30): every card is read now.
   useEffect(() => {
     try {
       localStorage.removeItem('tithies:scanner:check');
+      localStorage.removeItem('tithies:scanner:cards');
     } catch {
       // Storage refused: nothing to clean.
     }
@@ -196,7 +184,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   }, []);
   const editCard = useCallback((photoId: string, n: number, change: (c: StoredCard) => StoredCard) => void updateSessionCard(photoId, n, change).then(show), [show]);
 
-  const checkable = reading && !!rt.textModels?.available;
+  // Every card's print and language are read (without the OCR files, an older install, nothing is).
+  const checkable = !!rt.textModels?.available;
   const checkOpts = useMemo(() => (rt.textModels ? { models: rt.textModels, prints: true, language: true } : null), [rt.textModels]);
 
   // The work, one job at a time: every photo named first, then the checks.
@@ -245,7 +234,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               // Cards finish out of order (several are checked at once): counted.
               setJob((j) => j && { ...j, done: j.done + 1 });
             },
-            () => !live() || shouldYield(photosRef.current) || !readingRef.current,
+            () => !live() || shouldYield(photosRef.current),
             // A photo removed meanwhile: its cards not started yet are passed over.
             (i) => !photosRef.current.some((x) => x.id === todo[i].p.id),
           );
@@ -293,7 +282,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       named.crop.close();
       if (!result) return;
       let check: StoredCard['check'];
-      if (readingRef.current && checkOpts && rt.textModels?.available && result.more) check = withoutLines((await checkCard(engine, checkOpts.models, id, quad, result, checkOpts)).check);
+      if (checkOpts && rt.textModels?.available && result.more) check = withoutLines((await checkCard(engine, checkOpts.models, id, quad, result, checkOpts)).check);
       if (gen.current !== my) return;
       const old = n === null ? undefined : p.cards.find((c) => c.n === n);
       const saved = await putSessionCard(p.id, { n: n ?? 0, quad, heightPx: named.heightPx, source: old?.source ?? 'user', crop, result, ...(check ? { check } : {}) });
@@ -328,7 +317,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setShownId(p.id);
     setSelected(c.n);
   };
-  const items = useMemo(() => toExportItems(photos ?? [], assumed ?? 'en'), [photos, assumed]);
+  const items = useMemo(() => toExportItems(photos ?? []), [photos]);
 
   // Keys: A adds a missed card, Esc stops, N goes to the next card to review (only while the page is shown).
   useEffect(() => {
@@ -518,28 +507,14 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         style={dragging ? { outline: '2px dashed var(--mantine-color-blue-5)' } : undefined}
       >
         <Stack gap="sm">
-          <Group justify="space-between">
-            <Group gap="sm">
-              <Button component="label" leftSection={<IconPhotoPlus size={16} />} variant="light">
-                Add photos
-                <input type="file" multiple accept="image/*" hidden onChange={(e) => void addFiles([...(e.currentTarget.files ?? [])])} />
-              </Button>
-              <Text size="xs" c="dimmed">
-                or drop them here. Full camera resolution reads the most.
-              </Text>
-            </Group>
-            <Group gap="md">
-              <Tooltip
-                label="Read each card: its bottom line and text give the right print among reprints with the same artwork, and its language (about 1 s a card on a graphics card). Or take every card to be in one language: faster, and the prints among same-art reprints are left to you."
-                multiline
-                w={340}
-              >
-                <Select size="xs" w={270} data={CARDS_MODES} value={cardsMode} onChange={(v) => v && setCardsMode(v)} allowDeselect={false} searchable comboboxProps={{ withinPortal: true }} aria-label="How the scan takes the cards' print and language" />
-              </Tooltip>
-              <Tooltip label="Name cards only against the prints of your collection" withinPortal>
-                <Switch size="sm" label="Only my prints" checked={rt.onlyMine} onChange={(e) => rt.setOnlyMine(e.currentTarget.checked)} />
-              </Tooltip>
-            </Group>
+          <Group gap="sm">
+            <Button component="label" leftSection={<IconPhotoPlus size={16} />} variant="light">
+              Add photos
+              <input type="file" multiple accept="image/*" hidden onChange={(e) => void addFiles([...(e.currentTarget.files ?? [])])} />
+            </Button>
+            <Text size="xs" c="dimmed">
+              or drop them here. Full camera resolution reads the most.
+            </Text>
           </Group>
           {(jobText || waiting > 0) && (
             <Group gap="xs">
@@ -684,7 +659,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                 onEdit={(n, change) => editCard(shown.id, n, change)}
                 onPickPrint={setPicking}
                 checking={checkingShown}
-                assumed={assumed}
                 renaming={new Set(shown.cards.filter((c) => renaming.has(`${shown.id}:${c.n}`)).map((c) => c.n))}
               />
             </>

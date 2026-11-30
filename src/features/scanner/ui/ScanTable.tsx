@@ -1,6 +1,6 @@
 import { ActionIcon, Badge, Box, Button, Group, Image, Loader, Select, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { IconArrowBackUp, IconTrash } from '@tabler/icons-react';
-import { LANGUAGE_LABELS, langLabel } from '@/lib/cards/languages';
+import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { scryfallImage } from '@/lib/f2f/links';
 import { finishLabel } from '@/lib/format';
@@ -53,10 +53,10 @@ function printHow(c: StoredCard, checking: 'now' | 'waiting' | 'off'): { text: s
   return checking === 'now' ? { text: 'Checking…', color: 'dimmed' } : checking === 'waiting' ? { text: 'Waiting for its check', color: 'dimmed' } : { text: 'Not checked', color: 'orange' };
 }
 
-function langHow(c: StoredCard, assumed: string | null): string | undefined {
+function langHow(c: StoredCard): string | undefined {
   if (c.edit?.lang) return 'Set by you';
   const l = c.check?.language;
-  if (!l) return assumed ? `The scan takes its cards to be in ${langLabel(assumed)}` : undefined;
+  if (!l) return undefined;
   if (l.how === 'nothing read') return 'Nothing readable: English by default';
   if (l.how.startsWith('words')) return 'From the card’s words';
   if (l.how.startsWith('script')) return 'From the card’s script';
@@ -75,14 +75,12 @@ export interface ScanTableProps {
   onPickPrint: (n: number) => void;
   /** The check: running on this photo's cards now, waiting for its turn, or off. */
   checking: 'now' | 'waiting' | 'off';
-  /** The language the scan takes cards to be in when it doesn't read them (null: it reads them). */
-  assumed: string | null;
   /** Cards being named again (a moved outline). */
   renaming: ReadonlySet<number>;
 }
 
 /** One row per card of a photo: its cut-out, the card it's taken for, how its print and language were found, its finish. */
-export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrint, checking, assumed, renaming }: ScanTableProps) {
+export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrint, checking, renaming }: ScanTableProps) {
   if (!photo.cards.length) return <Text size="sm">{photo.status === 'named' ? 'No card found in this photo: add one with “Add a missed card”.' : null}</Text>;
   return (
     <Table striped highlightOnHover verticalSpacing={4} fz="sm">
@@ -104,7 +102,7 @@ export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrin
           const on = listed(c);
           const how = printHow(c, checking);
           const finishes = finishesOf(print);
-          const lh = langHow(c, assumed);
+          const lh = langHow(c);
           const pic = print ? scryfallImage(print.scryfallId, 'small', print.back ? 'back' : 'front') : null;
           return (
             <Table.Tr key={c.n} onClick={() => onSelect(selected === c.n ? null : c.n)} bg={selected === c.n ? 'var(--mantine-color-blue-light)' : undefined} style={{ cursor: 'pointer', opacity: on ? 1 : 0.45 }}>
@@ -156,7 +154,7 @@ export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrin
                     size="xs"
                     w={150}
                     data={LANGUAGES}
-                    value={cardLang(c, assumed ?? 'en')}
+                    value={cardLang(c)}
                     allowDeselect={false}
                     searchable
                     disabled={!on}

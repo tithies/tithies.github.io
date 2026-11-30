@@ -1,24 +1,8 @@
 /**
- * The image models the prototype compares. One ONNX file (DINOv2-small, pinned revision) runs at
- * two input sizes; each run gives two vectors (the CLS token, and the mean of the patch tokens),
- * so each card gets four vectors. Padded · CLS names cards best and is the one kept; the others stay for the dev page.
+ * The recognizer's runs and vectors. The recognizer (a fine-tuned DINOv2-small) can run at two input sizes, and each
+ * run gives two vectors (the CLS token, and the mean of the patch tokens). Padded · CLS names cards best and is the one
+ * the every-print index holds; the others stay for the developer page's tables.
  */
-
-export interface ModelFile {
-  id: string;
-  label: string;
-  url: string;
-  /** Size in bytes, for the download progress bar. */
-  bytes: number;
-}
-
-/** Xenova/dinov2-small (Apache-2.0) at a fixed revision, fp32. */
-export const DINO_FILE: ModelFile = {
-  id: 'dinov2-small-fp32',
-  label: 'DINOv2-small (fp32)',
-  url: 'https://huggingface.co/Xenova/dinov2-small/resolve/c2bb04a51fab207c420665f1946016107bffc701/onnx/model.onnx',
-  bytes: 88_500_000,
-};
 
 /** The model's input: 224 × 224 (this ONNX export has fixed position embeddings: 16 × 16 patches). */
 export const INPUT = 224;

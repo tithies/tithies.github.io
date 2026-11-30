@@ -42,20 +42,20 @@ type AccountStats = Awaited<ReturnType<typeof accountStats>>;
 function useStats(ttlHours: number, keys: AccountKey[]) {
   return useLiveQuery(async () => {
     const cutoff = Date.now() - ttlHours * 3600_000;
-    const [lookups, fresh, oldest, bulk, sets, changes, scannerRefs, scanPhotos, perAccount] = await Promise.all([
+    const [lookups, fresh, oldest, bulk, sets, changes, scannerDrafts, scanPhotos, perAccount] = await Promise.all([
       db.f2fCache.count(),
       ttlHours > 0 ? db.f2fCache.where('fetchedAt').aboveOrEqual(cutoff).count() : 0,
       db.f2fCache.orderBy('fetchedAt').first(),
       getMeta<BulkRates>('bulkRates'),
       getMeta<{ fetchedAt: number; sets: string[] }>('f2fSets'),
       changeLogCounts(),
-      scannerDb.refs.count(),
+      scannerDb.labels.count(),
       scannerDb.scanPhotos.toArray().then((ps) => ({ photos: ps.length, cards: ps.reduce((s, p) => s + p.cards.length, 0) })),
       Promise.all(keys.map(accountStats)),
     ]);
     const scannerFiles = (await scannerDb.meta.get('published'))?.value as Installed | undefined;
     const accounts = Object.fromEntries(keys.map((k, i) => [k, perAccount[i]])) as Record<AccountKey, AccountStats>;
-    return { lookups, fresh, oldest: oldest?.fetchedAt, bulk, sets, changeOps: changes.ops, changeCalls: changes.calls, changesRunning: changes.running, scannerRefs, scannerFiles, scanPhotos, accounts };
+    return { lookups, fresh, oldest: oldest?.fetchedAt, bulk, sets, changeOps: changes.ops, changeCalls: changes.calls, changesRunning: changes.running, scannerDrafts, scannerFiles, scanPhotos, accounts };
   }, [ttlHours, keys.join(',')]);
 }
 
@@ -192,11 +192,11 @@ export function StoredDataSection() {
     kind: CACHE,
     details: [
       ...(s.scannerFiles ? [`Its every-print index (${s.scannerFiles.manifest.version}, ${n(s.scannerFiles.manifest.count)} pictures, of ${s.scannerFiles.manifest.created.slice(0, 10)}) and its models`] : []),
-      `${n(s.scannerRefs)} prints with image vectors built here`,
       'Its image models, once downloaded (about 90 MB each)',
+      ...(s.scannerDrafts ? [`The developer page's label drafts of ${n(s.scannerDrafts)} photos`] : []),
     ],
-    effect: 'Shared by every account. The Scanner downloads its models and index again (about 195 MB); the developer page makes the vectors built here again from Scryfall images.',
-    empty: !s.scannerRefs && !s.scannerFiles,
+    effect: "Shared by every account. The Scanner downloads its models and index again (about 195 MB); the developer page's label drafts are gone.",
+    empty: !s.scannerDrafts && !s.scannerFiles,
   };
   const scanSession: Row = {
     id: 'scanSession',

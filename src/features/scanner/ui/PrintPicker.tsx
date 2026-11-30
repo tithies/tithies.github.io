@@ -4,7 +4,7 @@ import type { PrintInfo } from '../reference';
 
 const keyOf = (p: Pick<PrintInfo, 'scryfallId' | 'back'>) => `${p.scryfallId}${p.back ? '~back' : ''}`;
 
-/** Search prints by name (back faces too): the reference set's (your owned prints), or every print of the index. */
+/** Search prints by name (back faces too): every print of the index, or only your owned prints of it. */
 export function PrintPicker({
   prints,
   onPick,

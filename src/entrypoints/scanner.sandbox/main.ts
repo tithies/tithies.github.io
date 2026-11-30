@@ -6,7 +6,7 @@
  * time, in order, except the visual print check: it runs on its own workers (engine/visual-pool.ts)
  * while the GPU reads the next cards' text.
  */
-import { bench, currentBackend, featuresMany, initOrt, loadModel, matToImageData, ortVersion, toCardSize, warpCard } from '@/features/scanner/engine/features';
+import { bench, currentBackend, featuresMany, initOrt, loadModel, matToImageData, ortVersion, warpCard } from '@/features/scanner/engine/features';
 import { loadDetector, runDetector } from '@/features/scanner/engine/detector';
 import { free, loadOpenCv, type CV, type Mat } from '@/features/scanner/engine/opencv';
 import { CHECK_H, CHECK_W, visualCheck } from '@/features/scanner/engine/print-visual';
@@ -53,7 +53,6 @@ function dropDetail(id: string) {
   details.delete(id);
 }
 let cv: CV | null = null;
-let imageLogs = 12;
 /** The visual check's workers (null: none could start here, so it runs on this thread). */
 let pool: Promise<VisualPool | null> = Promise.resolve(null);
 
@@ -158,24 +157,6 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
         }
         const transfer = cards.flatMap((x) => [x.crop, ...featureBuffers(x.upright), ...featureBuffers(x.turned)]);
         return { result: { cards, ms: performance.now() - t0 }, transfer };
-      } finally {
-        free(...mats);
-      }
-    }
-    case 'imageFeatures': {
-      const c = needCv();
-      const t0 = performance.now();
-      const mats: Mat[] = [];
-      try {
-        for (const bitmap of req.bitmaps) {
-          const rgba = bitmapToMat(c, bitmap);
-          mats.push(toCardSize(c, rgba));
-          free(rgba);
-        }
-        const features = await featuresMany(c, mats);
-        const ms = performance.now() - t0;
-        if (imageLogs-- > 0) console.info(`[scanner] imageFeatures: ${req.bitmaps.length} images in ${Math.round(ms)} ms`);
-        return { result: { features, ms }, transfer: features.flatMap(featureBuffers) };
       } finally {
         free(...mats);
       }

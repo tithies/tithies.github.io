@@ -1,18 +1,16 @@
 /**
- * The Scanner page's runtime, on the published files only (the developer page, ScannerPage, also runs dropped files,
- * DINOv2 and a reference set built here): the engine, the files downloaded once from Hugging Face (published.ts), the
- * detector and recognizer started from them, the every-print index (all prints, or only the account's), the OCR
+ * The Scanner page's runtime, on the published files only (the developer page, ScannerPage, also runs dropped files):
+ * the engine, the files downloaded once from Hugging Face (published.ts), the
+ * detector and recognizer started from them, the every-print index, the OCR
  * models of the print and language check, and the updates (a new index alone downloads by itself and replaces the
  * open one between jobs; new models wait for the user's "Update").
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
-import { accountData } from '@/lib/accounts/data';
 import { ScannerEngine } from '../engine-client';
-import { printIndexNamer, openPrintIndex, setOwnedOnly, type PrintIndex } from '../print-index';
+import { dropOldModelFiles } from '../model-cache';
+import { printIndexNamer, openPrintIndex, type PrintIndex } from '../print-index';
 import { checkLatest, downloadPublished, eagerRoles, indexOnlyUpdate, installedFiles, missingFiles, readFile, type Installed, type LatestCheck, type Manifest } from '../published';
 import type { Namer } from '../pipeline';
-import { ownedPrints, type PrintInfo } from '../reference';
 import { TextModels } from '../scanner-check';
 
 export type ScannerState = 'starting' | 'needsFiles' | 'downloading' | 'loading' | 'ready' | 'failed';
@@ -36,8 +34,6 @@ export interface ScannerRuntime {
   textModels: TextModels | null;
   /** WebGPU or WASM (CPU), where the recognizer runs. */
   backend: 'webgpu' | 'wasm' | null;
-  onlyMine: boolean;
-  setOnlyMine: (on: boolean) => void;
   /** Downloads (or updates) the files, then starts their models. */
   getFiles: () => Promise<void>;
   checkNow: () => Promise<void>;
@@ -56,8 +52,6 @@ async function bytesNeeded(m: Manifest): Promise<number> {
 
 /** `idle`: no scan job is running (a new index is swapped in only then). */
 export function useScanner(idle: boolean): ScannerRuntime {
-  const { account } = useCurrentAccount();
-  const accountKey = account?.key ?? null;
   const [engine, setEngine] = useState<ScannerEngine | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -71,10 +65,7 @@ export function useScanner(idle: boolean): ScannerRuntime {
   const [detectorOn, setDetectorOn] = useState(false);
   /** The running models' version (its manifest's recognizer hash): the index must be from the same. */
   const [modelsSha, setModelsSha] = useState<string | null>(null);
-  const [printBase, setPrintBase] = useState<PrintIndex | null>(null);
   const [printIndex, setPrintIndex] = useState<PrintIndex | null>(null);
-  const [onlyMine, setOnlyMine] = useState(false);
-  const [prints, setPrints] = useState<PrintInfo[] | null>(null);
   const [indexUpdating, setIndexUpdating] = useState(false);
   const [pendingInstall, setPendingInstall] = useState<Installed | null>(null);
   const [readyIn, setReadyIn] = useState<number | null>(null);
@@ -124,6 +115,8 @@ export function useScanner(idle: boolean): ScannerRuntime {
         setFailed(true);
       });
     void checkLatest().then((l) => !cancelled && setLatest(l));
+    // The DINOv2 file the developer page once downloaded (no longer used).
+    void dropOldModelFiles().catch(() => undefined);
     return () => {
       cancelled = true;
       started?.dispose();
@@ -169,19 +162,6 @@ export function useScanner(idle: boolean): ScannerRuntime {
     setError(l.error ? `Checking for an update: ${l.error}` : null);
   }, []);
 
-  // The account's prints, for "only my prints".
-  useEffect(() => {
-    let cancelled = false;
-    setPrints(null);
-    if (accountKey)
-      void accountData(accountKey)
-        .collection.list()
-        .then((entries) => !cancelled && setPrints(ownedPrints(entries)));
-    return () => {
-      cancelled = true;
-    };
-  }, [accountKey]);
-
   // The installed every-print index: its prints here, its vectors in the search worker.
   useEffect(() => {
     if (!installed) return;
@@ -191,28 +171,16 @@ export function useScanner(idle: boolean): ScannerRuntime {
       (idx) => {
         opened = idx;
         if (cancelled) idx?.client.dispose();
-        else setPrintBase(idx);
+        else setPrintIndex(idx);
       },
       (e: Error) => !cancelled && setError(`The card index didn't open: ${e.message}`),
     );
     return () => {
       cancelled = true;
       opened?.client.dispose();
-      setPrintBase(null);
+      setPrintIndex(null);
     };
   }, [installed]);
-  useEffect(() => {
-    if (!printBase) return setPrintIndex(null);
-    if (onlyMine && !prints) return;
-    let cancelled = false;
-    setOwnedOnly(printBase, onlyMine ? prints : null).then(
-      (v) => !cancelled && setPrintIndex(v),
-      (e: Error) => setError(e.message),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [printBase, onlyMine, prints]);
 
   // A new index alone (the daily refresh) downloads in the background, and replaces the open one between jobs.
   useEffect(() => {
@@ -256,5 +224,5 @@ export function useScanner(idle: boolean): ScannerRuntime {
             ? 'loading'
             : 'needsFiles';
 
-  return { state, error, engine, installed, latest, needed, progress, modelUpdate, indexUpdating, printIndex, namer, textModels, backend, onlyMine, setOnlyMine, getFiles, checkNow, readyIn };
+  return { state, error, engine, installed, latest, needed, progress, modelUpdate, indexUpdating, printIndex, namer, textModels, backend, getFiles, checkNow, readyIn };
 }

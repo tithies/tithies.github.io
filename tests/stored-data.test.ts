@@ -9,7 +9,7 @@ import { sellingDeckFilterKey } from '@/features/f2f-buylist/deck-filter';
 import { clearStoredData, listStoredPreferences, measureStoredData, resetAllSettings } from '@/features/settings/stored-data';
 import { listOps, startOp, writeLogger } from '@/lib/changes/log';
 import { addSessionPhotos } from '@/features/scanner/scan-session';
-import { MODEL_KEY, scannerDb } from '@/features/scanner/store';
+import { saveLabelDraft, scannerDb } from '@/features/scanner/store';
 import { newAccount, resetDb } from './helpers';
 
 // Rows only need their keys for these tests.
@@ -39,8 +39,8 @@ async function fill() {
   await putMeta('f2fSets', { fetchedAt: 1, sets: ['Alpha'] });
   const opId = await startOp({ site: 'moxfield', accountKey: A.key, userName: 'alice', kind: 'export', title: 'Export', source: 'test', details: {} });
   await writeLogger(opId).begin({ method: 'POST', url: 'u', body: 'b' });
-  await scannerDb.refs.clear();
-  await scannerDb.refs.add(row({ scryfallId: 's1', modelKey: MODEL_KEY, vectors: { v: new Float32Array(4) } }));
+  await scannerDb.labels.clear();
+  await saveLabelDraft('a.jpg', 1, { cards: [{ name: 'Opt' }] });
   await scannerDb.scanPhotos.clear();
   await addSessionPhotos([new File(['photo'], 'p.jpg', { type: 'image/jpeg' })]);
 }
@@ -93,9 +93,9 @@ describe('Settings → Stored data', () => {
     expect(await listOps()).toHaveLength(1);
     await clearStoredData(['changeLog'], null);
     // So is the Scanner prototype's data.
-    expect(await scannerDb.refs.count()).toBe(1);
+    expect(await scannerDb.labels.count()).toBe(1);
     await clearStoredData(['scanner'], null);
-    expect(await scannerDb.refs.count()).toBe(0);
+    expect(await scannerDb.labels.count()).toBe(0);
     // The Scanner page's photos are their own group too.
     expect(await scannerDb.scanPhotos.count()).toBe(1);
     await clearStoredData(['scanSession'], null);

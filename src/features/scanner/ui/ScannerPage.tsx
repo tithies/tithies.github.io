@@ -2,23 +2,21 @@ import { Alert, Badge, Button, Card, Checkbox, CopyButton, Group, Kbd, NumberInp
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
 import { accountData } from '@/lib/accounts/data';
-import { accountLabel } from '@/lib/accounts/types';
 import { downloadText } from '@/lib/ui/download';
 import { ScannerEngine } from '../engine-client';
-import { cacheDetector, cachedDetector, cachedRecognizer, cacheRecognizer, isModelCached, loadModelFile } from '../model-cache';
-import { DINO_FILE, SHOWN_METHODS } from '../models';
+import { cacheDetector, cachedDetector, cachedRecognizer, cacheRecognizer, dropOldModelFiles } from '../model-cache';
+import { SHOWN_METHODS } from '../models';
 import { TextModels } from '../scanner-check';
-import { confidence, disposePhoto, nameQuads, photoToJson, refNamer, scanPhoto, type Namer, type Recognizer, type ScannedPhoto } from '../pipeline';
+import { confidence, disposePhoto, nameQuads, photoToJson, scanPhoto, type Namer, type ScannedPhoto } from '../pipeline';
 import { openPrintIndex, printIndexNamer, setOwnedOnly, type PrintIndex } from '../print-index';
 import { checkLatest, downloadPublished, indexOnlyUpdate, installDropped, installedFiles, missingFiles, readFile, sha256Hex, type Installed, type LatestCheck } from '../published';
 import type { EngineInfo } from '../protocol';
-import { buildReferences, ownedPrints, type BuildProgress, type PrintInfo } from '../reference';
+import { ownedPrints, type PrintInfo } from '../reference';
 import type { ScoredPhoto } from '../score';
 import type { Quad } from '../geometry';
 import { draftFromScan, fromMatch, newLabelId, parseLabels, photoChecked, sameName, serializeLabels, turnQuad, type CardMatchView, type LabelCard, type Labels, type PhotoLabels } from '../labels';
-import { buildIndex, type RefIndex } from '../search-index';
 import { orderCorners } from '../geometry';
-import { currentRefs, dropOtherTuned, labelDrafts, labelsDownloadedAt, markLabelsDownloaded, MODEL_KEY, saveLabelDraft, tunedModelKey } from '../store';
+import { labelDrafts, labelsDownloadedAt, markLabelsDownloaded, saveLabelDraft } from '../store';
 import { CardsTable } from './CardsTable';
 import { LabelEditor } from './LabelEditor';
 import { LabelsTable } from './LabelsTable';
@@ -48,30 +46,28 @@ const withIds = (l: PhotoLabels): PhotoLabels => ({ ...l, cards: l.cards.map((c)
 
 const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 
-/** Where the models come from: the published files (Hugging Face, or dropped with their manifest), files dropped on
- * the page (developer path), or the downloaded DINOv2 (with a dropped detector, if any). */
-type ModelSource = 'published' | 'dropped' | 'dino';
-/** What cards are named against: the every-print index, only the owned prints of it, or the reference set built here. */
-type MatchAgainst = 'every' | 'mine' | 'built';
-const sourceLabel = (s: ModelSource, v?: string) => (s === 'published' ? `published ${v ?? ''}`.trim() : s === 'dropped' ? 'dropped files' : 'DINOv2');
+/** Where the models come from: the published files (Hugging Face, or dropped with their manifest), or files dropped
+ * on the page (developer path; they name cards with an index made by their own recognizer, dropped too). */
+type ModelSource = 'published' | 'dropped';
+/** What cards are named against: the every-print index, or only the current account's prints of it. */
+type MatchAgainst = 'every' | 'mine';
+const sourceLabel = (s: ModelSource, v?: string) => (s === 'published' ? `published ${v ?? ''}`.trim() : 'dropped files');
 
 /**
  * The Scanner's developer page (dashboard.html#/collection/scanner/dev, not in the menu; the user's page is ScanPage).
- * It runs the published files, files dropped on it or DINOv2, builds a reference set from the current account's prints,
+ * It runs the published files or files dropped on it, names cards against every print or only the current account's,
  * scans photos dropped on it (with labels.json to score them), shows what each method found, and has the labelling mode.
  */
 export function ScannerPage() {
-  const { key: accountKey, account } = useCurrentAccount();
+  const { key: accountKey } = useCurrentAccount();
   const engineRef = useRef<ScannerEngine | null>(null);
   const [info, setInfo] = useState<EngineInfo | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [backend, setBackend] = useState<string | null>(null);
   const [detector, setDetector] = useState<{ size: number; backend: string; from: string } | null>(null);
   const [modelThreshold, setModelThreshold] = useState<number>(0.2);
-  const [modelCached, setModelCached] = useState<boolean | null>(null);
-  /** Which recognition model: the downloaded DINOv2, or a tuned one (published, or dropped on the page: card-recognizer.onnx). */
-  const [recognizer, setRecognizer] = useState<Recognizer>('dino');
-  const [modelSource, setModelSource] = useState<ModelSource>('dino');
+  /** Which recognition model: the published one, or one dropped on the page (card-recognizer.onnx). */
+  const [modelSource, setModelSource] = useState<ModelSource>('published');
   const [tunedCached, setTunedCached] = useState(false);
   /** The running recognizer's SHA-256: the every-print index only goes with its own. */
   const [recognizerSha, setRecognizerSha] = useState<string | null>(null);
@@ -92,16 +88,11 @@ export function ScannerPage() {
   const [matchAgainst, setMatchAgainst] = useState<MatchAgainst>('every');
   const openedAt = useRef(performance.now());
   const [readyIn, setReadyIn] = useState<number | null>(null);
-  /** The running model's vectors key (store.ts): the reference set is read and built for it. */
-  const [modelKey, setModelKey] = useState<string>(MODEL_KEY);
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
 
+  /** The current account's prints, for "Only my prints". */
   const [prints, setPrints] = useState<PrintInfo[] | null>(null);
-  const [index, setIndex] = useState<RefIndex | null>(null);
-  const [build, setBuild] = useState<BuildProgress | null>(null);
-  const [building, setBuilding] = useState(false);
-  const buildAbort = useRef<AbortController | null>(null);
 
   const [photos, setPhotos] = useState<LoadedPhoto[]>([]);
   /** Labels of every photo (drafts saved as you go, and labels.json dropped): file -> labels. */
@@ -142,7 +133,7 @@ export function ScannerPage() {
       .then(({ engine, info }) => {
         if (cancelled) return engine.dispose();
         engineRef.current = engine;
-        // The published models when they're here, else the files dropped earlier, else DINOv2.
+        // The published models when they're here, else the files dropped earlier.
         void (async () => {
           const inst = (await installedFiles()) ?? null;
           const pub = !!inst && !(await missingFiles(inst.manifest, ['detector', 'recognizer'])).length;
@@ -151,9 +142,8 @@ export function ScannerPage() {
           setInstalled(inst);
           setPublishedModels(pub);
           setTunedCached(tuned);
-          const source: ModelSource = pub ? 'published' : tuned ? 'dropped' : 'dino';
+          const source: ModelSource = pub || !tuned ? 'published' : 'dropped';
           setModelSource(source);
-          setRecognizer(source === 'dino' ? 'dino' : 'tuned');
           await loadDetectorFor(engine, source);
           if (source === 'published' && !cancelled) await loadModel('published');
         })().catch((e: Error) => setError(`The saved models didn't load: ${e.message}`));
@@ -162,18 +152,17 @@ export function ScannerPage() {
         setInfo(info);
       })
       .catch((e: Error) => !cancelled && setEngineError(e.message));
-    isModelCached(DINO_FILE).then(setModelCached, () => setModelCached(false));
+    void dropOldModelFiles().catch(() => undefined);
     // What Hugging Face has (from the last check when it's less than a day old).
     void checkLatest().then((l) => !cancelled && setLatest(l));
     return () => {
       cancelled = true;
-      buildAbort.current?.abort();
       engineRef.current?.dispose();
       engineRef.current = null;
     };
   }, []);
 
-  // The current account's prints, and the reference vectors already made.
+  // The current account's prints, for "Only my prints".
   useEffect(() => {
     let cancelled = false;
     setPrints(null);
@@ -185,13 +174,6 @@ export function ScannerPage() {
       cancelled = true;
     };
   }, [accountKey]);
-  useEffect(() => {
-    let cancelled = false;
-    currentRefs(modelKey).then((rows) => !cancelled && setIndex(buildIndex(rows)));
-    return () => {
-      cancelled = true;
-    };
-  }, [modelKey]);
 
   // The installed every-print index: its prints here, its vectors in the search worker.
   useEffect(() => {
@@ -250,15 +232,12 @@ export function ScannerPage() {
 
   /** The every-print index goes with the running recognizer (the one that made its vectors). */
   const indexFits = !!printIndex && !!recognizerSha && recognizerSha === printIndex.installed.manifest.files.recognizer.sha256;
-  const namer = useMemo<Namer | null>(() => {
-    if (matchAgainst !== 'built' && printIndex && indexFits) return printIndexNamer(printIndex);
-    return index?.size ? refNamer(index) : null;
-  }, [matchAgainst, printIndex, indexFits, index]);
+  const namer = useMemo<Namer | null>(() => (printIndex && indexFits ? printIndexNamer(printIndex) : null), [printIndex, indexFits]);
   const namerRef = useRef(namer);
   namerRef.current = namer;
   // The OCR models of the installed files, loaded into the engine on first use (a new install, new models).
   const textModels = useMemo(() => (info && engineRef.current && installed ? new TextModels(engineRef.current, installed, ocrOn) : null), [info, installed, ocrOn]);
-  const canCheck = !!(textModels?.available && namer && printIndex && indexFits && matchAgainst !== 'built');
+  const canCheck = !!(textModels?.available && namer);
   // The OCR models loaded and their shaders compiled in the background, so the first card doesn't wait.
   useEffect(() => {
     if (canCheck && backend && (checkPrints || readLanguage)) void textModels!.warm();
@@ -281,7 +260,7 @@ export function ScannerPage() {
         const engine = engineRef.current;
         const nm = namerRef.current;
         const p = photosRef.current.find((x) => x.file.name === fileName);
-        if (!engine || !nm?.size || !p) throw new Error('Engine, reference set or photo missing');
+        if (!engine || !nm?.size || !p) throw new Error('Engine, index or photo missing');
         const bitmap = await createImageBitmap(p.file, { imageOrientation: 'from-image' });
         const photoId = `debug-${Date.now()}`;
         await engine.call({ type: 'loadPhoto', photoId, bitmap }, [bitmap]);
@@ -321,7 +300,7 @@ export function ScannerPage() {
   }, []);
 
   /**
-   * The detector of a model source: the published one, else the one dropped on the page (DINOv2 has none of its own).
+   * The detector of a model source: the published one, else the one dropped on the page.
    * The published files are read from the stored install: right after a download, the page's `installed` is not
    * updated yet (it would give no detector, or after a model update the old one, already removed).
    */
@@ -334,36 +313,28 @@ export function ScannerPage() {
   };
 
   const loadModel = (which: ModelSource = modelSource) =>
-    run(which === 'dino' ? `Loading ${DINO_FILE.label}…` : `Loading the recognition model (${sourceLabel(which, installedRef.current?.manifest.version)})…`, async () => {
+    run(`Loading the recognition model (${sourceLabel(which, installedRef.current?.manifest.version)})…`, async () => {
       const engine = engineRef.current!;
       let bytes: ArrayBuffer;
-      let key = MODEL_KEY;
-      let sha: string | null = null;
+      let sha: string;
       if (which === 'published') {
         // The stored install, as for the detector (loadDetectorFor).
         const inst = await installedFiles();
         const pub = inst ? await readFile(inst.manifest.files.recognizer) : null;
         if (!inst || !pub) throw new Error('The published recognition model is not downloaded');
         bytes = pub;
-        key = tunedModelKey(pub);
         sha = inst.manifest.files.recognizer.sha256;
-      } else if (which === 'dropped') {
+      } else {
         const tuned = await cachedRecognizer();
         if (!tuned) throw new Error('No tuned model: drop card-recognizer.onnx on the photos box');
         bytes = tuned;
-        key = tunedModelKey(tuned);
         sha = await sha256Hex(tuned);
-      } else {
-        bytes = await loadModelFile(DINO_FILE, (done, total) => setBusy({ label: `Downloading ${DINO_FILE.label} (${mb(done)} of ${mb(total)})…`, progress: (100 * done) / total }));
-        setModelCached(true);
       }
       setBusy({ label: 'Starting the model…' });
-      // The bytes move to the engine: the key and hash are taken first.
+      // The bytes move to the engine: the hash is taken first.
       const r = await engine.call({ type: 'loadModel', bytes }, [bytes]);
       setBackend(r.backend);
       setModelSource(which);
-      setRecognizer(which === 'dino' ? 'dino' : 'tuned');
-      setModelKey(key);
       setRecognizerSha(sha);
     });
 
@@ -371,7 +342,6 @@ export function ScannerPage() {
   const switchSource = async (which: ModelSource) => {
     const engine = engineRef.current;
     setModelSource(which);
-    setRecognizer(which === 'dino' ? 'dino' : 'tuned');
     if (!engine) return;
     try {
       await loadDetectorFor(engine, which);
@@ -407,26 +377,6 @@ export function ScannerPage() {
     }
   };
 
-  // The build has its own state: photos can be scanned meanwhile (against the prints done when the page opened).
-  const buildRefs = async () => {
-    const engine = engineRef.current;
-    if (!engine || !prints) return;
-    const ctl = new AbortController();
-    buildAbort.current = ctl;
-    setBuilding(true);
-    setError(null);
-    try {
-      await buildReferences(engine, prints, { signal: ctl.signal, onProgress: (p) => setBuild(p), modelKey });
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      buildAbort.current = null;
-      // The new index first, so the page never shows "done" next to the old count.
-      setIndex(buildIndex(await currentRefs(modelKey)));
-      setBuilding(false);
-    }
-  };
-
   const scanAll = useCallback(
     async (list: LoadedPhoto[]) => {
       const engine = engineRef.current;
@@ -448,7 +398,7 @@ export function ScannerPage() {
               ps.map((x) => {
                 if (x.url !== p.url) return x;
                 if (x.scan) disposePhoto(x.scan);
-                return { ...x, scan: { ...scan, recognizer }, error: undefined };
+                return { ...x, scan, error: undefined };
               }),
             );
           } catch (e) {
@@ -457,7 +407,7 @@ export function ScannerPage() {
         }
       });
     },
-    [namer, scale, modelThreshold, recognizer, cleanup, run, canCheck, checkPrints, readLanguage, textModels],
+    [namer, scale, modelThreshold, cleanup, run, canCheck, checkPrints, readLanguage, textModels],
   );
 
   const addFiles = async (files: File[]) => {
@@ -476,7 +426,6 @@ export function ScannerPage() {
     if (tuned && engineRef.current) {
       const bytes = await tuned.arrayBuffer();
       await cacheRecognizer(bytes);
-      await dropOtherTuned(tunedModelKey(bytes));
       setTunedCached(true);
       await loadModel('dropped');
     }
@@ -527,8 +476,7 @@ export function ScannerPage() {
       ),
     [info, backend, modelSource, installed, matchAgainst, namer, method, scanned],
   );
-  const eta = build && build.done > 0 ? ((Date.now() - build.startedAt) / build.done) * (build.total - build.done - build.failed) : null;
-  // Cards are found by the trained detector only: without one (DINOv2 with no dropped detector) nothing scans.
+  // Cards are found by the trained detector only: without one nothing scans.
   const ready = !!info && !!backend && !!detector;
 
   // ---- Labelling mode ----
@@ -654,7 +602,7 @@ export function ScannerPage() {
     if (c.checked) return theme.colors.blue[6];
     const r = c.id ? matches[shownFile]?.get(c.id)?.result : undefined;
     if (!r) return theme.colors.gray[6];
-    const conf = confidence(r, method, shown?.scan?.recognizer);
+    const conf = confidence(r);
     return theme.colors[conf === 'sure' ? 'green' : conf === 'review' ? 'orange' : 'red'][6];
   };
   const onQuadChange = (id: string, quad: Quad) => {
@@ -762,8 +710,7 @@ export function ScannerPage() {
               {info ? `OpenCV ${info.opencv} · onnxruntime ${info.ort} · WebGPU ${info.webgpu ? 'available' : 'not available'}` : engineError ? 'Not started' : 'Starting…'}
             </Text>
             <Text size="sm">
-              Recognition: {modelSource === 'dino' ? DINO_FILE.label : `tuned model (${sourceLabel(modelSource, installed?.manifest.version)})`}:{' '}
-              {backend ? `running on ${backend === 'webgpu' ? 'WebGPU' : 'the CPU'}` : modelSource !== 'dino' || modelCached ? 'not started' : `not downloaded (${mb(DINO_FILE.bytes)})`}
+              Recognition: tuned model ({sourceLabel(modelSource, installed?.manifest.version)}): {backend ? `running on ${backend === 'webgpu' ? 'WebGPU' : 'the CPU'}` : 'not started'}
             </Text>
             <SegmentedControl
               size="xs"
@@ -772,7 +719,6 @@ export function ScannerPage() {
               data={[
                 { value: 'published', label: `Published${installed ? ` ${installed.manifest.version}` : ''}`, disabled: !publishedModels },
                 { value: 'dropped', label: 'Dropped files', disabled: !tunedCached },
-                { value: 'dino', label: 'DINOv2 (download)' },
               ]}
               disabled={!!busy}
             />
@@ -782,7 +728,7 @@ export function ScannerPage() {
             </Text>
             <Group>
               <Button size="xs" onClick={() => void loadModel()} disabled={!info || !!busy || !!backend}>
-                {modelSource !== 'dino' || modelCached ? 'Start the model' : 'Download and start the model'}
+                Start the model
               </Button>
               {readyIn !== null && (
                 <Text size="xs" c="dimmed">
@@ -802,11 +748,9 @@ export function ScannerPage() {
               data={[
                 { value: 'every', label: 'Every print' },
                 { value: 'mine', label: 'Only my prints' },
-                { value: 'built', label: 'Built here (my prints)' },
               ]}
             />
-            {matchAgainst !== 'built' ? (
-              <>
+            <>
                 <Text size="sm">
                   {printIndex
                     ? `${printIndex.installed.manifest.version} index of ${printIndex.installed.manifest.created.slice(0, 10)}${printIndex.installed.manifest.gallery !== 'every-print' ? ` (${printIndex.installed.manifest.gallery})` : ''}: ${(printIndex.mask ? printIndex.mask.reduce((a, b) => a + b, 0) : printIndex.prints.length).toLocaleString()} of ${printIndex.prints.length.toLocaleString()} pictures · ${printIndex.info.kind}-${printIndex.info.dims} · search on ${printIndex.info.backend === 'webgpu' ? 'WebGPU' : 'the CPU'} · opened in ${(printIndex.ms / 1000).toFixed(1)} s`
@@ -816,7 +760,7 @@ export function ScannerPage() {
                 </Text>
                 {printIndex && backend && !indexFits && (
                   <Text size="sm" c="orange">
-                    This index goes with {printIndex.installed.manifest.version}'s recognizer, not the one running: cards are named against the reference set built here.
+                    This index goes with {printIndex.installed.manifest.version}'s recognizer, not the one running: cards aren't named. Drop the running recognizer's index files (manifest.json, index-*.bin, prints-*.json.gz), or go back to the published files.
                   </Text>
                 )}
                 <Text size="xs" c="dimmed">
@@ -844,38 +788,6 @@ export function ScannerPage() {
                   </Button>
                 </Group>
               </>
-            ) : (
-              <>
-                <Text size="sm">
-                  {account ? `${accountLabel(account)}: ` : ''}
-                  {prints ? `${prints.length.toLocaleString()} prints in the synced collection` : accountKey ? 'Reading the collection…' : 'No account: sync your collection first'}
-                </Text>
-                <Text size="sm">
-                  {index ? `${index.size.toLocaleString()} card pictures have vectors (${index.prints.filter((p) => p.back).length.toLocaleString()} of them back faces)` : '…'}
-                </Text>
-                {build && (
-                  <>
-                    <Progress value={build.total ? (100 * (build.done + build.failed)) / build.total : 100} />
-                    <Text size="xs" c="dimmed">
-                      {build.done.toLocaleString()} of {build.total.toLocaleString()} new pictures
-                      {build.failed ? ` · ${build.failed} failed` : ''}
-                      {build.skipped ? ` · ${build.skipped.toLocaleString()} already done` : ''}
-                      {eta !== null && build.done + build.failed < build.total ? ` · about ${Math.ceil(eta / 60000)} min left` : ''}
-                    </Text>
-                  </>
-                )}
-                <Group>
-                  <Button size="xs" onClick={() => void buildRefs()} disabled={!ready || !prints?.length || building}>
-                    {index?.size ? 'Add missing prints' : 'Build the reference set'}
-                  </Button>
-                  {building && (
-                    <Button size="xs" variant="default" onClick={() => buildAbort.current?.abort()}>
-                      Stop
-                    </Button>
-                  )}
-                </Group>
-              </>
-            )}
           </Stack>
         </Card>
       </Group>

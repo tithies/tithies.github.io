@@ -1,19 +1,18 @@
 /**
  * One photo through the prototype: decode (phone orientation applied), optionally shrink it (to
  * find the smallest card size that still works), detect the cards, then for each card take its
- * features (upright and turned 180°) and name them (a Namer: the reference set built from the collection with every
- * method, or the every-print index). Each method keeps the way up whose best hit scores higher.
+ * features (upright and turned 180°) and name them against the every-print index (a Namer), keeping the way up whose
+ * best hit scores higher.
  */
 import type { ScannerEngine } from './engine-client';
 import { cleanupShapes, type CleanupReason } from './cleanup';
 import { boundingBox, centroid, quadSize, type Box, type Quad } from './geometry';
 import { nameMargin, type Hit } from './match';
-import { ALL_METHODS, RUNS } from './models';
+import { RUNS } from './models';
 import type { CardFeatures, CardSource, DetectOptions, RejectedShape } from './protocol';
 import type { PrintInfo } from './reference';
 import { candidates } from './print-check';
 import { CHECK_METHOD, CHECKED_METHOD, checkCard, type CardCheck, type TextModels } from './scanner-check';
-import { searchIndex, type RefIndex } from './search-index';
 
 export const TOP_K = 5;
 /** Pictures per model run (engine/features.ts BATCH): each card is 2 ways up × its model runs. */
@@ -62,11 +61,7 @@ export interface ScannedPhoto {
   cards: ScannedCard[];
   rejected: RejectedShape[];
   timings: { loadMs: number; detectMs: number; cardsMs: number; totalMs: number };
-  /** The recognition model the cards were named with (its scores need their own limits). */
-  recognizer?: Recognizer;
 }
-
-export type Recognizer = 'dino' | 'tuned';
 
 export interface ScanOptions extends DetectOptions {
   /** Share of the photo's resolution to scan (1, 0.5, 0.33, 0.25). */
@@ -101,27 +96,9 @@ function readingOrder<T extends { quad: Quad }>(cards: T[]): T[] {
   });
 }
 
-/** A card's best prints by every method, each keeping the way up whose best hit scores higher. */
-export function nameCard(index: RefIndex | null, f: Pick<CardFeatures, 'upright' | 'turned'>): Record<string, MethodResult> {
-  const byMethod: Record<string, MethodResult> = {};
-  if (!index?.size) return byMethod;
-  for (const m of ALL_METHODS) {
-    const up = searchIndex(index, f.upright, m.id, TOP_K);
-    const down = searchIndex(index, f.turned, m.id, TOP_K);
-    const turned = (down[0]?.score ?? -Infinity) > (up[0]?.score ?? -Infinity);
-    const hits = turned ? down : up;
-    byMethod[m.id] = {
-      candidates: hits.map((h) => ({ ...index.prints[h.index], score: h.score })),
-      margin: nameMargin(hits, (i) => index.prints[i].name),
-      turned,
-    };
-  }
-  return byMethod;
-}
-
 /**
- * What names cards: the reference set built from the collection (every method, searched here), or the every-print
- * index (padded · CLS, searched in the search worker). One call names many cards (the search reads the index once).
+ * What names cards: the every-print index (padded · CLS, searched in the search worker; print-index.ts). One call names
+ * many cards (the search reads the index once).
  */
 export interface Namer {
   /** Pictures it names against. */
@@ -133,15 +110,10 @@ export interface Namer {
   name(cards: readonly Pick<CardFeatures, 'upright' | 'turned'>[]): Promise<Record<string, MethodResult>[]>;
 }
 
-/** The reference set built from the collection (reference.ts). */
-export function refNamer(index: RefIndex): Namer {
-  return { size: index.size, prints: index.prints, name: async (cards) => cards.map((f) => nameCard(index, f)) };
-}
-
 /** Queries of each card, upright then turned, to search: [upright 0, turned 0, upright 1, …]. */
 export const sideQueries = (cards: readonly Pick<CardFeatures, 'upright' | 'turned'>[], method: string) => cards.flatMap((f) => [f.upright.vectors[method], f.turned.vectors[method]]);
 
-/** Hits of [upright, turned] pairs → each card's result, keeping the way up whose best hit scores higher (as nameCard). */
+/** Hits of [upright, turned] pairs → each card's result, keeping the way up whose best hit scores higher. */
 export function pairResults(hits: readonly Hit[][], prints: readonly PrintInfo[]): MethodResult[] {
   const out: MethodResult[] = [];
   for (let i = 0; i + 1 < hits.length; i += 2) {
@@ -383,20 +355,16 @@ export function disposePhoto(p: ScannedPhoto) {
 export type Confidence = 'sure' | 'review' | 'unknown';
 
 /**
- * Limits on the best score (and its margin over the next other name) per recognition model.
- * The tuned model's, from the 19 test photos (2026-11-20): every right card but one is "sure",
- * and the shapes that span two cards or double a card score below 0.55.
+ * Limits on the best score (and its margin over the next other name), for the tuned recognizer: from the 19 test
+ * photos (2026-11-20), every right card but one is "sure", and the shapes that span two cards or double a card score
+ * below 0.55.
  */
-const LIMITS: Record<Recognizer, { sure: number; margin: number; review: number }> = {
-  dino: { sure: 0.5, margin: 0.05, review: 0.3 },
-  tuned: { sure: 0.6, margin: 0.08, review: 0.4 },
-};
+const LIMITS = { sure: 0.6, margin: 0.08, review: 0.4 };
 
-export function confidence(r: MethodResult | undefined, method: string, recognizer: Recognizer = 'dino'): Confidence {
+export function confidence(r: MethodResult | undefined): Confidence {
   const top = r?.candidates[0];
   if (!r || !top) return 'unknown';
-  const l = LIMITS[recognizer];
-  return top.score >= l.sure && r.margin >= l.margin ? 'sure' : top.score >= l.review ? 'review' : 'unknown';
+  return top.score >= LIMITS.sure && r.margin >= LIMITS.margin ? 'sure' : top.score >= LIMITS.review ? 'review' : 'unknown';
 }
 
 /** The results without pixels, for "Copy results JSON". */
@@ -407,7 +375,6 @@ export function photoToJson(p: ScannedPhoto) {
     width: p.width,
     height: p.height,
     scale: p.scale,
-    recognizer: p.recognizer ?? 'dino',
     timings: Object.fromEntries(Object.entries(p.timings).map(([k, v]) => [k, Math.round(v)])),
     cards: p.cards.map((c) => ({
       n: c.n,

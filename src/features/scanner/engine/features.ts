@@ -1,7 +1,6 @@
 /**
  * A card's picture → its vectors (sandbox). Photo cards are flattened from their 4 corners
- * (homography) into 488 × 680, Scryfall's "normal" size, so references and photos go through the
- * same steps. Each flattened card is resized for each model run (squashed, padded), its CLS
+ * (homography) into 488 × 680, Scryfall's "normal" size, as the trainer's index pictures are. Each flattened card is resized for each model run (squashed, padded), its CLS
  * and mean vectors taken; then the same for the card turned 180°.
  */
 import * as ort from './ort';
@@ -109,14 +108,6 @@ export function warpCard(cv: CV, full: Mat, quad: Quad, W = CARD_W, H = CARD_H):
   } finally {
     free(src, dst, m, warped);
   }
-}
-
-/** Any card picture (e.g. a Scryfall image) → 488 × 680 RGBA. */
-export function toCardSize(cv: CV, rgba: Mat): Mat {
-  const out = new cv.Mat();
-  const interp = rgba.cols > CARD_W ? cv.INTER_AREA : cv.INTER_LINEAR;
-  cv.resize(rgba, out, new cv.Size(CARD_W, CARD_H), 0, 0, interp);
-  return out;
 }
 
 export function matToImageData(cv: CV, rgba: Mat): ImageData {
