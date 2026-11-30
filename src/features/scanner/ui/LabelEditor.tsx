@@ -1,5 +1,5 @@
-import { ActionIcon, Box, Button, Center, Group, Text, Tooltip } from '@mantine/core';
-import { IconMinus, IconPlus } from '@tabler/icons-react';
+import { ActionIcon, Badge, Box, Button, Center, Group, Text, Tooltip } from '@mantine/core';
+import { IconEye, IconEyeOff, IconMinus, IconPlus } from '@tabler/icons-react';
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { centroid, orderCorners, type Point, type Quad } from '../geometry';
 import { svgPoints, type LabelCard } from '../labels';
@@ -40,7 +40,7 @@ export interface LabelEditorProps {
  * The photo with its labels drawn over it, in the photo's full-resolution pixels (viewBox), in a frame that works
  * like a map (photo-view.ts): the whole photo at first ("Fit"), Ctrl (⌘) and the mouse wheel zoom around the
  * pointer, dragging moves it, and +/− zoom around the middle. The wheel alone scrolls the page, and says on the photo
- * which key zooms. Selecting a card off screen (from the table) brings it into view.
+ * which key zooms. O (or the eye button) hides every drawing, to see the cards themselves. Selecting a card off screen (from the table) brings it into view.
  * The selected card is tinted with its colour (a card under the pointer, lighter), and shows its 4 corners as
  * handles to drag, drawn above every outline so a corner over another card can still be grabbed; the card's own
  * top-left corner is the filled one. In "adding" mode, clicks place 4 corners (any order).
@@ -144,6 +144,20 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
     pan.current = null;
     setPanning(false);
   };
+  // O, or the eye button, hides the outlines, numbers and corners, to see the cards themselves (adding a missed card
+  // shows them again). Only while the photo is on screen: the page stays mounted behind the dashboard's others.
+  const [plain, setPlain] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (!boxRef.current?.offsetParent || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'o' || e.key === 'O') setPlain((v) => !v);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const drawn = !plain || adding;
   const zoomBy = (factor: number) => setView((cur) => zoomAt(cur, frame, factor, frame.boxW / 2, frame.boxH / 2));
 
   // A card selected off screen (from the table) comes to the middle.
@@ -228,7 +242,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
         >
-          {cards.map((c, i) => {
+          {drawn && cards.map((c, i) => {
             if (!c.quad) return null;
             const quad = drag && drag.id === c.id ? drag.quad : c.quad;
             const color = colorOf(c);
@@ -269,7 +283,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
             );
           })}
           {/* The selected card's corners, after every card: above the outlines of the cards drawn later. */}
-          {!adding &&
+          {drawn && !adding &&
             (() => {
               const c = cards.find((x) => x.id === selected && x.quad);
               if (!c) return null;
@@ -307,7 +321,17 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
         </Text>
       </Center>
       {/* Like a map's: zoom out and in around the middle, and back to the whole photo. */}
+      {plain && !adding && (
+        <Badge variant="filled" color="dark" style={{ position: 'absolute', left: 8, top: 8, pointerEvents: 'none', textTransform: 'none' }}>
+          Outlines hidden · O shows them
+        </Badge>
+      )}
       <Group gap={6} style={{ position: 'absolute', right: 8, bottom: 8 }} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+        <Tooltip label={plain ? 'Show the outlines (O)' : 'Hide the outlines, to see the cards (O)'} withinPortal>
+          <ActionIcon variant={plain ? 'filled' : 'default'} aria-label={plain ? 'Show the outlines' : 'Hide the outlines'} aria-pressed={plain} onClick={() => setPlain((v) => !v)}>
+            {plain ? <IconEyeOff size={16} /> : <IconEye size={16} />}
+          </ActionIcon>
+        </Tooltip>
         <Tooltip label="Show the whole photo" withinPortal>
           <Button size="compact-sm" variant="default" onClick={() => setView(FIT)} disabled={view.z <= 1}>
             Fit
