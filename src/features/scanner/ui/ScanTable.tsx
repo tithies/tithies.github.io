@@ -1,9 +1,9 @@
-import { Group, Table, Text, Tooltip } from '@mantine/core';
+import { Group, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { scryfallImage } from '@/lib/f2f/links';
 import { CardThumb } from '@/lib/ui/CardThumb';
-import { cardStatus, chosenPrint } from '../scan-export';
+import { cardStatus, shownPrint } from '../scan-export';
 import type { StoredCard, StoredPhoto } from '../scan-session';
-import { CardName, CardNumber, cutKey, Cutout, DeleteCard, FinishSelect, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, type CardChange, type Checking } from './ScanCardParts';
+import { CardName, CardNumber, cutKey, Cutout, DeleteCard, FinishSelect, LangPrintNote, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, type CardChange, type Checking } from './ScanCardParts';
 
 export interface ScanTableProps {
   photo: StoredPhoto;
@@ -73,7 +73,8 @@ function ScanRow({ c, src, selected, onSelect, onHover, onEdit, onDelete, onPick
   checking: Checking;
   renaming: boolean;
 }) {
-  const print = chosenPrint(c);
+  // Its print in its language when Scryfall has it.
+  const print = shownPrint(c);
   const status = cardStatus(c, { checking: checking !== 'off' });
   const face = print?.back ? 'back' : 'front';
   return (
@@ -98,7 +99,10 @@ function ScanRow({ c, src, selected, onSelect, onHover, onEdit, onDelete, onPick
         <PrintHow c={c} checking={checking} onPickPrint={onPickPrint} />
       </Table.Td>
       <Table.Td onClick={(e) => e.stopPropagation()}>
-        <LanguageSelect c={c} onEdit={onEdit} />
+        <Stack gap={2}>
+          <LanguageSelect c={c} onEdit={onEdit} />
+          <LangPrintNote c={c} />
+        </Stack>
       </Table.Td>
       <Table.Td onClick={(e) => e.stopPropagation()}>
         <FinishSelect c={c} onEdit={onEdit} />

@@ -35,6 +35,23 @@ export interface StoredCard {
   edit?: CardEdit;
   /** When it went out in an export (it isn't sent twice). */
   sentAt?: number;
+  /** Its print in its language, when that isn't the print's own (scan-export.ts `langPrintOf`). */
+  langPrint?: LangPrint;
+}
+
+/**
+ * A card's print in the card's language: the index has the English prints only (but for those printed only in another
+ * language), so a German card taken for M19 #251 is looked up as M19 #251 in German. Kept for what it was looked up
+ * for: a new print or language is looked up again.
+ */
+export interface LangPrint {
+  set: string;
+  cn: string;
+  lang: string;
+  /** Scryfall's print in that language (its pictures), or null: it wasn't printed in that language. */
+  scryfallId: string | null;
+  /** Moxfield's card for it (looked up when exporting to Moxfield), or null: Moxfield has none. */
+  moxfieldId?: string | null;
 }
 
 export type PhotoStatus = 'queued' | 'named' | 'failed';

@@ -146,3 +146,21 @@ export async function scryfallCardFacts(
   }
   return out;
 }
+
+/**
+ * A print in another language: Scryfall has one card object per print and language (`/cards/{set}/{cn}/{lang}`, with
+ * its own id and pictures). Its id, or null when that print wasn't printed in that language (Scryfall answers 404,
+ * verified 2026-12-01: M3C #213 has a Japanese print, no Russian one). Throws when Scryfall can't be reached or
+ * answers otherwise (asked again later).
+ */
+export async function scryfallPrintIn(set: string, cn: string, lang: string, fetchFn: FetchFn = defaultFetch, signal?: AbortSignal): Promise<{ scryfallId: string } | null> {
+  const url = `${SCRYFALL_API}/cards/${encodeURIComponent(set)}/${encodeURIComponent(cn)}/${encodeURIComponent(lang)}`;
+  const res = await fetchFn(url, { headers: { Accept: 'application/json' }, signal });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Scryfall answered HTTP ${res.status}`);
+  const c = (await res.json()) as { id?: unknown; lang?: unknown };
+  if (typeof c.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(c.id)) throw new Error('Scryfall sent no card');
+  // It falls back to no other language: what it sends is that language's print, or a 404.
+  if (typeof c.lang === 'string' && c.lang !== lang) return null;
+  return { scryfallId: c.id };
+}

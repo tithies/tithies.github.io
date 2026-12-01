@@ -13,7 +13,8 @@ import type { LabelCard } from '../labels';
 import { checkPhotos, disposePhoto, loadPhoto, nameQuads, scanPhoto, ScanStopped } from '../pipeline';
 import { ClosedError } from '../protocol';
 import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
-import { cardStatus, chosenPrint, toExportItems } from '../scan-export';
+import { cardStatus, chosenPrint, langPrintOf, langPrintWanted, moxfieldIdsToFind, toExportItems, withLangPrint } from '../scan-export';
+import { findLangPrint, findMoxfieldCards } from '../lang-prints';
 import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
 import { photoSummary, scanCounts, scanProgress, type RunBase, type ScanProgress } from '../scan-progress';
 import { nextJob, shouldYield, type ScanJob } from '../scan-queue';
@@ -287,6 +288,25 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     void deleteSessionCard(photoId, n).then(show);
   };
 
+  // A card whose language isn't its print's (a German card taken for the English M19 #251): its print in that language,
+  // looked up once per print and language while the page is open (a failure is asked again on the next visit).
+  const askedLang = useRef(new Set<string>());
+  useEffect(() => {
+    for (const p of photos ?? []) {
+      for (const c of p.cards) {
+        const want = langPrintWanted(c);
+        if (!want || langPrintOf(c)) continue;
+        const key = `${p.id}:${c.n}:${want.set}|${want.cn}|${want.lang}`;
+        if (askedLang.current.has(key)) continue;
+        askedLang.current.add(key);
+        void findLangPrint(want)
+          .then((found) => updateSessionCard(p.id, c.n, (x) => withLangPrint(x, found)))
+          .then(show)
+          .catch((e) => console.error('Scanner: finding the print in the card’s language', want, e));
+      }
+    }
+  }, [photos, show]);
+
   // Every card's print and language are read (without the OCR files, an older install, nothing is).
   const checkable = !!rt.textModels?.available;
   const checkOpts = useMemo(() => (rt.textModels ? { models: rt.textModels, prints: true, language: true } : null), [rt.textModels]);
@@ -435,6 +455,37 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const reviewPhotos = new Set(toReview.map(({ p }) => p.id)).size;
   /** "Add to …" with cards still being read or to review: asked first. */
   const [confirmExport, setConfirmExport] = useState(false);
+  /** Moxfield's cards for the prints in another language being found, before the export opens. */
+  const [findingCards, setFindingCards] = useState(false);
+  /**
+   * "Add N cards to …": on Moxfield, a print in another language is added as itself through Moxfield's card for it, so
+   * those cards are found first (once each). Then the export, or the question first when cards are being read or are
+   * to review.
+   */
+  const askExport = async () => {
+    const todo = site.type === 'moxfield' ? moxfieldIdsToFind(photosRef.current) : [];
+    if (todo.length) {
+      setFindingCards(true);
+      try {
+        await findMoxfieldCards(todo, async (t, moxfieldId) => {
+          show(
+            await updateSessionCard(t.photoId, t.n, (c) => {
+              const lp = langPrintOf(c);
+              return lp?.scryfallId === t.scryfallId ? { ...c, langPrint: { ...lp, moxfieldId } } : c;
+            }),
+          );
+        });
+      } catch (e) {
+        console.error('Scanner: finding the cards in their language on Moxfield', e);
+        setError(`Couldn't reach ${site.label} to find the cards in their language. Try again in a moment.`);
+        return;
+      } finally {
+        setFindingCards(false);
+      }
+    }
+    if (pending || toReview.length) setConfirmExport(true);
+    else setExporting(true);
+  };
   /** Photos dropped anywhere on the page or pasted are added, unless a dialog is open. */
   const dialogOpen = picking !== null || exporting || confirmExport || pickingExport || viewedExport !== null;
   const dropping = usePhotoDrop(visible && rt.state === 'ready', !dialogOpen, (files) => void addFiles(files));
@@ -675,7 +726,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                 <AddPhotosButton size="xs" variant="light" onFiles={(files) => void addFiles(files)} />
                 {canExport && (
                   <Tooltip label={`${pending} card${pending === 1 ? ' is' : 's are'} still being read: ${pending === 1 ? 'its' : 'their'} print and language may change`} disabled={!pending} withinPortal>
-                    <Button size="xs" onClick={() => (pending || toReview.length ? setConfirmExport(true) : setExporting(true))} disabled={!items.length}>
+                    <Button size="xs" onClick={() => void askExport()} loading={findingCards} disabled={!items.length}>
                       Add {items.length} card{items.length === 1 ? '' : 's'} to {site.label}…
                     </Button>
                   </Tooltip>

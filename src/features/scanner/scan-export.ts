@@ -11,7 +11,7 @@ import { confidence, type CardMatch, type Confidence, type MethodResult } from '
 import { candidates, printed, type PrintHow } from './print-check';
 import type { PrintInfo } from './reference';
 import { needsCheck } from './scan-queue';
-import type { StoredCard, StoredPhoto } from './scan-session';
+import type { LangPrint, StoredCard, StoredPhoto } from './scan-session';
 
 /** The finishes bitmask of the every-print index (index-file.ts): 1 non-foil, 2 foil, 4 etched (8 glossy is a kind of non-foil). */
 const FINISH_BITS: [Finish, number][] = [
@@ -43,6 +43,48 @@ export function chosenPrint(c: StoredCard): PrintRow | undefined {
 
 /** Scryfall language code: the user's, else the one read on the card, else English. */
 export const cardLang = (c: StoredCard): string => c.edit?.lang ?? c.check?.language?.lang ?? 'en';
+
+/** The print in the card's language to look up, when the card's language isn't its print's own (null otherwise). */
+export function langPrintWanted(c: StoredCard): Pick<LangPrint, 'set' | 'cn' | 'lang'> | null {
+  const p = chosenPrint(c);
+  const lang = cardLang(c);
+  if (!p || lang === (p.lang ?? 'en')) return null;
+  return { set: p.set, cn: p.cn, lang };
+}
+
+const sameLangPrint = (a: Pick<LangPrint, 'set' | 'cn' | 'lang'>, b: Pick<LangPrint, 'set' | 'cn' | 'lang'>) => a.set === b.set && a.cn === b.cn && a.lang === b.lang;
+
+/** The card's print in its language as looked up, when it's for the card's print and language now (else undefined: to look up). */
+export function langPrintOf(c: StoredCard): LangPrint | undefined {
+  const want = langPrintWanted(c);
+  return want && c.langPrint && sameLangPrint(want, c.langPrint) ? c.langPrint : undefined;
+}
+
+/** The card with its print in its language as found (`found`), when it's still for its print and language. */
+export function withLangPrint(c: StoredCard, found: LangPrint): StoredCard {
+  const want = langPrintWanted(c);
+  return want && sameLangPrint(want, found) ? { ...c, langPrint: found } : c;
+}
+
+/** The Scryfall ids of the prints in their cards' language whose Moxfield card is still to find (cards not sent yet). */
+export function moxfieldIdsToFind(photos: readonly StoredPhoto[]): { photoId: string; n: number; scryfallId: string }[] {
+  return photos.flatMap((p) =>
+    p.cards.flatMap((c) => {
+      const lp = langPrintOf(c);
+      return !c.sentAt && lp?.scryfallId && lp.moxfieldId === undefined ? [{ photoId: p.id, n: c.n, scryfallId: lp.scryfallId }] : [];
+    }),
+  );
+}
+
+/**
+ * The print shown for the card: the chosen print, in the card's language when Scryfall has that print in it (its
+ * picture, its Scryfall page). The export adds that one too (toExportItems).
+ */
+export function shownPrint(c: StoredCard): PrintRow | undefined {
+  const p = chosenPrint(c);
+  const lp = langPrintOf(c);
+  return p && lp?.scryfallId ? { ...p, scryfallId: lp.scryfallId, lang: lp.lang } : p;
+}
 
 /** The user's finish when the chosen print exists in it, else the print's default. */
 export function cardFinish(c: StoredCard): Finish {
@@ -187,19 +229,24 @@ export function toExportItems(photos: readonly StoredPhoto[]): ExportItem[] {
       if (c.sentAt) continue;
       const print = chosenPrint(c);
       if (!print) continue;
+      // The print in the card's language goes by Moxfield's card for it, added on its own: Moxfield's CSV import would
+      // take the English print. Without it (not looked up, or Moxfield has none), the import finds the print by set and
+      // number, with its Language field set.
+      const lp = langPrintOf(c);
+      const inLang = lp?.scryfallId && lp.moxfieldId ? { cardId: lp.moxfieldId, scryfallId: lp.scryfallId, lang: lp.lang } : null;
       out.push({
         key: `${p.id}:${c.n}`,
-        // Moxfield's import finds the print by set and number.
-        cardId: '',
-        scryfallId: print.scryfallId,
+        cardId: inLang?.cardId ?? '',
+        scryfallId: inLang?.scryfallId ?? print.scryfallId,
         name: print.name,
         set: print.set,
         setName: print.setName,
         cn: print.cn,
         finish: cardFinish(c),
         lang: cardLang(c),
-        // The print's own language (the index's prints: English but for the few printed only in another language).
-        printLang: print.lang ?? 'en',
+        // The print's own language: the one found in the card's language, else the index's (English but for the few
+        // printed only in another language).
+        printLang: inLang?.lang ?? print.lang ?? 'en',
         qty: 1,
         note: 'Scanned',
       });

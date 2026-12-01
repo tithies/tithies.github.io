@@ -2,9 +2,9 @@ import { Group, HoverCard, Image, Paper, Stack, Text, Tooltip } from '@mantine/c
 import { IconPhoto } from '@tabler/icons-react';
 import type { CSSProperties } from 'react';
 import { scryfallImage } from '@/lib/f2f/links';
-import { cardStatus, chosenPrint } from '../scan-export';
+import { cardStatus, shownPrint } from '../scan-export';
 import type { StoredCard } from '../scan-session';
-import { CardName, CardNumber, DeleteCard, FinishSelect, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, upright, type CardChange, type Checking } from './ScanCardParts';
+import { CardName, CardNumber, DeleteCard, FinishSelect, LangPrintNote, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, upright, type CardChange, type Checking } from './ScanCardParts';
 
 /** The picture's width in the panel (the panel's inner width), and the card in the photo's when shown. */
 const PIC_W = 280;
@@ -44,7 +44,8 @@ export interface ScanCardPanelProps {
  * then what its row in the table says and changes.
  */
 export function ScanCardPanel({ c, src, checking, renaming, onEdit, onDelete, onPickPrint }: ScanCardPanelProps) {
-  const print = chosenPrint(c);
+  // Its print in its language when Scryfall has it.
+  const print = shownPrint(c);
   const status = cardStatus(c, { checking: checking !== 'off' });
   const pic = print ? scryfallImage(print.scryfallId, 'normal', print.back ? 'back' : 'front') : null;
   return (
@@ -87,6 +88,7 @@ export function ScanCardPanel({ c, src, checking, renaming, onEdit, onDelete, on
           <LanguageSelect c={c} onEdit={onEdit} w={(PIC_W - 8) / 2} />
           <FinishSelect c={c} onEdit={onEdit} w={(PIC_W - 8) / 2} />
         </Group>
+        <LangPrintNote c={c} />
       </Stack>
     </Paper>
   );

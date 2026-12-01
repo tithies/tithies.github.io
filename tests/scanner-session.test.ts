@@ -1,5 +1,5 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, nameDoubt, pickerPrints, printDoubt, sameArtPrints, toExportItems } from '@/features/scanner/scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
 import { needsCheck, nextJob, shouldYield } from '@/features/scanner/scan-queue';
 import { addSessionPhotos, clearScannerSession, deleteSessionCard, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
@@ -229,5 +229,47 @@ describe('scanned cards as a list', () => {
       { key: 'p1:1', cardId: '', scryfallId: 'tdc-216', name: 'Grenzo, Havoc Raiser', set: 'tdc', setName: 'TDC', cn: '216', finish: 'nonFoil', lang: 'fr', printLang: 'en', qty: 1, note: 'Scanned' },
       { key: 'p1:4', cardId: '', scryfallId: 'm3c-213', name: 'Grenzo, Havoc Raiser', set: 'm3c', setName: 'M3C', cn: '213', finish: 'foil', lang: 'en', printLang: 'en', qty: 1, note: 'Scanned' },
     ]);
+  });
+
+  describe('its print in its language', () => {
+    const german = (v: Partial<StoredCard> = {}) => card(1, { check: { language: { lang: 'de', how: 'words' }, ms: 1, times: {} }, ...v });
+    const deId = '0bd65683-24fc-41a5-adc9-80a3e5d0f6a6';
+
+    it('is looked up only when the card’s language isn’t its print’s', () => {
+      expect(langPrintWanted(card(1))).toBeNull();
+      expect(langPrintWanted(german())).toEqual({ set: 'm3c', cn: '213', lang: 'de' });
+      // A print printed only in Spanish, on a Spanish card: nothing to look up.
+      const es = card(1, { edit: { lang: 'es' }, result: result([hit('ps11', '143', 0.9, { lang: 'es' })]) });
+      expect(langPrintWanted(es)).toBeNull();
+    });
+
+    it('is shown once found, for that print and language only', () => {
+      const c = withLangPrint(german(), { set: 'm3c', cn: '213', lang: 'de', scryfallId: deId });
+      expect(shownPrint(c)).toMatchObject({ set: 'm3c', cn: '213', scryfallId: deId, lang: 'de', name: 'Grenzo, Havoc Raiser' });
+      // Another language picked since: the German print isn't it any more (looked up again).
+      const french = { ...c, edit: { lang: 'fr' } };
+      expect(langPrintOf(french)).toBeUndefined();
+      expect(shownPrint(french)).toMatchObject({ scryfallId: 'm3c-213', lang: 'en' });
+      // A result for another print than the card's now is dropped.
+      expect(withLangPrint(german(), { set: 'tdc', cn: '216', lang: 'de', scryfallId: deId }).langPrint).toBeUndefined();
+      // Not printed in German: the print shown stays the English one.
+      expect(shownPrint(withLangPrint(german(), { set: 'm3c', cn: '213', lang: 'de', scryfallId: null }))).toMatchObject({ scryfallId: 'm3c-213' });
+    });
+
+    it('is exported as itself once Moxfield’s card for it is known', () => {
+      const found = withLangPrint(german(), { set: 'm3c', cn: '213', lang: 'de', scryfallId: deId });
+      const photos = [photo('p1', 1, { cards: [found, card(2), { ...german({ n: 3 } as Partial<StoredCard>), sentAt: 1 }] })];
+      expect(moxfieldIdsToFind(photos)).toEqual([{ photoId: 'p1', n: 1, scryfallId: deId }]);
+      // Before: the English print with its Language set (Moxfield's CSV import).
+      expect(toExportItems(photos)[0]).toMatchObject({ cardId: '', scryfallId: 'm3c-213', lang: 'de', printLang: 'en' });
+      // After: the German print, by Moxfield's card (added on its own).
+      const withId = [photo('p1', 1, { cards: [{ ...found, langPrint: { ...found.langPrint!, moxfieldId: 'LDnBp' } }] })];
+      expect(moxfieldIdsToFind(withId)).toEqual([]);
+      expect(toExportItems(withId)[0]).toMatchObject({ cardId: 'LDnBp', scryfallId: deId, set: 'm3c', cn: '213', lang: 'de', printLang: 'de' });
+      // Moxfield has none: as before.
+      const none = [photo('p1', 1, { cards: [{ ...found, langPrint: { ...found.langPrint!, moxfieldId: null } }] })];
+      expect(moxfieldIdsToFind(none)).toEqual([]);
+      expect(toExportItems(none)[0]).toMatchObject({ cardId: '', scryfallId: 'm3c-213', printLang: 'en' });
+    });
   });
 });

@@ -11,7 +11,7 @@ import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { finishLabel } from '@/lib/format';
 import { ScryfallText } from '@/lib/ui/ScryfallLink';
-import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, nameDoubt, printDoubt, sameArtPrints, type CardStatus } from '../scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, langPrintOf, langPrintWanted, nameDoubt, printDoubt, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard } from '../scan-session';
 
@@ -142,18 +142,23 @@ function langHow(c: StoredCard): string | undefined {
   return l.how;
 }
 
-/** The card it's taken for (name, set and number), and what's in doubt about it. */
+const langLabel = (lang: string) => LANGUAGE_LABELS[lang] ?? lang.toUpperCase();
+
+/** The card it's taken for (name, set and number, and the print's language when not English), and what's in doubt about it. */
 export function CardName({ c }: { c: StoredCard }) {
   const print = chosenPrint(c);
+  // Its print in its language when there is one: its Scryfall page.
+  const shown = shownPrint(c);
   const doubt = nameDoubt(c);
   return (
     <Stack gap={0} style={{ minWidth: 0 }}>
       <Text size="sm" fw={600}>
         {print?.name ?? 'Not recognized'}
       </Text>
-      {print && (
-        <ScryfallText print={print} size="xs" c="dimmed">
-          {print.setName} · {print.set.toUpperCase()} #{print.cn}
+      {shown && (
+        <ScryfallText print={shown} size="xs" c="dimmed">
+          {shown.setName} · {shown.set.toUpperCase()} #{shown.cn}
+          {shown.lang && shown.lang !== 'en' ? ` · ${langLabel(shown.lang)}` : ''}
         </ScryfallText>
       )}
       {doubt && (
@@ -244,6 +249,36 @@ export function LanguageSelect({ c, onEdit, w = 150 }: { c: StoredCard; onEdit?:
       />
     </Tooltip>
   );
+}
+
+/**
+ * When the card's print can't be shown or added in the card's language: Scryfall has no such print (the language may
+ * be misread), or Moxfield has no card for it. It's then the print's own language, with the Language field set.
+ */
+export function LangPrintNote({ c }: { c: StoredCard }) {
+  const want = langPrintWanted(c);
+  const lp = langPrintOf(c);
+  if (!want || !lp) return null;
+  const lang = langLabel(want.lang);
+  const own = langLabel(chosenPrint(c)?.lang ?? 'en');
+  const where = `${want.set.toUpperCase()} #${want.cn}`;
+  if (lp.scryfallId === null)
+    return (
+      <Tooltip label={`${where} wasn't printed in ${lang}: it's shown and added as the ${own} print, its language set to ${lang}. If the card isn't ${lang}, change its language.`} multiline w={300} withinPortal>
+        <Text size="xs" c="orange">
+          No {lang} print of it
+        </Text>
+      </Tooltip>
+    );
+  if (lp.moxfieldId === null)
+    return (
+      <Tooltip label={`Moxfield doesn't have the ${lang} ${where}: it's added as the ${own} print, its language set to ${lang}.`} multiline w={300} withinPortal>
+        <Text size="xs" c="dimmed">
+          Not on Moxfield in {lang}
+        </Text>
+      </Tooltip>
+    );
+  return null;
 }
 
 /** The card's finish, among those its print exists in (read-only without `onEdit`). */
