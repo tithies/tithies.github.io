@@ -1,5 +1,5 @@
-import { Alert, Button, Card, Center, Group, Image, Kbd, Loader, Modal, Progress, Stack, Text, Title, Tooltip } from '@mantine/core';
-import { IconArrowRight, IconCamera, IconPhotoPlus, IconPlus, IconRefresh } from '@tabler/icons-react';
+import { Alert, Button, Card, Center, Group, Image, Kbd, Loader, Modal, Progress, Stack, Text, Title, Tooltip, type ButtonProps, type KbdProps } from '@mantine/core';
+import { IconArrowRight, IconCamera, IconDragDrop, IconPhotoPlus, IconPlus, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
 import { useRecentExports } from '@/lib/export/client';
@@ -35,6 +35,7 @@ import {
 import { useBlobUrls } from './blob-urls';
 import { LabelEditor } from './LabelEditor';
 import { PhotoStrip, plural } from './PhotoStrip';
+import { PASTE_MOD, usePhotoDrop } from './photo-drop';
 import { cutKey, STATUS_COLOR } from './ScanCardParts';
 import { ScanCardPanel } from './ScanCardPanel';
 import { ScanHeader } from './ScanHeader';
@@ -107,6 +108,37 @@ function progressText(p: ScanProgress, photoName: string | undefined): string {
 
 /** The whole page, its content centred (the dashboard has no header: the page's padding above and below). */
 const WHOLE_PAGE = 'calc(100dvh - 2 * var(--mantine-spacing-md))';
+/** The drop panel before the first photo: a large place to drop them. */
+const EMPTY_PANEL_HEIGHT = 'max(300px, 45dvh)';
+
+/** "Add photos": picks several at once. */
+function AddPhotosButton({ size, variant, onFiles }: Pick<ButtonProps, 'size' | 'variant'> & { onFiles: (files: File[]) => void }) {
+  return (
+    <Button component="label" size={size} variant={variant} leftSection={<IconPhotoPlus size={size === 'xs' ? 14 : 18} />}>
+      Add photos
+      <input
+        type="file"
+        multiple
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          onFiles([...(e.currentTarget.files ?? [])]);
+          // The same photo can be picked again (after removing it).
+          e.currentTarget.value = '';
+        }}
+      />
+    </Button>
+  );
+}
+
+/** The paste keys: Ctrl + V (⌘ + V on a Mac). */
+function PasteKeys({ size }: Pick<KbdProps, 'size'>) {
+  return (
+    <>
+      <Kbd size={size}>{PASTE_MOD}</Kbd> + <Kbd size={size}>V</Kbd>
+    </>
+  );
+}
 
 /**
  * The Scanner until it's ready, on the whole page: getting ready, its one-time download, or what went wrong. No
@@ -227,7 +259,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   /** Their new outlines (photo id:number), drawn at once while they're named again. */
   const [moved, setMoved] = useState<ReadonlyMap<string, Quad>>(new Map());
   const [error, setError] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
   const urlOf = useBlobUrls(photos);
   const { account } = useCurrentAccount();
   const site = siteOf(account?.type ?? 'moxfield');
@@ -404,6 +435,9 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const reviewPhotos = new Set(toReview.map(({ p }) => p.id)).size;
   /** "Add to …" with cards still being read or to review: asked first. */
   const [confirmExport, setConfirmExport] = useState(false);
+  /** Photos dropped anywhere on the page or pasted are added, unless a dialog is open. */
+  const dialogOpen = picking !== null || exporting || confirmExport || pickingExport || viewedExport !== null;
+  const dropping = usePhotoDrop(visible && rt.state === 'ready', !dialogOpen, (files) => void addFiles(files));
 
   // Keys: A adds a missed card, Esc stops (or lets go of the selected card), N goes to the next card to review (only
   // while the page is shown).
@@ -546,37 +580,48 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         </Alert>
       )}
 
+      {/* The drop panel: its dashed border says photos can be dropped on it at any time (anywhere on the page, in fact),
+          and it lights up while they're dragged over the page. */}
       <Card
         withBorder
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
+        pos="relative"
+        style={{
+          border: `2px dashed ${dropping ? 'var(--mantine-color-blue-5)' : 'var(--mantine-color-default-border)'}`,
+          background: dropping ? 'var(--mantine-color-blue-light)' : undefined,
+          transition: 'border-color 120ms ease, background-color 120ms ease',
         }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          void addFiles([...e.dataTransfer.files]);
-        }}
-        style={dragging ? { outline: '2px dashed var(--mantine-color-blue-5)' } : undefined}
       >
-        <Stack gap="sm">
-          <Group gap="sm">
-            <Button component="label" leftSection={<IconPhotoPlus size={16} />} variant="light">
-              Add photos
-              <input type="file" multiple accept="image/*" hidden onChange={(e) => void addFiles([...(e.currentTarget.files ?? [])])} />
-            </Button>
-            <Text size="xs" c="dimmed">
-              or drop them here. Full camera resolution reads the most.
-            </Text>
-          </Group>
-          {progress && (
-            <Stack gap={4}>
-              <Text size="sm">{progressText(progress, jobPhoto?.name)}</Text>
-              <JobProgress size="sm" done={progress.done} total={progress.total} note={progress.steps > 1 ? `step ${progress.step} of ${progress.steps}` : undefined} color="violet" />
-            </Stack>
-          )}
-          {!!photos?.length && (
+        {!photos?.length ? (
+          <Center mih={EMPTY_PANEL_HEIGHT}>
+            {photos === null ? (
+              <Loader />
+            ) : (
+              <Stack align="center" gap="sm">
+                <IconPhotoPlus size={52} stroke={1.3} color={dropping ? 'var(--mantine-color-blue-6)' : 'var(--mantine-color-dimmed)'} />
+                <Text size="lg" fw={500} ta="center">
+                  {dropping ? 'Let go to add the photos' : 'Drop photos of your cards here'}
+                </Text>
+                {/* While photos are dragged over, only "Let go…" shows (the rest keeps its place). */}
+                <Stack align="center" gap="sm" style={dropping ? { visibility: 'hidden' } : undefined}>
+                  <Text size="sm" c="dimmed" ta="center">
+                    or paste them with <PasteKeys />
+                  </Text>
+                  <AddPhotosButton size="md" onFiles={(files) => void addFiles(files)} />
+                  <Text size="xs" c="dimmed" ta="center">
+                    Several at once. Full camera resolution reads the most.
+                  </Text>
+                </Stack>
+              </Stack>
+            )}
+          </Center>
+        ) : (
+          <Stack gap="sm">
+            {progress && (
+              <Stack gap={4}>
+                <Text size="sm">{progressText(progress, jobPhoto?.name)}</Text>
+                <JobProgress size="sm" done={progress.done} total={progress.total} note={progress.steps > 1 ? `step ${progress.step} of ${progress.steps}` : undefined} color="violet" />
+              </Stack>
+            )}
             <PhotoStrip
               photos={photos}
               shownId={shownId}
@@ -594,9 +639,15 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               }
               onRetry={(p) => void retryPhoto(p)}
               onRemove={(id) => void removePhoto(id)}
+              end={
+                <Group gap={6} wrap="nowrap" c="dimmed">
+                  <IconDragDrop size={16} stroke={1.5} />
+                  <Text size="xs">
+                    Drop more photos here, or paste them with <PasteKeys size="xs" />
+                  </Text>
+                </Group>
+              }
             />
-          )}
-          {!!photos?.length && (
             <Group justify="space-between">
               <Group gap="xs">
                 <Text size="sm">
@@ -621,6 +672,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                     Clear scan
                   </Button>
                 </Tooltip>
+                <AddPhotosButton size="xs" variant="light" onFiles={(files) => void addFiles(files)} />
                 {canExport && (
                   <Tooltip label={`${pending} card${pending === 1 ? ' is' : 's are'} still being read: ${pending === 1 ? 'its' : 'their'} print and language may change`} disabled={!pending} withinPortal>
                     <Button size="xs" onClick={() => (pending || toReview.length ? setConfirmExport(true) : setExporting(true))} disabled={!items.length}>
@@ -630,8 +682,22 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                 )}
               </Group>
             </Group>
-          )}
-        </Stack>
+          </Stack>
+        )}
+        {dropping && !!photos?.length && (
+          <Center
+            pos="absolute"
+            inset={0}
+            style={{ zIndex: 2, pointerEvents: 'none', borderRadius: 'inherit', background: 'color-mix(in srgb, var(--mantine-color-body) 75%, transparent)' }}
+          >
+            <Group gap="xs" c="blue.6">
+              <IconPhotoPlus size={28} stroke={1.5} />
+              <Text size="lg" fw={500}>
+                Let go to add the photos
+              </Text>
+            </Group>
+          </Center>
+        )}
       </Card>
 
       {shown && (

@@ -113,7 +113,7 @@ The export is reusable by other pages: `src/lib/export/` (export list, dialog, p
 **The Scanner** adds cards from photos. It's not in the menu yet: open `dashboard.html#/collection/scanner` (the dashboard's address, ending in `#/collection/scanner`). Drop photos of your cards (spread on a table, a binder page, a hand of cards…), and Tithies finds every card in them, names it among every Magic print, and reads its print and language from the card itself. You correct what needs it, then add the list to a Moxfield binder or collection.
 
 1. **The first time**, **Get the Scanner** downloads what it needs, once (about 195 MB, from Hugging Face), and keeps it in the browser (Settings → Stored data, *Scanner download*). Until it's ready the Scanner takes the whole page (*Getting the Scanner ready…*, a few seconds on each visit). New cards are added by themselves; a new version of the Scanner waits for **Update**.
-2. **Add photos** (pick or drop them, several at once). Full camera resolution reads the most. Photos never leave the browser.
+2. **Add photos**: pick them, drop them anywhere on the page, or paste one (Ctrl+V, a screenshot or a copied picture), several at once. Full camera resolution reads the most. Photos never leave the browser.
    - Each photo's cards are found and named first, so its rows show within seconds.
    - Then each card's print and language are read, about 1 s a card on a laptop, several cards at once. Until then the card is violet, with a spinning ring around its number. A card whose language can't be read (too small or blurred) is taken as English: change it on its row.
    - One bar shows the whole scan, in two steps: *Finding the cards · photo 2 of 5*, then *Reading prints and languages · photo 3 of 5 · card 12 of 40*.

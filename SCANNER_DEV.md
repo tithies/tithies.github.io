@@ -147,7 +147,7 @@
 - **On the developer page:** the check's result is its own method (`dino-pad-cls+check`), so the scores table shows before and after; "Copy results JSON" has how each card was decided and the time of each step.
 - **The same rules as the trainer** (`trainer/verify.py`): `tests/fixtures/scanner-check` holds real cards read and decided there (`cases.json` from `python -m trainer verify fixture`, `names.json` from `verify names`). The page's rules must read the same boxes and decide the same.
 
-**The Scanner page** (`ui/ScanPage.tsx`, `ui/useScanner.ts`, `ui/ScanTable.tsx`, `ui/ScanCardPanel.tsx`, `ui/ScanCardParts.tsx`, `ui/ScanWatch.tsx`, `ui/PhotoStrip.tsx`, `ui/ScanHeader.tsx`, `ui/ScanPrintPicker.tsx`, `scan-session.ts`, `scan-queue.ts`, `scan-export.ts`, `scan-progress.ts`):
+**The Scanner page** (`ui/ScanPage.tsx`, `ui/useScanner.ts`, `ui/ScanTable.tsx`, `ui/ScanCardPanel.tsx`, `ui/ScanCardParts.tsx`, `ui/ScanWatch.tsx`, `ui/PhotoStrip.tsx`, `ui/photo-drop.ts`, `ui/ScanHeader.tsx`, `ui/ScanPrintPicker.tsx`, `scan-session.ts`, `scan-queue.ts`, `scan-export.ts`, `scan-progress.ts`):
 - **Until it's ready** (`ScannerSetup`), the Scanner takes the whole page, centred: "Getting the Scanner ready…" (about 6–8 s on each visit), the one-time download ("Get the Scanner", then its progress), or what went wrong with "Reload". The ready line says "Ready · knows every card up to 28 November 2026" (the time it took in its tooltip).
 - **No technical words** (the user's rule): the page, the menu's "Running" entry and Settings never say model, AI, GPU, index or Hugging Face; errors say what to do, and their details go to the console (`useScanner`).
 - **Files** (`useScanner`, the published files only):
@@ -158,6 +158,7 @@
   - its cards: quad in full-resolution pixels, cut-out as WebP (an ImageBitmap can't be stored), the search's top 20, the check (without its text lines), the user's corrections (`edit`), when sent;
   - `lastN`, the highest number its cards have had: a deleted card's number isn't given again (a missed card added after deleting card 4 of 4 is 5).
   - It stays until "Clear scan". Settings → Stored data lists it as "Scanner photos" (its own group); Remove all data clears it too.
+- **Adding photos** (`photo-drop.ts`): the photos panel has a dashed border, a drop place at all times. Empty, it's large (`EMPTY_PANEL_HEIGHT`), with "Add photos" in its middle; with photos, "Add photos" sits with the panel's buttons, bottom right, and "Drop more photos here…" follows the thumbnails. Photos dropped anywhere on the page are taken (so a drop beside the panel doesn't open the file in the tab); the panel lights up while they're dragged over the page. Ctrl+V pastes them: a screenshot or copied picture comes as "image.png", named "Pasted at 21:04:33.png". Neither works while a dialog is open; a drag started in the page (a thumbnail) isn't photos.
   - **Deleting a card** (the trash button of its row or its panel, "Delete: not a card, or found twice") removes it from the photo and the list at once, with no undo (the user's choice, 2026-12-01). The other cards keep their numbers. A card deleted while it's named again stays deleted (`putSessionCard` gives null), and one not checked yet is passed over (`checkPhotos`' `skip` per card). Until then the button only marked it "Not a card" (`edit.removed`, greyed, "Put back"): the database's version 6 deleted those cards (none were in the user's scan).
 - **Every card is read** (print and language), when the OCR files are installed. A card whose language can't be read is English; the user changes it per row.
 - **Job order** (`scan-queue.ts`), one engine job at a time:
@@ -246,7 +247,7 @@
 | `engine/visual-pool.ts`, `engine/visual.worker.ts` | The visual check's workers (blob: workers of the sandbox, each with its own OpenCV.js) |
 | `engine/ort.ts` | The onnxruntime-web build the engine uses (JSEP WebGPU) |
 | `scan-activity.ts` | The Scanner's entry in the menu's "Running" list |
-| `ui/` | The Scanner page (`ScanPage`, `useScanner`, `ScanTable`, `ScanCardPanel` and `ScanCardParts`, `PhotoStrip`, `ScanHeader`, `ScanPrintPicker`, `blob-urls`; `ScanWatch` in a second tab); the developer page (`ScannerPage`, `PhotoView`, `CardsTable`, `ResultsTable`, `LabelsTable`, `PrintPicker`); `LabelEditor` (the photo with its outlines, corners and a card's panel, zoomed by `photo-view.ts`) serves both |
+| `ui/` | The Scanner page (`ScanPage`, `useScanner`, `ScanTable`, `ScanCardPanel` and `ScanCardParts`, `PhotoStrip`, `photo-drop`, `ScanHeader`, `ScanPrintPicker`, `blob-urls`; `ScanWatch` in a second tab); the developer page (`ScannerPage`, `PhotoView`, `CardsTable`, `ResultsTable`, `LabelsTable`, `PrintPicker`); `LabelEditor` (the photo with its outlines, corners and a card's panel, zoomed by `photo-view.ts`) serves both |
 
 ---
 
@@ -392,7 +393,7 @@ Format 2:
 - **The visual check is CPU work** (OpenCV.js, single-threaded): 65 % of it is the ECC alignments (21 of them with 6 pictures: the cut-out onto each picture, and each pair of pictures). On 4 workers, 6 pictures take 4.0 s instead of 10.9 s; with 2 workers a 6-photo batch took 104 s against 97 s (more than 4 weren't tried).
 - **The text detector's post-processing** made a full-size mask for each contour to take its mean: on its bounding box, the same pixels and mean (checked on 19,614 contours), 13 times faster; 6–11 ms a card now.
 - **A terminated Web Worker never answers:** a call after `terminate()` hangs forever, so the clients refuse calls once closed (`ClosedError`).
-- **Playwright and file pickers:** while the browser tool is attached to the user's Chrome, it intercepts native file dialogs, so "Add photos" looks dead to the user. Drag and drop and the tool's file upload work.
+- **Playwright and file pickers:** while the browser tool is attached to the user's Chrome, it intercepts native file dialogs, so "Add photos" looks dead to the user. Drag and drop, Ctrl+V and the tool's file upload work. A test can drop or paste by dispatching `DragEvent('drop')` / `ClipboardEvent('paste')` with a `DataTransfer` holding a `File`.
 
 ---
 

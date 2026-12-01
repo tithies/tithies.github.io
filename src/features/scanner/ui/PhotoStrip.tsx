@@ -1,5 +1,6 @@
 import { ActionIcon, Badge, Box, Card, Group, Image, Loader, Stack, Text, ThemeIcon, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconCheck, IconHourglass, IconPhotoOff, IconRefresh, IconSend, IconTrash, IconX } from '@tabler/icons-react';
+import type { ReactNode } from 'react';
 import type { PhotoState, PhotoSummary } from '../scan-progress';
 import type { StoredPhoto } from '../scan-session';
 
@@ -55,10 +56,12 @@ export interface PhotoStripProps {
   /** Without these the photos can only be looked at (the tab watching another tab's scan). */
   onRetry?: (p: StoredPhoto) => void;
   onRemove?: (id: string) => void;
+  /** Shown after the last thumbnail (the Scanner page's "Drop more photos here"). */
+  end?: ReactNode;
 }
 
 /** The scan's photos as thumbnails: each one's state at a glance (its border's colour and the icon in its middle). */
-export function PhotoStrip({ photos, shownId, onShow, urlOf, summaryOf, onRetry, onRemove }: PhotoStripProps) {
+export function PhotoStrip({ photos, shownId, onShow, urlOf, summaryOf, onRetry, onRemove, end }: PhotoStripProps) {
   return (
     <Group gap="xs">
       {photos.map((p) => {
@@ -128,6 +131,7 @@ export function PhotoStrip({ photos, shownId, onShow, urlOf, summaryOf, onRetry,
           </Tooltip>
         );
       })}
+      {end}
     </Group>
   );
 }
