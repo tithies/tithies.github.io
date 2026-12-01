@@ -195,7 +195,7 @@ export type PhotoToCheck = { cards: readonly { quad: Quad; result: MethodResult 
  * time, the photos in order and each photo's cards in checkOrder, so a photo's last visual checks run while the next
  * photo's cards are read. A photo given by its file is loaded (full resolution) for its first card and released after
  * its last. `onCard` hears each card as it's done (photo index, card index). `stop` starts no new card (the ones
- * under way finish); `skip` passes over a photo's cards not started yet (it was removed). A card that fails stops the
+ * under way finish); `skip` passes over a card not started yet (it was deleted, or its photo removed). A card that fails stops the
  * others and its error is thrown.
  */
 export async function checkPhotos(
@@ -204,7 +204,7 @@ export async function checkPhotos(
   opts: CheckOptions,
   onCard: (photo: number, k: number, out: { result: MethodResult; check: CardCheck }) => void | Promise<void>,
   stop?: () => boolean,
-  skip?: (photo: number) => boolean,
+  skip?: (photo: number, k: number) => boolean,
 ): Promise<void> {
   if (!opts.prints && !opts.language) return;
   const items = photos.flatMap((p, i) => checkOrder(p.cards).flatMap((k) => (p.cards[k].result?.more ? [{ i, k }] : [])));
@@ -229,7 +229,7 @@ export async function checkPhotos(
       if (stop?.()) return;
       const { i, k } = items[next++];
       try {
-        if (skip?.(i)) continue;
+        if (skip?.(i, k)) continue;
         const c = photos[i].cards[k];
         const id = await idOf(i);
         await onCard(i, k, await checkCard(engine, opts.models, id, c.quad, c.result!, opts));

@@ -13,8 +13,6 @@ import { scannerDb } from './store';
 
 /** What the user changed on a card. A correction is final: a later check never overwrites it. */
 export interface CardEdit {
-  /** "Not a card": left out of the list and the export. */
-  removed?: boolean;
   /** The print picked by the user (an every-print index row: its finishes and artwork come along). */
   print?: CardMatch;
   /** Scryfall language code. */
@@ -56,6 +54,8 @@ export interface StoredPhoto {
   status: PhotoStatus;
   error?: string;
   cards: StoredCard[];
+  /** The highest card number it has had: a deleted card's number isn't given again (absent before 2026-12-01). */
+  lastN?: number;
 }
 
 /** The session's photos, oldest first. */
@@ -97,23 +97,38 @@ export async function replaceSessionPhoto(p: StoredPhoto): Promise<boolean> {
 /**
  * A card named again from corners the user gave: it replaces the card of its number, keeping that card's corrections
  * and sent mark as they are now (made while it was being named); number 0 adds it, numbered after the others.
- * Returns the photo as saved and the card's number, or null when the photo is gone.
+ * Returns the photo as saved and the card's number, or null when the photo is gone, or the card (deleted meanwhile).
  */
 export async function putSessionCard(photoId: string, card: Omit<StoredCard, 'edit' | 'sentAt'>): Promise<{ photo: StoredPhoto; n: number } | null> {
   return scannerDb.transaction('rw', scannerDb.scanPhotos, async () => {
     const p = await scannerDb.scanPhotos.get(photoId);
     if (!p) return null;
     const old = card.n ? p.cards.find((c) => c.n === card.n) : undefined;
+    if (card.n && !old) return null;
     const n = old ? old.n : nextCardNumber(p);
     const put: StoredCard = { ...card, n, ...(old?.edit ? { edit: old.edit } : {}), ...(old?.sentAt ? { sentAt: old.sentAt } : {}) };
-    const next = { ...p, cards: old ? p.cards.map((c) => (c.n === n ? put : c)) : [...p.cards, put] };
+    const next = { ...p, cards: old ? p.cards.map((c) => (c.n === n ? put : c)) : [...p.cards, put], lastN: Math.max(lastNumber(p), n) };
     await scannerDb.scanPhotos.put(next);
     return { photo: next, n };
   });
 }
 
-/** The number of a card the user adds to a photo. */
-export const nextCardNumber = (p: StoredPhoto): number => p.cards.reduce((m, c) => Math.max(m, c.n), 0) + 1;
+/** The highest number a photo's cards have had (deleted ones too). */
+const lastNumber = (p: StoredPhoto): number => p.cards.reduce((m, c) => Math.max(m, c.n), p.lastN ?? 0);
+
+/** The number of a card the user adds to a photo: after every number it has had, so a deleted card's isn't reused. */
+export const nextCardNumber = (p: StoredPhoto): number => lastNumber(p) + 1;
+
+/** Deletes one card of a photo (the others keep their numbers); returns the photo as saved, or null when it's gone. */
+export async function deleteSessionCard(photoId: string, n: number): Promise<StoredPhoto | null> {
+  return scannerDb.transaction('rw', scannerDb.scanPhotos, async () => {
+    const p = await scannerDb.scanPhotos.get(photoId);
+    if (!p) return null;
+    const next = { ...p, cards: p.cards.filter((c) => c.n !== n), lastN: lastNumber(p) };
+    await scannerDb.scanPhotos.put(next);
+    return next;
+  });
+}
 
 /** Marks cards as sent (keys "photo id:number", as the export items'); returns the photos changed. */
 export async function markSessionSent(keys: readonly string[], at = Date.now()): Promise<StoredPhoto[]> {

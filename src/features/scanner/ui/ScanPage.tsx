@@ -13,7 +13,7 @@ import type { LabelCard } from '../labels';
 import { checkPhotos, disposePhoto, loadPhoto, nameQuads, scanPhoto, ScanStopped } from '../pipeline';
 import { ClosedError } from '../protocol';
 import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
-import { cardStatus, chosenPrint, listed, toExportItems } from '../scan-export';
+import { cardStatus, chosenPrint, toExportItems } from '../scan-export';
 import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
 import { photoSummary, scanCounts, scanProgress, type PhotoState, type PhotoSummary, type RunBase, type ScanProgress } from '../scan-progress';
 import { nextJob, shouldYield, type ScanJob } from '../scan-queue';
@@ -21,6 +21,7 @@ import {
   addSessionPhotos,
   clearScannerSession,
   cropBlob,
+  deleteSessionCard,
   markSessionSent,
   putSessionCard,
   removeSessionPhoto,
@@ -344,6 +345,12 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     if (p) setPhotos((ps) => ps?.map((x) => (x.id === p.id ? p : x)) ?? null);
   }, []);
   const editCard = useCallback((photoId: string, n: number, change: (c: StoredCard) => StoredCard) => void updateSessionCard(photoId, n, change).then(show), [show]);
+  /** A card deleted (not a card, or found twice): gone from the photo and the list, its number not given again. */
+  const deleteCard = (photoId: string, n: number) => {
+    if (photoId === shownId && selected === n) setSelected(null);
+    if (picking === n) setPicking(null);
+    void deleteSessionCard(photoId, n).then(show);
+  };
 
   // Every card's print and language are read (without the OCR files, an older install, nothing is).
   const checkable = !!rt.textModels?.available;
@@ -396,8 +403,11 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               setJob((j) => j && { ...j, done: j.done + 1 });
             },
             () => !live() || shouldYield(photosRef.current),
-            // A photo removed meanwhile: its cards not started yet are passed over.
-            (i) => !photosRef.current.some((x) => x.id === todo[i].p.id),
+            // A card deleted meanwhile, or its photo removed: passed over if not started yet.
+            (i, k) => {
+              const p = photosRef.current.find((x) => x.id === todo[i].p.id);
+              return !p?.cards.some((c) => c.n === todo[i].cards[k].n);
+            },
           );
         }
       } catch (e) {
@@ -475,7 +485,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   };
 
   // Cards to review, in photo order: "Next to review" goes through them.
-  const listedCards = useMemo(() => (photos ?? []).flatMap((p) => p.cards.filter(listed).map((c) => ({ p, c }))), [photos]);
+  const listedCards = useMemo(() => (photos ?? []).flatMap((p) => p.cards.map((c) => ({ p, c }))), [photos]);
   const statusOf = (c: StoredCard) => cardStatus(c, { checking: checkable });
   const toReview = listedCards.filter(({ c }) => !c.sentAt && (statusOf(c) === 'review' || statusOf(c) === 'unknown'));
   const pending = listedCards.filter(({ c }) => statusOf(c) === 'pending').length;
@@ -578,18 +588,18 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       (shown?.cards ?? []).map((c) => {
         const pr = chosenPrint(c);
         // A moved outline stays where it was dropped while the card is named again.
-        return { id: String(c.n), name: pr?.name ?? '?', set: pr?.set, cn: pr?.cn, quad: moved.get(`${shown!.id}:${c.n}`) ?? c.quad, hidden: !listed(c) };
+        return { id: String(c.n), name: pr?.name ?? '?', set: pr?.set, cn: pr?.cn, quad: moved.get(`${shown!.id}:${c.n}`) ?? c.quad };
       }),
     [shown, moved],
   );
   const colorOf = (l: LabelCard) => {
     const c = shown?.cards.find((x) => String(x.n) === l.id);
-    if (!c || !listed(c)) return 'var(--mantine-color-gray-5)';
+    if (!c) return 'var(--mantine-color-gray-5)';
     return `var(--mantine-color-${STATUS_COLOR[statusOf(c)]}-6)`;
   };
   const busyOf = (l: LabelCard) => {
     const c = shown?.cards.find((x) => String(x.n) === l.id);
-    return !!c && listed(c) && (statusOf(c) === 'pending' || renaming.has(`${shown!.id}:${c.n}`));
+    return !!c && (statusOf(c) === 'pending' || renaming.has(`${shown!.id}:${c.n}`));
   };
   const checkingShown: 'now' | 'waiting' | 'off' = !checkable ? 'off' : job?.kind === 'check' && job.photos.some((x) => x.photoId === shownId) ? 'now' : 'waiting';
 
@@ -823,6 +833,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                 selected={selected}
                 onSelect={setSelected}
                 onEdit={(n, change) => editCard(shown.id, n, change)}
+                onDelete={(n) => deleteCard(shown.id, n)}
                 onPickPrint={setPicking}
                 checking={checkingShown}
                 renaming={new Set(shown.cards.filter((c) => renaming.has(`${shown.id}:${c.n}`)).map((c) => c.n))}

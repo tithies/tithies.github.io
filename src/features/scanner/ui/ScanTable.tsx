@@ -1,11 +1,11 @@
 import { ActionIcon, Badge, Box, Button, Group, Image, Loader, Select, Stack, Table, Text, Tooltip } from '@mantine/core';
-import { IconArrowBackUp, IconTrash } from '@tabler/icons-react';
+import { IconTrash } from '@tabler/icons-react';
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { scryfallImage } from '@/lib/f2f/links';
 import { finishLabel } from '@/lib/format';
 import { CardThumb } from '@/lib/ui/CardThumb';
-import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, listed, nameDoubt, printDoubt, sameArtPrints, type CardStatus } from '../scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, nameDoubt, printDoubt, sameArtPrints, type CardStatus } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard, StoredPhoto } from '../scan-session';
 
@@ -108,6 +108,8 @@ export interface ScanTableProps {
   selected: number | null;
   onSelect: (n: number | null) => void;
   onEdit: (n: number, change: (c: StoredCard) => StoredCard) => void;
+  /** Deletes the card (not a card, or found twice): its row and outline go. */
+  onDelete: (n: number) => void;
   onPickPrint: (n: number) => void;
   /** The check: running on this photo's cards now, waiting for its turn, or off. */
   checking: 'now' | 'waiting' | 'off';
@@ -116,7 +118,7 @@ export interface ScanTableProps {
 }
 
 /** One row per card of a photo: its cut-out, the card it's taken for, how its print and language were found, its finish. */
-export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrint, checking, renaming }: ScanTableProps) {
+export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onDelete, onPickPrint, checking, renaming }: ScanTableProps) {
   if (!photo.cards.length) return <Text size="sm">{photo.status === 'named' ? 'No card found in this photo: add one with “Add a missed card”.' : null}</Text>;
   return (
     <Table striped highlightOnHover verticalSpacing={4} fz="sm">
@@ -135,18 +137,17 @@ export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrin
         {photo.cards.map((c) => {
           const print = chosenPrint(c);
           const status = cardStatus(c, { checking: checking !== 'off' });
-          const on = listed(c);
           const how = printHow(c, checking);
           const finishes = finishesOf(print);
           const lh = langHow(c);
-          const doubt = on ? nameDoubt(c) : null;
+          const doubt = nameDoubt(c);
           const pic = print ? scryfallImage(print.scryfallId, 'small', print.back ? 'back' : 'front') : null;
           return (
-            <Table.Tr key={c.n} onClick={() => onSelect(selected === c.n ? null : c.n)} bg={selected === c.n ? 'var(--mantine-color-blue-light)' : undefined} style={{ cursor: 'pointer', opacity: on ? 1 : 0.45 }}>
+            <Table.Tr key={c.n} onClick={() => onSelect(selected === c.n ? null : c.n)} bg={selected === c.n ? 'var(--mantine-color-blue-light)' : undefined} style={{ cursor: 'pointer' }}>
               <Table.Td>
-                <Tooltip label={on ? statusWhy(c, status, doubt) : 'Not a card: left out'}>
+                <Tooltip label={statusWhy(c, status, doubt)}>
                   <div>
-                    <CardNumber n={c.n} color={on ? STATUS_COLOR[status] : 'gray'} busy={on && (status === 'pending' || renaming.has(c.n))} />
+                    <CardNumber n={c.n} color={STATUS_COLOR[status]} busy={status === 'pending' || renaming.has(c.n)} />
                   </div>
                 </Tooltip>
               </Table.Td>
@@ -157,7 +158,7 @@ export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrin
                 <Group gap="xs" wrap="nowrap">
                   <CardThumb alt={print?.name ?? ''} small={pic} large={print ? scryfallImage(print.scryfallId, 'normal', print.back ? 'back' : 'front') : null} />
                   <Stack gap={0}>
-                    <Text size="sm" fw={600} td={on ? undefined : 'line-through'}>
+                    <Text size="sm" fw={600}>
                       {print?.name ?? 'Not recognized'}
                     </Text>
                     {print && (
@@ -194,7 +195,7 @@ export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrin
                       {how.text}
                     </Text>
                   </Tooltip>
-                  <Button size="compact-xs" variant="light" onClick={() => onPickPrint(c.n)} disabled={!on}>
+                  <Button size="compact-xs" variant="light" onClick={() => onPickPrint(c.n)}>
                     {doubt ? 'Pick card or print' : sameArtPrints(c).length > 1 ? `Pick print (${sameArtPrints(c).length} with this art)` : 'Pick print'}
                   </Button>
                 </Stack>
@@ -208,7 +209,6 @@ export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrin
                     value={cardLang(c)}
                     allowDeselect={false}
                     searchable
-                    disabled={!on}
                     onChange={(v) => v && onEdit(c.n, (x) => ({ ...x, edit: { ...x.edit, lang: v } }))}
                     comboboxProps={{ withinPortal: true }}
                   />
@@ -221,15 +221,15 @@ export function ScanTable({ photo, urlOf, selected, onSelect, onEdit, onPickPrin
                   data={finishes.map((f) => ({ value: f, label: finishLabel(f) }))}
                   value={cardFinish(c)}
                   allowDeselect={false}
-                  disabled={!on || finishes.length < 2}
+                  disabled={finishes.length < 2}
                   onChange={(v) => v && onEdit(c.n, (x) => ({ ...x, edit: { ...x.edit, finish: v as Finish } }))}
                   comboboxProps={{ withinPortal: true }}
                 />
               </Table.Td>
               <Table.Td onClick={(e) => e.stopPropagation()}>
-                <Tooltip label={on ? 'Not a card: leave it out' : 'Put it back in the list'}>
-                  <ActionIcon variant="subtle" color={on ? 'red' : 'gray'} onClick={() => onEdit(c.n, (x) => ({ ...x, edit: { ...x.edit, removed: on ? true : undefined } }))} aria-label={on ? 'Not a card' : 'Put back'}>
-                    {on ? <IconTrash size={16} /> : <IconArrowBackUp size={16} />}
+                <Tooltip label="Delete: not a card, or found twice">
+                  <ActionIcon variant="subtle" color="red" onClick={() => onDelete(c.n)} aria-label="Delete card">
+                    <IconTrash size={16} />
                   </ActionIcon>
                 </Tooltip>
               </Table.Td>

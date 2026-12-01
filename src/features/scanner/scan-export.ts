@@ -179,15 +179,12 @@ export function nameDoubt(c: StoredCard, max = 6): { level: 'review' | 'unknown'
   return { level, others };
 }
 
-/** A card in the list: not removed. */
-export const listed = (c: StoredCard): boolean => !c.edit?.removed;
-
-/** The session's cards to export: listed, not sent yet, one item each (key photo id:number). */
+/** The session's cards to export: those not sent yet, one item each (key photo id:number). */
 export function toExportItems(photos: readonly StoredPhoto[]): ExportItem[] {
   const out: ExportItem[] = [];
   for (const p of photos) {
     for (const c of p.cards) {
-      if (!listed(c) || c.sentAt) continue;
+      if (c.sentAt) continue;
       const print = chosenPrint(c);
       if (!print) continue;
       out.push({

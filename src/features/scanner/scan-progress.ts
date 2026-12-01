@@ -3,7 +3,7 @@
  * as one bar in two steps, as the dashboard's other jobs show theirs (lib/ui/JobProgress): finding the cards, photo by
  * photo, then reading their prints and languages, card by card.
  */
-import { cardStatus, listed } from './scan-export';
+import { cardStatus } from './scan-export';
 import { needsCheck } from './scan-queue';
 import type { StoredPhoto } from './scan-session';
 
@@ -19,7 +19,7 @@ export type PhotoState = 'waiting' | 'finding' | 'toRead' | 'reading' | 'failed'
 
 export interface PhotoSummary {
   state: PhotoState;
-  /** Its cards in the list (not left out). */
+  /** Its cards. */
   cards: number;
   /** Of those not sent yet: to review (orange or red), and still to read. */
   review: number;
@@ -28,7 +28,7 @@ export interface PhotoSummary {
 
 /** `checking`: the scan reads its cards; `finding` / `reading`: this photo is being worked on now. */
 export function photoSummary(p: StoredPhoto, opts: { checking: boolean; finding?: boolean; reading?: boolean }): PhotoSummary {
-  const cards = p.cards.filter(listed);
+  const { cards } = p;
   const open = cards.filter((c) => !c.sentAt);
   const pending = opts.checking ? open.filter(needsCheck).length : 0;
   const review = open.filter((c) => {

@@ -1,7 +1,7 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
 import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, nameDoubt, pickerPrints, printDoubt, sameArtPrints, toExportItems } from '@/features/scanner/scan-export';
 import { needsCheck, nextJob, shouldYield } from '@/features/scanner/scan-queue';
-import { addSessionPhotos, clearScannerSession, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
+import { addSessionPhotos, clearScannerSession, deleteSessionCard, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
 
 const quad = [
@@ -46,9 +46,9 @@ describe('scanner session store', () => {
     expect(nextCardNumber(two)).toBe(3);
     expect((await putSessionCard('id2', card(0, { source: 'user' })))?.n).toBe(3);
     // Named again from new corners: the card's corrections made meanwhile stay.
-    await updateSessionCard('id2', 2, (c) => ({ ...c, edit: { ...c.edit, removed: true } }));
+    await updateSessionCard('id2', 2, (c) => ({ ...c, edit: { ...c.edit, finish: 'foil' } }));
     const again = await putSessionCard('id2', card(2, { heightPx: 1 }));
-    expect(again?.photo.cards.find((c) => c.n === 2)).toMatchObject({ heightPx: 1, edit: { lang: 'fr', removed: true } });
+    expect(again?.photo.cards.find((c) => c.n === 2)).toMatchObject({ heightPx: 1, edit: { lang: 'fr', finish: 'foil' } });
     const sent = await markSessionSent(['id2:1', 'id2:3', 'gone:1'], 77);
     expect(sent.map((p) => p.cards.map((c) => c.sentAt ?? null))).toEqual([[77, null, 77]]);
     expect(await replaceSessionPhoto({ ...two, id: 'gone' })).toBe(false);
@@ -57,6 +57,23 @@ describe('scanner session store', () => {
     expect((await sessionPhotos()).map((p) => p.id)).toEqual(['id2']);
     await clearScannerSession();
     expect(await scannerDb.scanPhotos.count()).toBe(0);
+  });
+
+  it('deletes a card for good: the others keep their numbers, and its number isn’t given again', async () => {
+    await saveSessionPhoto(photo('p', 1, { cards: [card(1), card(2), card(3)] }));
+    const left = await deleteSessionCard('p', 3);
+    expect(left?.cards.map((c) => c.n)).toEqual([1, 2]);
+    expect(left?.lastN).toBe(3);
+    expect(nextCardNumber(left!)).toBe(4);
+    // A missed card added after it takes the next number.
+    expect((await putSessionCard('p', card(0, { source: 'user' })))?.n).toBe(4);
+    // A deleted card being named again (its outline moved) stays deleted.
+    await deleteSessionCard('p', 1);
+    expect(await putSessionCard('p', card(1, { heightPx: 5 }))).toBeNull();
+    expect((await sessionPhotos())[0].cards.map((c) => c.n)).toEqual([2, 4]);
+    expect(await deleteSessionCard('gone', 1)).toBeNull();
+    // Photos saved before the delete existed have no lastN: their cards' numbers count.
+    expect(nextCardNumber(photo('old', 1, { cards: [card(1), card(5)] }))).toBe(6);
   });
 });
 
@@ -74,9 +91,8 @@ describe('scanner job order', () => {
     expect(shouldYield(named)).toBe(false);
   });
 
-  it('checks only listed cards not checked yet that have the index top 20', () => {
+  it('checks only cards not checked yet that have the index top 20', () => {
     expect(needsCheck(card(1))).toBe(true);
-    expect(needsCheck(card(1, { edit: { removed: true } }))).toBe(false);
     expect(needsCheck(card(1, { result: { candidates: [hit('m3c', '213', 0.9)], margin: 0.2, turned: false } }))).toBe(false);
     expect(nextJob([photo('f', 1, { status: 'failed', cards: [card(1)] })], { check: true })).toBeNull();
   });
@@ -198,12 +214,11 @@ describe('scanned cards as a list', () => {
     expect(keys(picked.others.slice(0, 2))).toEqual(['s29 1', 's00 1']);
   });
 
-  it('exports listed cards not sent yet, one item each', () => {
+  it('exports the cards not sent yet, one item each', () => {
     const photos = [
       photo('p1', 1, {
         cards: [
           card(1, { check: { print: { pick: 1, how: 'read' }, language: { lang: 'fr', how: 'words' }, ms: 1, times: {} } }),
-          card(2, { edit: { removed: true } }),
           card(3, { sentAt: 5 }),
           card(4, { edit: { finish: 'foil' } }),
         ],

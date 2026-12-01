@@ -8,8 +8,8 @@ import type { StoredCard, StoredPhoto } from './scan-session';
 
 export type ScanJob = { kind: 'name'; photoId: string } | { kind: 'check'; photos: { photoId: string; cards: number[] }[] };
 
-/** A card still to check: not removed, not checked yet, and with the every-print index's top 20 to check among. */
-export const needsCheck = (c: StoredCard): boolean => !c.edit?.removed && !c.check && !!c.result.more;
+/** A card still to check: not checked yet, and with the every-print index's top 20 to check among. */
+export const needsCheck = (c: StoredCard): boolean => !c.check && !!c.result.more;
 
 /** The next job: the oldest photo to name, else (checks on) every photo with cards to check, oldest first, else nothing. */
 export function nextJob(photos: readonly StoredPhoto[], opts: { check: boolean }): ScanJob | null {

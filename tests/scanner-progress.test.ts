@@ -22,7 +22,6 @@ describe('scanner photo states', () => {
     expect(state(photo('a', { status: 'queued' }), { finding: true })).toBe('finding');
     expect(state(photo('a', { status: 'failed' }))).toBe('failed');
     expect(state(photo('a'))).toBe('empty');
-    expect(state(photo('a', { cards: [card(1, { edit: { removed: true } })] }))).toBe('empty');
     const unread = photo('a', { cards: [card(1), card(2, { check: undefined })] });
     expect(state(unread)).toBe('toRead');
     expect(state(unread, { reading: true })).toBe('reading');

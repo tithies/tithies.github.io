@@ -28,6 +28,29 @@ describe('scanner store', () => {
     await Dexie.delete(name);
   });
 
+  it('deletes the scan’s cards once marked "Not a card" (version 6), keeping the others and the highest number', async () => {
+    const name = 'tithies-scanner-upgrade-test-6';
+    const old = new Dexie(name);
+    old.version(5).stores({ meta: 'key', labels: 'file', scanPhotos: 'id, addedAt' });
+    const c = (n: number, edit?: object) => ({ n, quad: [], heightPx: 900, source: 'model', crop: new Blob(['c']), result: { candidates: [], margin: 0, turned: false }, ...(edit ? { edit } : {}) });
+    await old.table('scanPhotos').bulkPut([
+      { id: 'a', name: 'a.jpg', addedAt: 1, status: 'named', cards: [c(1), c(2, { removed: true, lang: 'fr' }), c(3, { lang: 'de' }), c(4, { removed: true })] },
+      { id: 'b', name: 'b.jpg', addedAt: 2, status: 'queued', cards: [] },
+    ]);
+    old.close();
+    const db = new ScannerDB(name);
+    await db.open();
+    const [a, b] = await db.scanPhotos.orderBy('addedAt').toArray();
+    expect(a.cards.map((x) => [x.n, x.edit?.lang ?? null])).toEqual([
+      [1, null],
+      [3, 'de'],
+    ]);
+    expect(a.lastN).toBe(4);
+    expect(b).toMatchObject({ cards: [], lastN: 0 });
+    db.close();
+    await Dexie.delete(name);
+  });
+
   it('keeps label drafts per photo, and Remove all data clears them', async () => {
     await saveLabelDraft('a.jpg', 10, { cards: [{ name: 'Opt', checked: true }] });
     await saveLabelDraft('a.jpg', 10, { cards: [{ name: 'Opt' }, { name: 'Island' }] });
