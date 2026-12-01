@@ -40,9 +40,9 @@ export interface LabelEditorProps {
   /** A card shown from elsewhere (its row under the pointer in the table): tinted like one under the pointer. */
   highlighted?: string | null;
   /**
-   * What floats beside a card: the card under the pointer (once it stayed there a moment; moving onto the panel keeps
-   * it), else the selected one (`pinned`). A press in the panel selects its card, which pins it; a press outside the
-   * photo closes it and lets go of the card.
+   * What floats beside a card: the selected one (`pinned`), else, while none is, the card under the pointer (once it
+   * stayed there a moment; moving onto the panel keeps it). A press in the panel selects its card, which pins it; a
+   * press outside the photo closes it and lets go of the card.
    */
   panel?: (id: string, pinned: boolean) => ReactNode;
   /** The number drawn on each card (default: its place in `cards`, from 1). */
@@ -214,8 +214,10 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const drawn = !plain || adding;
-  // The panel: hidden while a corner or the photo is dragged, while adding a card, and with the outlines hidden.
-  const panelId = panel && drawn && !adding && !drag && !panning ? (panelHover ?? selected) : null;
+  // The panel: the selected card's (pointing at others doesn't replace it), else the one under the pointer; hidden while
+  // a corner or the photo is dragged, while adding a card, and with the outlines hidden.
+  const pinnedId = selected !== null && cards.some((x) => x.id === selected && x.quad) ? selected : null;
+  const panelId = panel && drawn && !adding && !drag && !panning ? (pinnedId ?? panelHover) : null;
   const panelCard = panelId === null ? undefined : cards.find((x) => x.id === panelId && x.quad);
   const panelBox = panelCard && frame.boxH ? screenBox(view, frame, width, panelCard.quad!) : null;
   const panelAt = panelBox && inFrame(panelBox, frame) ? panelPlace(panelBox, frame, panelSize) : null;

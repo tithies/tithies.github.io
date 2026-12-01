@@ -6,6 +6,7 @@
  */
 import { ActionIcon, Badge, Box, Button, HoverCard, Image, Loader, Select, Stack, Text, Tooltip } from '@mantine/core';
 import { IconTrash } from '@tabler/icons-react';
+import type { CSSProperties } from 'react';
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { finishLabel } from '@/lib/format';
@@ -40,12 +41,15 @@ export function CardNumber({ n, color, busy }: { n: number; color: string; busy:
  */
 export const cutKey = (photoId: string, c: StoredCard) => `${photoId}:${c.n}:${c.quad.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(';')}`;
 
+/** The style that draws a card's cut-out upright (turned back when the search matched it turned). */
+export const upright = (c: StoredCard): CSSProperties | undefined => (c.result.turned ? { transform: 'rotate(180deg)' } : undefined);
+
 /**
  * The card as it is in the photo, upright: the cut-out follows its corners' order (the short side on top), so a card
  * the search matched turned (upside down in the photo) is turned back. `zoom`: hovering shows it large.
  */
 export function Cutout({ c, src, w, zoom }: { c: StoredCard; src: string; w: number; zoom?: boolean }) {
-  const turn = c.result.turned ? { transform: 'rotate(180deg)' } : undefined;
+  const turn = upright(c);
   const img = <Image src={src} w={w} radius={3} alt={`Card ${c.n} in the photo`} style={turn} />;
   if (!zoom) return img;
   return (

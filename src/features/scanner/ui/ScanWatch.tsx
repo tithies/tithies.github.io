@@ -152,7 +152,7 @@ export function ScanWatch({ visible }: { visible: boolean }) {
           {shown.status === 'named' ? (
             <>
               <Text size="xs" c="dimmed">
-                Point at a card to see it large. Ctrl and the mouse wheel zoom, dragging moves the photo, and O hides the outlines.
+                Point at a card to see what it's taken for. Ctrl and the mouse wheel zoom, dragging moves the photo, and O hides the outlines.
               </Text>
               <LabelEditor
                 src={urlOf(shown.id, shown.blob)}

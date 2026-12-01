@@ -1,11 +1,27 @@
-import { Group, Image, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import { Group, HoverCard, Image, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import { IconPhoto } from '@tabler/icons-react';
+import type { CSSProperties } from 'react';
 import { scryfallImage } from '@/lib/f2f/links';
 import { cardStatus, chosenPrint } from '../scan-export';
 import type { StoredCard } from '../scan-session';
-import { CardName, CardNumber, Cutout, DeleteCard, FinishSelect, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, type CardChange, type Checking } from './ScanCardParts';
+import { CardName, CardNumber, DeleteCard, FinishSelect, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, upright, type CardChange, type Checking } from './ScanCardParts';
 
-/** Each picture's width in the panel. */
-const PIC_W = 146;
+/** The picture's width in the panel (the panel's inner width), and the card in the photo's when shown. */
+const PIC_W = 280;
+const CUT_W = 300;
+/** Its border, in the card's colour (as its outline on the photo). */
+const BORDER = 2;
+/**
+ * It floats over the photo, like the dashboard's dialogs and dropdowns: as see-through as those (the dashboard's glass,
+ * dashboard.css: only portaled surfaces get it by themselves) and blurring what's under it; bordered in `color`.
+ */
+const FLOATING = (color: string): CSSProperties =>
+  ({
+    border: `${BORDER}px solid var(--mantine-color-${color}-6)`,
+    '--ti-glass': 'var(--ti-glass-float)',
+    backdropFilter: 'blur(var(--ti-glass-blur))',
+    WebkitBackdropFilter: 'blur(var(--ti-glass-blur))',
+  }) as CSSProperties;
 
 export interface ScanCardPanelProps {
   c: StoredCard;
@@ -21,15 +37,16 @@ export interface ScanCardPanelProps {
 }
 
 /**
- * A card's small editor, floating beside it on the photo (LabelEditor's `panel`): the card as it is in the photo, large
- * and upright, beside the print it's taken for, then what its row in the table says and changes.
+ * A card's small editor, floating beside it on the photo (LabelEditor's `panel`), bordered in the card's colour (its
+ * outline's): the print it's taken for, large (the card as it is in the photo, upright, on hover of "In the photo"),
+ * then what its row in the table says and changes.
  */
 export function ScanCardPanel({ c, src, checking, renaming, onEdit, onDelete, onPickPrint }: ScanCardPanelProps) {
   const print = chosenPrint(c);
   const status = cardStatus(c, { checking: checking !== 'off' });
   const pic = print ? scryfallImage(print.scryfallId, 'normal', print.back ? 'back' : 'front') : null;
   return (
-    <Paper withBorder shadow="lg" radius="md" p="xs" w={2 * PIC_W + 8 + 2 * 10}>
+    <Paper shadow="lg" radius="md" p="xs" w={PIC_W + 2 * 10 + 2 * BORDER} style={FLOATING(STATUS_COLOR[status])}>
       <Stack gap={8}>
         <Group gap="xs" wrap="nowrap" align="flex-start">
           <Tooltip label={statusWhy(c, status)} withinPortal>
@@ -39,24 +56,26 @@ export function ScanCardPanel({ c, src, checking, renaming, onEdit, onDelete, on
           </Tooltip>
           <CardName c={c} />
         </Group>
-        <Group gap={8} wrap="nowrap" align="flex-start">
-          <Stack gap={2} align="center">
-            <Cutout c={c} src={src} w={PIC_W} />
-            <Text size="xs" c="dimmed">
-              In the photo
-            </Text>
-          </Stack>
-          <Stack gap={2} align="center">
-            {pic ? <Image src={pic} w={PIC_W} radius={6} alt={print?.name ?? ''} /> : <div style={{ width: PIC_W }} />}
-            <Text size="xs" c="dimmed">
-              Taken for
-            </Text>
-          </Stack>
-        </Group>
+        {pic ? <Image src={pic} w={PIC_W} radius={10} alt={print?.name ?? ''} /> : <Image src={src} w={PIC_W} radius={6} alt={`Card ${c.n} in the photo`} style={upright(c)} />}
+        {pic && (
+          <HoverCard openDelay={100} position="right" shadow="md" withinPortal>
+            <HoverCard.Target>
+              <Group gap={4} wrap="nowrap" style={{ cursor: 'default', alignSelf: 'flex-start' }}>
+                <IconPhoto size={14} color="var(--mantine-color-dimmed)" />
+                <Text size="xs" c="dimmed" td="underline" style={{ textDecorationStyle: 'dotted' }}>
+                  In the photo
+                </Text>
+              </Group>
+            </HoverCard.Target>
+            <HoverCard.Dropdown p={4}>
+              <Image src={src} w={CUT_W} radius="md" alt={`Card ${c.n} in the photo`} style={upright(c)} />
+            </HoverCard.Dropdown>
+          </HoverCard>
+        )}
         <PrintHow c={c} checking={checking} onPickPrint={onPickPrint} />
         <Group gap={8} wrap="nowrap">
-          <LanguageSelect c={c} onEdit={onEdit} w={PIC_W} />
-          <FinishSelect c={c} onEdit={onEdit} w={PIC_W} />
+          <LanguageSelect c={c} onEdit={onEdit} w={(PIC_W - 8) / 2} />
+          <FinishSelect c={c} onEdit={onEdit} w={(PIC_W - 8) / 2} />
         </Group>
         {onDelete && (
           <Group justify="flex-end">

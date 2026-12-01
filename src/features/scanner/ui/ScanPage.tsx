@@ -658,7 +658,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
           {shown.status === 'named' ? (
             <>
               <Text size="xs" c="dimmed">
-                Point at a card to see it large and change it; click it to keep its panel open, and drag its corners to fix its outline (it's named again). Ctrl and the mouse wheel zoom, dragging moves the photo, and O hides the outlines.
+                Point at a card to see what it's taken for and change it; click it to keep its panel open, and drag its corners to fix its outline (it's named again). Ctrl and the mouse wheel zoom, dragging moves the photo, and O hides the outlines.
               </Text>
               <LabelEditor
                 src={urlOf(shown.id, shown.blob)}
