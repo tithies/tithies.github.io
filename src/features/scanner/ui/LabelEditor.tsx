@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import { createPortal } from 'react-dom';
 import { centroid, orderCorners, type Point, type Quad } from '../geometry';
 import { svgPoints, type LabelCard } from '../labels';
-import { centerOn, clampView, FIT, fitFrame, inFrame, MAX_ZOOM, onScreen, panBy, panelPlace, photoArea, sameArea, screenBox, unionArea, ZOOM_STEP, zoomAt, type Area, type ScreenBox, type View } from './photo-view';
+import { centerOn, clampView, fitFrame, fitView, inFrame, MAX_ZOOM, movable, onScreen, panBy, panelPlace, photoArea, sameArea, screenBox, unionArea, ZOOM_STEP, zoomAt, type Area, type ScreenBox, type View } from './photo-view';
 
 /** The frame is at most this share of the window's height, so the table below stays in reach. */
 const MAX_FRAME = 0.7;
@@ -55,7 +55,7 @@ export interface LabelEditorProps {
 /**
  * The photo with its labels drawn over it, in the photo's full-resolution pixels (viewBox), with a margin all around
  * (photoArea: corners outside the photo show, and can be moved or placed there), in a frame that works like a map
- * (photo-view.ts): the whole photo at first ("Fit"), Ctrl (⌘) and the mouse wheel zoom around the
+ * (photo-view.ts): the photo filling the frame at first ("Fit"; zooming out past it shows the margin), Ctrl (⌘) and the mouse wheel zoom around the
  * pointer, dragging moves it, and +/− zoom around the middle. The wheel alone scrolls the page, and says on the photo
  * which key zooms. O (or the eye button) hides every drawing, to see the cards themselves. Selecting a card off screen (from the table) brings it into view.
  * The selected card is tinted with its colour (a card under the pointer, lighter), and shows its 4 corners as
@@ -104,14 +104,16 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   const ch = area.y1 - area.y0;
   /** A photo point in the canvas (its top-left corner at 0, 0). */
   const inCanvas = (p: Point): Point => ({ x: p.x - area.x0, y: p.y - area.y0 });
-  const frame = fitFrame(boxW, winH * MAX_FRAME, cw, ch);
-  const [rawView, setView] = useState<View>(FIT);
-  const view = clampView(rawView, frame);
+  // The frame fits the photo (zoom 1 fills it with the photo); zooming out past that shows the margin.
+  const frame = fitFrame(boxW, winH * MAX_FRAME, width, height, area);
+  /** Null: the fit (as the photo opens, and after "Fit"), which follows the frame and the canvas as they change. */
+  const [rawView, setView] = useState<View | null>(null);
+  const view = clampView(rawView ?? fitView(frame), frame);
   // The latest frame and view, for the wheel's listener (added once, not passive, to keep the page from scrolling).
   const live = useRef({ frame, view, area });
   live.current = { frame, view, area };
   // A new photo starts whole.
-  useEffect(() => setView(FIT), [src]);
+  useEffect(() => setView(null), [src]);
 
   // The card whose panel shows because the pointer is on it (or on its panel), and the timer opening or closing it.
   const [panelHover, setPanelHover] = useState<string | null>(null);
@@ -170,7 +172,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
       const r = el.getBoundingClientRect();
       const cx = e.clientX - r.left - el.clientLeft;
       const cy = e.clientY - r.top - el.clientTop;
-      setView((cur) => zoomAt(cur, live.current.frame, Math.exp(-dy * 0.002), cx, cy));
+      setView((cur) => zoomAt(cur ?? fitView(live.current.frame), live.current.frame, Math.exp(-dy * 0.002), cx, cy));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
@@ -270,13 +272,13 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
       window.removeEventListener('resize', placePanel);
     };
   }, [panelShown, placePanel]);
-  const zoomBy = (factor: number) => setView((cur) => zoomAt(cur, frame, factor, frame.boxW / 2, frame.boxH / 2));
+  const zoomBy = (factor: number) => setView((cur) => zoomAt(cur ?? fitView(frame), frame, factor, frame.boxW / 2, frame.boxH / 2));
 
-  // A card selected off screen (from the table) comes to the middle.
+  // A card selected off screen (from the table; or in the margin, past the fit) comes to the middle.
   useEffect(() => {
     const c = cards.find((x) => x.id === selected && x.quad);
     const { frame: f, view: v, area: a } = live.current;
-    if (!c || v.z <= 1) return;
+    if (!c) return;
     const m = centroid(c.quad!);
     const [mx, my, aw] = [m.x - a.x0, m.y - a.y0, a.x1 - a.x0];
     const at = onScreen(v, f, aw, mx, my);
@@ -338,10 +340,12 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
       onPointerCancel={upPan}
       style={{
         height: frame.boxH || undefined,
+        // The height is the inside's (the border around it): the fit's photo reaches the edges exactly.
+        boxSizing: 'content-box',
         overflow: 'hidden',
         border: '1px solid var(--mantine-color-default-border)',
         background: 'var(--mantine-color-default-hover)',
-        cursor: panning ? 'grabbing' : view.z > 1 && !adding ? 'grab' : undefined,
+        cursor: panning ? 'grabbing' : movable(view, frame) && !adding ? 'grab' : undefined,
         touchAction: 'none',
         userSelect: 'none',
       }}
@@ -488,14 +492,14 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
             {plain ? <IconEyeOff size={16} /> : <IconEye size={16} />}
           </ActionIcon>
         </Tooltip>
-        <Tooltip label="Show the whole photo" withinPortal>
-          <Button size="compact-sm" variant="default" onClick={() => setView(FIT)} disabled={view.z <= 1}>
+        <Tooltip label="Fit the photo to the frame (zoom out past it to see around it)" withinPortal>
+          <Button size="compact-sm" variant="default" onClick={() => setView(null)} disabled={rawView === null}>
             Fit
           </Button>
         </Tooltip>
         <ActionIcon.Group>
           <Tooltip label={`Zoom out (or ${ZOOM_KEY} + the mouse wheel)`} withinPortal>
-            <ActionIcon variant="default" aria-label="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={view.z <= 1}>
+            <ActionIcon variant="default" aria-label="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={view.z <= frame.minZ + 1e-6}>
               <IconMinus size={16} />
             </ActionIcon>
           </Tooltip>

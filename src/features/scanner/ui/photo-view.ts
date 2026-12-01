@@ -1,6 +1,8 @@
 /**
- * The photo viewer's zoom and pan, like a map: the photo in a frame, "fit" showing all of it (zoom 1), zoomed in
- * around a point (Ctrl and the mouse wheel, the +/− buttons) and moved by dragging, never past its edges.
+ * The photo viewer's zoom and pan, like a map: the photo in a frame, "fit" filling the frame with the photo (zoom 1,
+ * also when a photo opens), zoomed in around a point (Ctrl and the mouse wheel, the +/− buttons) and moved by
+ * dragging. What's drawn is the canvas: the photo and the margin around it (photoArea), seen by zooming out past the
+ * fit, never past the canvas's edges.
  */
 
 /** How far in, from the fit (8: a 4,000-pixel photo shown about twice its size on a laptop). */
@@ -8,15 +10,20 @@ export const MAX_ZOOM = 8;
 /** One +/− click. */
 export const ZOOM_STEP = 1.5;
 
-/** The frame (its size on screen) and the photo's size in it at the fit, centred. */
+/**
+ * The frame (its size on screen) and, at zoom 1 (the photo filling the frame), the canvas's size (`baseW` × `baseH`)
+ * and the photo's box in it (`photo`). `minZ`: the zoom at which the whole canvas fits (1 without a margin).
+ */
 export interface Frame {
   boxW: number;
   boxH: number;
   baseW: number;
   baseH: number;
+  minZ: number;
+  photo: { x: number; y: number; w: number; h: number };
 }
 
-/** Zoom (1 = fit) and where the photo's top-left corner is in the frame, in screen pixels. */
+/** Zoom (1 = fit) and where the canvas's top-left corner is in the frame, in screen pixels. */
 export interface View {
   z: number;
   x: number;
@@ -25,19 +32,24 @@ export interface View {
 
 export const FIT: View = { z: 1, x: 0, y: 0 };
 
-/** A frame `boxW` wide for a `width` × `height` photo: as tall as the photo at that width, at most `maxH`. */
-export function fitFrame(boxW: number, maxH: number, width: number, height: number): Frame {
-  if (!boxW || !width || !height) return { boxW, boxH: 0, baseW: 0, baseH: 0 };
+/**
+ * A frame `boxW` wide for a `width` × `height` photo: as tall as the photo at that width, at most `maxH`; the canvas
+ * is `area` (photo pixels, the photo by default).
+ */
+export function fitFrame(boxW: number, maxH: number, width: number, height: number, area: { x0: number; y0: number; x1: number; y1: number } = { x0: 0, y0: 0, x1: width, y1: height }): Frame {
+  if (!boxW || !width || !height) return { boxW, boxH: 0, baseW: 0, baseH: 0, minZ: 1, photo: { x: 0, y: 0, w: 0, h: 0 } };
   const boxH = Math.min(maxH, (boxW * height) / width);
   const s = Math.min(boxW / width, boxH / height);
-  return { boxW, boxH, baseW: width * s, baseH: height * s };
+  const baseW = (area.x1 - area.x0) * s;
+  const baseH = (area.y1 - area.y0) * s;
+  return { boxW, boxH, baseW, baseH, minZ: Math.min(1, boxW / baseW, boxH / baseH), photo: { x: (0 - area.x0) * s, y: (0 - area.y0) * s, w: width * s, h: height * s } };
 }
 
 const between = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** The view kept inside the photo: centred along a side smaller than the frame, else no gap at its edges. */
+/** The view kept inside the canvas: centred along a side smaller than the frame, else no gap at its edges. */
 export function clampView(v: View, f: Frame): View {
-  const z = between(v.z, 1, MAX_ZOOM);
+  const z = between(v.z, f.minZ, MAX_ZOOM);
   const w = f.baseW * z;
   const h = f.baseH * z;
   return {
@@ -47,10 +59,16 @@ export function clampView(v: View, f: Frame): View {
   };
 }
 
+/** The fit: the photo filling the frame (centred along its shorter side), its margin beyond the frame's edges. */
+export const fitView = (f: Frame): View => clampView({ z: 1, x: (f.boxW - f.photo.w) / 2 - f.photo.x, y: (f.boxH - f.photo.h) / 2 - f.photo.y }, f);
+
+/** The canvas is larger than the frame (it can be moved). */
+export const movable = (v: View, f: Frame): boolean => f.baseW * v.z > f.boxW + 0.5 || f.baseH * v.z > f.boxH + 0.5;
+
 /** Zoomed by `factor` around the frame's point (cx, cy): the photo's point there stays there. */
 export function zoomAt(v: View, f: Frame, factor: number, cx: number, cy: number): View {
   const cur = clampView(v, f);
-  const z = between(cur.z * factor, 1, MAX_ZOOM);
+  const z = between(cur.z * factor, f.minZ, MAX_ZOOM);
   return clampView({ z, x: cx - ((cx - cur.x) / cur.z) * z, y: cy - ((cy - cur.y) / cur.z) * z }, f);
 }
 

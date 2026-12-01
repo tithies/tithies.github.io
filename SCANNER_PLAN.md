@@ -67,7 +67,7 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
   - pointing at a card on the photo shows its panel beside it, bordered in its colour: the print it's taken for, large (the card as photographed on hover), with what its row changes; a click pins it, a click elsewhere closes it;
   - cut-outs are upright, and the zoom no longer resets when a card finishes;
   - a second tab shows the same scan as it goes (it takes over when the first closes);
-  - a margin around the photo shows the corners of cards cut by its edge, and corners can be moved or placed there (the user chose a margin on every photo).
+  - a margin around the photo shows the corners of cards cut by its edge, and corners can be moved or placed there (the user chose a margin on every photo; Fit fills the frame with the photo, zooming out past it shows the margin).
   - **Decided with the user:** delete at once, with no undo and no confirmation; the cards once marked "Not a card" deleted too (the database's version 6); the second tab only watches.
 
 ---
