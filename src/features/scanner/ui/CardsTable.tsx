@@ -1,6 +1,7 @@
 import { Badge, Group, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { CardThumb } from '@/lib/ui/CardThumb';
 import { scryfallImage } from '@/lib/f2f/links';
+import { ScryfallText } from '@/lib/ui/ScryfallLink';
 import { SHOWN_METHODS } from '../models';
 import { confidence, type ScannedPhoto } from '../pipeline';
 import { sameName, type LabelCard } from '../labels';
@@ -75,7 +76,10 @@ export function CardsTable({ photo, method, labels, selected, onSelect, minHeigh
                           {m.name}
                         </Text>
                         <Text size="xs" c="dimmed">
-                          {m.set.toUpperCase()} #{m.cn} · {m.score.toFixed(3)}
+                          <ScryfallText print={m} size="xs" c="dimmed">
+                            {m.set.toUpperCase()} #{m.cn}
+                          </ScryfallText>{' '}
+                          · {m.score.toFixed(3)}
                         </Text>
                       </Stack>
                     );

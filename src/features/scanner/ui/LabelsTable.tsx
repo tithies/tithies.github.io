@@ -2,6 +2,7 @@ import { ActionIcon, Badge, Button, Checkbox, Group, NativeSelect, Popover, Stac
 import { IconRotate2, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { CardThumb } from '@/lib/ui/CardThumb';
+import { ScryfallText } from '@/lib/ui/ScryfallLink';
 import { scryfallImage } from '@/lib/f2f/links';
 import type { CardMatchView, LabelCard, LabelFinish } from '../labels';
 import type { PrintInfo } from '../reference';
@@ -141,7 +142,15 @@ export function LabelsTable({ cards, matches, colorOf, prints, selected, onSelec
                       {c.name}
                     </Text>
                     <Text size="xs" c="dimmed">
-                      {c.set ? `${c.set.toUpperCase()} #${c.cn ?? '?'}` : 'no print'}
+                      {c.set && c.cn ? (
+                        <ScryfallText print={{ set: c.set, cn: c.cn }} size="xs" c="dimmed">
+                          {c.set.toUpperCase()} #{c.cn}
+                        </ScryfallText>
+                      ) : c.set ? (
+                        `${c.set.toUpperCase()} #?`
+                      ) : (
+                        'no print'
+                      )}
                       {c.back ? ' · back' : ''}
                       {m?.heightPx ? ` · ${Math.round(m.heightPx)} px` : ''}
                     </Text>

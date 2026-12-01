@@ -1,6 +1,7 @@
-import { Badge, Button, Group, Image, Modal, SimpleGrid, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import { Badge, Box, Button, Group, Image, Modal, SimpleGrid, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { useMemo, useState } from 'react';
 import { scryfallImage } from '@/lib/f2f/links';
+import { ScryfallIcon } from '@/lib/ui/ScryfallLink';
 import type { IndexPrint } from '../index-file';
 import type { CardMatch } from '../pipeline';
 import { chosenPrint, nameDoubt, pickerPrints, printKey as keyOf } from '../scan-export';
@@ -10,19 +11,30 @@ import { PrintPicker } from './PrintPicker';
 /** Other prints shown before "Show all". */
 const FIRST = 24;
 
-/** A print to pick: its picture, and its set and number (or `caption`, e.g. another card's name). */
+/** The thumbnail's width. */
+const THUMB_W = 110;
+
+/**
+ * A print to pick: its picture, and its set and number (or `caption`, e.g. another card's name), with a link to its
+ * Scryfall page at the caption's right (outside the button: opening it doesn't pick the print).
+ */
 function Thumb({ p, current, onPick, caption }: { p: CardMatch; current: boolean; onPick: () => void; caption?: string }) {
   return (
-    <Tooltip label={`${caption ? `${p.name} · ` : ''}${p.setName} · #${p.cn}${p.lang && p.lang !== 'en' ? ` · ${p.lang.toUpperCase()}` : ''}`} withinPortal>
-      <UnstyledButton onClick={onPick} style={{ borderRadius: 6, outline: current ? '3px solid var(--mantine-color-blue-5)' : undefined }}>
-        <Stack gap={2} align="center">
-          <Image src={scryfallImage(p.scryfallId, 'small', p.back ? 'back' : 'front')} w={110} radius={5} alt={p.name} loading="lazy" />
-          <Text size="xs" fw={current ? 700 : 400} ta="center" lineClamp={2} maw={110}>
-            {caption ?? `${p.set.toUpperCase()} #${p.cn}`}
-          </Text>
-        </Stack>
-      </UnstyledButton>
-    </Tooltip>
+    <Box pos="relative" w={THUMB_W} mx="auto">
+      <Tooltip label={`${caption ? `${p.name} · ` : ''}${p.setName} · #${p.cn}${p.lang && p.lang !== 'en' ? ` · ${p.lang.toUpperCase()}` : ''}`} withinPortal>
+        <UnstyledButton onClick={onPick} w={THUMB_W} style={{ borderRadius: 6, outline: current ? '3px solid var(--mantine-color-blue-5)' : undefined }}>
+          <Stack gap={2} align="center">
+            <Image src={scryfallImage(p.scryfallId, 'small', p.back ? 'back' : 'front')} w={THUMB_W} radius={5} alt={p.name} loading="lazy" />
+            <Text size="xs" fw={current ? 700 : 400} ta="center" lineClamp={2} px={18}>
+              {caption ?? `${p.set.toUpperCase()} #${p.cn}`}
+            </Text>
+          </Stack>
+        </UnstyledButton>
+      </Tooltip>
+      <Box pos="absolute" right={0} bottom={-2}>
+        <ScryfallIcon print={p} size="xs" />
+      </Box>
+    </Box>
   );
 }
 

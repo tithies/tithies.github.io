@@ -17,8 +17,12 @@ export const f2fLinks = {
   shopSearch: (q: string) => `${F2F_ORIGIN}/search?q=${encodeURIComponent(q)}&${SHOP_PARAM}=shop`,
 };
 
-export const scryfallCardLink = (set: string, cn: string) =>
-  `https://scryfall.com/card/${encodeURIComponent(set)}/${encodeURIComponent(cn)}`;
+/**
+ * A print's page on Scryfall. `lang`: the print's own language (a print missing in that language is a 404 there), for
+ * a print that exists only in another language than English, or one of its language versions.
+ */
+export const scryfallCardLink = (set: string, cn: string, lang?: string) =>
+  `https://scryfall.com/card/${encodeURIComponent(set)}/${encodeURIComponent(cn)}${lang && lang !== 'en' ? `/${encodeURIComponent(lang)}` : ''}`;
 
 export function scryfallImage(scryfallId: string, size: 'small' | 'normal' = 'small', face: 'front' | 'back' = 'front'): string | null {
   if (!/^[0-9a-f-]{36}$/i.test(scryfallId)) return null;

@@ -10,6 +10,7 @@ import type { CSSProperties } from 'react';
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { finishLabel } from '@/lib/format';
+import { ScryfallText } from '@/lib/ui/ScryfallLink';
 import { cardFinish, cardLang, chosenPrint, finishesOf, nameDoubt, printDoubt, sameArtPrints, type CardStatus } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard } from '../scan-session';
@@ -151,9 +152,9 @@ export function CardName({ c }: { c: StoredCard }) {
         {print?.name ?? 'Not recognized'}
       </Text>
       {print && (
-        <Text size="xs" c="dimmed">
+        <ScryfallText print={print} size="xs" c="dimmed">
           {print.setName} · {print.set.toUpperCase()} #{print.cn}
-        </Text>
+        </ScryfallText>
       )}
       {doubt && (
         <Tooltip label={doubtDetail(print?.name, doubt)} multiline w={340} withinPortal>
