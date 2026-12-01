@@ -36,28 +36,8 @@ scanner: support foil and other missing detections and limitation. plst, promo, 
 
 scanner dev page should be only available when using extension during dev time, not the final build. It shoudnt be in the code at all.
 
-scanner: hovering a card displays a floating component next to it where we can edit details like in the table. Selecting does the same but keep the floating component open when mouse leaves
-
-scanner: why cant we open two tabs on the page ?
-
-scanner: possibility to edit the card ? also hovering the cut area would display it in big like when hovering the calculated card in the table.
-
-scanner: photo cut should be rotated to be displayed top down
-
-scanner: add photos + drop button centered when nothing yet. When a picture is already in the list, add photo button should be with other buttons on bottom right. Make the whole panel communicate the idea that we can drop pictures there. Make the panel bigger by default when it's empty.
-
-scanner: posibility of ctrl+v an image
-
-scanner: when a card ends processing, dont reset the zoom
-
-scanner: add links to scryfall
-
-scanner: when not english, display and export the other language card
-
-scanner: corners holders can be outside the area, display them despite this
-
 scanner: https://www.facebook.com/photo/?fbid=1890622274874344&set=pcb.1868163040493022
 
-scanner: deleting card is full delete
-
 scanner: improve recognizer
+
+scanner: PRM cards that belongs to sets with different code, like arbor elf pw21 shows PRM
