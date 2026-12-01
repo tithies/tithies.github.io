@@ -57,31 +57,34 @@ export function ScanCardPanel({ c, src, checking, renaming, onEdit, onDelete, on
           <CardName c={c} />
         </Group>
         {pic ? <Image src={pic} w={PIC_W} radius={10} alt={print?.name ?? ''} /> : <Image src={src} w={PIC_W} radius={6} alt={`Card ${c.n} in the photo`} style={upright(c)} />}
-        {pic && (
-          <HoverCard openDelay={100} position="right" shadow="md" withinPortal>
-            <HoverCard.Target>
-              <Group gap={4} wrap="nowrap" style={{ cursor: 'default', alignSelf: 'flex-start' }}>
-                <IconPhoto size={14} color="var(--mantine-color-dimmed)" />
-                <Text size="xs" c="dimmed" td="underline" style={{ textDecorationStyle: 'dotted' }}>
-                  In the photo
-                </Text>
-              </Group>
-            </HoverCard.Target>
-            <HoverCard.Dropdown p={4}>
-              <Image src={src} w={CUT_W} radius="md" alt={`Card ${c.n} in the photo`} style={upright(c)} />
-            </HoverCard.Dropdown>
-          </HoverCard>
+        {/* Under the picture: the card as photographed on hover, and Delete on the right. */}
+        {(pic || onDelete) && (
+          <Group justify="space-between" wrap="nowrap">
+            {pic ? (
+              <HoverCard openDelay={100} position="right" shadow="md" withinPortal>
+                <HoverCard.Target>
+                  <Group gap={4} wrap="nowrap" style={{ cursor: 'default' }}>
+                    <IconPhoto size={14} color="var(--mantine-color-dimmed)" />
+                    <Text size="xs" c="dimmed" td="underline" style={{ textDecorationStyle: 'dotted' }}>
+                      In the photo
+                    </Text>
+                  </Group>
+                </HoverCard.Target>
+                <HoverCard.Dropdown p={4}>
+                  <Image src={src} w={CUT_W} radius="md" alt={`Card ${c.n} in the photo`} style={upright(c)} />
+                </HoverCard.Dropdown>
+              </HoverCard>
+            ) : (
+              <span />
+            )}
+            {onDelete && <DeleteCard onDelete={onDelete} label />}
+          </Group>
         )}
         <PrintHow c={c} checking={checking} onPickPrint={onPickPrint} />
         <Group gap={8} wrap="nowrap">
           <LanguageSelect c={c} onEdit={onEdit} w={(PIC_W - 8) / 2} />
           <FinishSelect c={c} onEdit={onEdit} w={(PIC_W - 8) / 2} />
         </Group>
-        {onDelete && (
-          <Group justify="flex-end">
-            <DeleteCard onDelete={onDelete} label />
-          </Group>
-        )}
       </Stack>
     </Paper>
   );
