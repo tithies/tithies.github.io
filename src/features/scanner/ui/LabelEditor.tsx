@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import { createPortal } from 'react-dom';
 import { centroid, orderCorners, type Point, type Quad } from '../geometry';
 import { svgPoints, type LabelCard } from '../labels';
-import { centerOn, clampView, FIT, fitFrame, inFrame, MAX_ZOOM, onScreen, panBy, panelPlace, screenBox, ZOOM_STEP, zoomAt, type ScreenBox, type View } from './photo-view';
+import { centerOn, clampView, FIT, fitFrame, inFrame, MAX_ZOOM, onScreen, panBy, panelPlace, photoArea, sameArea, screenBox, unionArea, ZOOM_STEP, zoomAt, type Area, type ScreenBox, type View } from './photo-view';
 
 /** The frame is at most this share of the window's height, so the table below stays in reach. */
 const MAX_FRAME = 0.7;
@@ -53,8 +53,9 @@ export interface LabelEditorProps {
 }
 
 /**
- * The photo with its labels drawn over it, in the photo's full-resolution pixels (viewBox), in a frame that works
- * like a map (photo-view.ts): the whole photo at first ("Fit"), Ctrl (⌘) and the mouse wheel zoom around the
+ * The photo with its labels drawn over it, in the photo's full-resolution pixels (viewBox), with a margin all around
+ * (photoArea: corners outside the photo show, and can be moved or placed there), in a frame that works like a map
+ * (photo-view.ts): the whole photo at first ("Fit"), Ctrl (⌘) and the mouse wheel zoom around the
  * pointer, dragging moves it, and +/− zoom around the middle. The wheel alone scrolls the page, and says on the photo
  * which key zooms. O (or the eye button) hides every drawing, to see the cards themselves. Selecting a card off screen (from the table) brings it into view.
  * The selected card is tinted with its colour (a card under the pointer, lighter), and shows its 4 corners as
@@ -90,12 +91,25 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
       window.removeEventListener('resize', onResize);
     };
   }, []);
-  const frame = fitFrame(boxW, winH * MAX_FRAME, width, height);
+  // What's drawn (the canvas): the photo with a margin all around, grown to any corner further out (photoArea), so a
+  // card cut by the photo's edge shows its corners, and corners can be moved or placed outside it. It only grows while
+  // this photo is shown: a far corner moved back in doesn't re-fit the photo under the pointer.
+  const computed = photoArea(width, height, cards.flatMap((c) => (c.quad ? [c.quad] : [])));
+  const [kept, setKept] = useState<{ src: string; area: Area } | null>(null);
+  const area = kept && kept.src === src ? unionArea(kept.area, computed) : computed;
+  useEffect(() => {
+    if (!kept || kept.src !== src || !sameArea(kept.area, area)) setKept({ src, area });
+  });
+  const cw = area.x1 - area.x0;
+  const ch = area.y1 - area.y0;
+  /** A photo point in the canvas (its top-left corner at 0, 0). */
+  const inCanvas = (p: Point): Point => ({ x: p.x - area.x0, y: p.y - area.y0 });
+  const frame = fitFrame(boxW, winH * MAX_FRAME, cw, ch);
   const [rawView, setView] = useState<View>(FIT);
   const view = clampView(rawView, frame);
   // The latest frame and view, for the wheel's listener (added once, not passive, to keep the page from scrolling).
-  const live = useRef({ frame, view });
-  live.current = { frame, view };
+  const live = useRef({ frame, view, area });
+  live.current = { frame, view, area };
   // A new photo starts whole.
   useEffect(() => setView(FIT), [src]);
 
@@ -214,7 +228,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   const pinnedId = selected !== null && cards.some((x) => x.id === selected && x.quad) ? selected : null;
   const panelId = panel && drawn && !adding && !drag && !panning ? (pinnedId ?? panelHover) : null;
   const panelCard = panelId === null ? undefined : cards.find((x) => x.id === panelId && x.quad);
-  const panelBox = panelCard && frame.boxH ? screenBox(view, frame, width, panelCard.quad!) : null;
+  const panelBox = panelCard && frame.boxH ? screenBox(view, frame, cw, panelCard.quad!.map(inCanvas)) : null;
   const panelShown = !!panelCard && !!panelBox && inFrame(panelBox, frame);
   // The panel floats above the page (fixed, in a portal: neither the photo's frame nor the page's scrolling cuts it),
   // placed beside its card, inside the window from top to bottom and the photo's column from side to side (taller than
@@ -261,11 +275,12 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   // A card selected off screen (from the table) comes to the middle.
   useEffect(() => {
     const c = cards.find((x) => x.id === selected && x.quad);
-    const { frame: f, view: v } = live.current;
+    const { frame: f, view: v, area: a } = live.current;
     if (!c || v.z <= 1) return;
     const m = centroid(c.quad!);
-    const at = onScreen(v, f, width, m.x, m.y);
-    if (at.x < 0 || at.y < 0 || at.x > f.boxW || at.y > f.boxH) setView(centerOn(v, f, width, m.x, m.y));
+    const [mx, my, aw] = [m.x - a.x0, m.y - a.y0, a.x1 - a.x0];
+    const at = onScreen(v, f, aw, mx, my);
+    if (at.x < 0 || at.y < 0 || at.x > f.boxW || at.y > f.boxH) setView(centerOn(v, f, aw, mx, my));
     // Only when the selection changes (not as the photo moves).
   }, [selected]);
 
@@ -274,7 +289,8 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
     const m = svg.getScreenCTM();
     if (!m) return { x: 0, y: 0 };
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
-    return { x: Math.min(width, Math.max(0, p.x)), y: Math.min(height, Math.max(0, p.y)) };
+    // Anywhere in the canvas: the margin around the photo too.
+    return { x: Math.min(area.x1, Math.max(area.x0, p.x)), y: Math.min(area.y1, Math.max(area.y0, p.y)) };
   };
 
   const startDrag = (e: PointerEvent, id: string, corner: number, quad: Quad) => {
@@ -331,11 +347,26 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
       }}
     >
       <div style={{ position: 'absolute', left: 0, top: 0, width: frame.baseW * view.z, height: frame.baseH * view.z, transform: `translate(${view.x}px, ${view.y}px)`, lineHeight: 0 }}>
-        <img src={src} alt="" style={{ width: '100%', height: '100%', display: 'block', userSelect: 'none' }} draggable={false} />
+        {/* The photo in its canvas, its edge outlined (the margin around it shows the frame's background). */}
+        <img
+          src={src}
+          alt=""
+          style={{
+            position: 'absolute',
+            left: `${(-area.x0 / cw) * 100}%`,
+            top: `${(-area.y0 / ch) * 100}%`,
+            width: `${(width / cw) * 100}%`,
+            height: `${(height / ch) * 100}%`,
+            display: 'block',
+            userSelect: 'none',
+            outline: '1px solid var(--mantine-color-default-border)',
+          }}
+          draggable={false}
+        />
         <svg
           ref={svgRef}
-          viewBox={`0 0 ${width} ${height}`}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: adding ? 'crosshair' : 'inherit', touchAction: 'none' }}
+          viewBox={`${area.x0} ${area.y0} ${cw} ${ch}`}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', cursor: adding ? 'crosshair' : 'inherit', touchAction: 'none' }}
           onClick={clickPhoto}
           onPointerMove={moveDrag}
           onPointerUp={endDrag}

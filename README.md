@@ -124,7 +124,7 @@ The export is reusable by other pages: `src/lib/export/` (export list, dialog, p
    - **Language** and **finish** per row: only the finishes the print exists in, and a print that exists only in foil (or etched) starts so.
    - Point at a card on the photo to see the print it's taken for, large, and change it there (point at *In the photo* to see the card as photographed); a click keeps its panel open (a click anywhere else, or Esc, closes it).
    - The trash button deletes a card (not a card, or found twice): it's gone from the photo and the list.
-   - Drag the corners of the selected card to **fix its outline**, or **Add a missed card** (key A) by clicking its 4 corners: the card is named and checked again.
+   - Drag the corners of the selected card to **fix its outline**, or **Add a missed card** (key A) by clicking its 4 corners: the card is named and checked again. A card cut by the photo's edge has corners past it: they show in the margin around the photo, and corners can be dragged or clicked there.
 4. **Add N cards to Moxfield…** (it asks first while cards are still being read or need a look) opens the export dialog (see *Exporting to Moxfield* above): a new or existing binder, or the collection, of the account logged in on Moxfield. Cards are added Near Mint, each in its language, with their exact set, collector number and finish; copies of the same print, finish and language become one line with a quantity. Exported rows are marked **Sent** and aren't sent again.
 
 **How it decides.**

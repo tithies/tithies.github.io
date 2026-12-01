@@ -103,3 +103,39 @@ export function panelPlace(card: ScreenBox, area: ScreenBox, size: { w: number; 
 
 /** Some of the box is in the frame. */
 export const inFrame = (b: ScreenBox, f: Pick<Frame, 'boxW' | 'boxH'>): boolean => b.right > 0 && b.bottom > 0 && b.left < f.boxW && b.top < f.boxH;
+
+/** A box in photo pixels (it may reach past the photo's edges). */
+export interface Area {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** The margin drawn around every photo, and the room past a corner further out, as shares of its longer side. */
+export const MARGIN = 0.05;
+export const CORNER_PAD = 0.02;
+
+/**
+ * What the photo view shows (the user's choice, 2026-12-01): the photo with a margin all around, so a card cut by its
+ * edge shows its corners (the detector places them where the card would be) and corners can be moved or placed
+ * there, grown to any corner further out (with a little room past it, for its handle).
+ */
+export function photoArea(width: number, height: number, quads: readonly (readonly { x: number; y: number }[])[], margin = MARGIN, pad = CORNER_PAD): Area {
+  const long = Math.max(width, height);
+  const m = margin * long;
+  const p = pad * long;
+  const a: Area = { x0: -m, y0: -m, x1: width + m, y1: height + m };
+  for (const q of quads)
+    for (const c of q) {
+      a.x0 = Math.min(a.x0, c.x - p);
+      a.y0 = Math.min(a.y0, c.y - p);
+      a.x1 = Math.max(a.x1, c.x + p);
+      a.y1 = Math.max(a.y1, c.y + p);
+    }
+  return a;
+}
+
+export const unionArea = (a: Area, b: Area): Area => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
+
+export const sameArea = (a: Area, b: Area): boolean => a.x0 === b.x0 && a.y0 === b.y0 && a.x1 === b.x1 && a.y1 === b.y1;

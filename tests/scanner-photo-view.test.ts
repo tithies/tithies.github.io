@@ -1,4 +1,4 @@
-import { centerOn, clampView, FIT, fitFrame, inFrame, MAX_ZOOM, onScreen, panBy, panelPlace, screenBox, zoomAt } from '@/features/scanner/ui/photo-view';
+import { centerOn, clampView, FIT, fitFrame, inFrame, MAX_ZOOM, onScreen, panBy, panelPlace, photoArea, screenBox, unionArea, zoomAt } from '@/features/scanner/ui/photo-view';
 
 // A 4000 × 3000 photo in a frame 1000 wide, at most 600 tall: the whole photo is 800 × 600, centred.
 const f = fitFrame(1000, 600, 4000, 3000);
@@ -65,5 +65,17 @@ describe('the photo viewer', () => {
     // A card zoomed out of the frame has no editor.
     expect(inFrame(card, f)).toBe(true);
     expect(inFrame({ left: -300, top: 80, right: -10, bottom: 220 }, f)).toBe(false);
+  });
+
+  it('shows a margin around the photo, grown to any corner further out', () => {
+    // A 4000 × 3000 photo: 5 % of 4000 = 200 on every side.
+    expect(photoArea(4000, 3000, [])).toEqual({ x0: -200, y0: -200, x1: 4200, y1: 3200 });
+    const inside = [{ x: 100, y: 100 }, { x: 600, y: 100 }, { x: 600, y: 800 }, { x: 100, y: 800 }];
+    expect(photoArea(4000, 3000, [inside])).toEqual({ x0: -200, y0: -200, x1: 4200, y1: 3200 });
+    // A card cut by the right edge, a corner 6.9 % out (276 px): that side reaches it, plus 2 % (80 px).
+    const cut = [{ x: 3500, y: 1000 }, { x: 4276, y: 1100 }, { x: 4200, y: 2000 }, { x: 3400, y: 1900 }];
+    expect(photoArea(4000, 3000, [inside, cut])).toEqual({ x0: -200, y0: -200, x1: 4356, y1: 3200 });
+    // Shown, it only grows: a corner moved back in doesn't shrink it.
+    expect(unionArea({ x0: -200, y0: -200, x1: 4356, y1: 3200 }, photoArea(4000, 3000, [inside]))).toEqual({ x0: -200, y0: -200, x1: 4356, y1: 3200 });
   });
 });
