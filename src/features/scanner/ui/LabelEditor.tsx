@@ -41,7 +41,8 @@ export interface LabelEditorProps {
   highlighted?: string | null;
   /**
    * What floats beside a card: the card under the pointer (once it stayed there a moment; moving onto the panel keeps
-   * it), else the selected one (`pinned`). A press in the panel selects its card, which pins it.
+   * it), else the selected one (`pinned`). A press in the panel selects its card, which pins it; a press outside the
+   * photo closes it and lets go of the card.
    */
   panel?: (id: string, pinned: boolean) => ReactNode;
   /** The number drawn on each card (default: its place in `cards`, from 1). */
@@ -112,6 +113,25 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
     clearTimeout(panelTimer.current);
     setPanelHover(null);
   }, [src]);
+  // A press anywhere outside the photo (the page, the table…) closes the panel and lets go of the selected card, before
+  // that press does its own thing (a row then selects its card). Presses on the photo keep their meaning (a card
+  // selects it, the photo itself lets go, its buttons zoom), and so do overlays (Mantine's portals: the panel's own
+  // menus, the print picker it opens, tooltips).
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const panelOpen = !!panel && (selected !== null || panelHover !== null);
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onDown = (e: Event) => {
+      const t = e.target as Element | null;
+      if (!t || t === document.documentElement || boxRef.current?.contains(t) || t.closest?.('[data-portal]')) return;
+      clearTimeout(panelTimer.current);
+      setPanelHover(null);
+      onSelectRef.current(null);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [panelOpen]);
 
   // Ctrl (⌘) and the wheel zoom around the pointer (and not the browser's page). The wheel alone scrolls the page,
   // and shows which key zooms.
