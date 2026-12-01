@@ -1,6 +1,7 @@
 /**
- * The Scanner's work for the menu's "Running" list (lib/activity.ts), in every dashboard tab: the Scanner page writes
- * what it's doing to the scanner DB's meta as it goes, and clears it when there's nothing left. A tab that closed
+ * The Scanner's work for the menu's "Running" list (lib/activity.ts) in every dashboard tab, and for the Scanner page
+ * of a tab watching another tab's scan (ScanWatch): the Scanner page writes what it's doing to the scanner DB's meta
+ * as it goes, and clears it when there's nothing left. A tab that closed
  * without clearing it no longer holds the Scanner's Web Lock, so the entry only shows while a tab holds it.
  */
 import { scannerDb } from './store';
@@ -17,6 +18,8 @@ export interface ScanActivity {
   /** The photo being worked on (from 1) of the run's photos, and in phase check the card being read. */
   photo?: { at: number; of: number };
   card?: { at: number; of: number };
+  /** The photos being worked on now (their session ids): the tab watching the scan shows them as such. */
+  photoIds?: string[];
   at: number;
 }
 

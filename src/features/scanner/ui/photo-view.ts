@@ -68,3 +68,36 @@ export function centerOn(v: View, f: Frame, width: number, px: number, py: numbe
   const s = (f.baseW / width) * v.z;
   return clampView({ ...v, x: f.boxW / 2 - px * s, y: f.boxH / 2 - py * s }, f);
 }
+
+/** A box on screen, in the frame's pixels. */
+export interface ScreenBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** The screen box of photo points (a card's corners), in the frame. */
+export function screenBox(v: View, f: Frame, width: number, pts: readonly { x: number; y: number }[]): ScreenBox {
+  const at = pts.map((p) => onScreen(v, f, width, p.x, p.y));
+  const xs = at.map((p) => p.x);
+  const ys = at.map((p) => p.y);
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+}
+
+/**
+ * Where a `size` panel goes next to a card (its screen box), in the frame: to its right when it fits, else to its
+ * left, else against the frame's side with more room (over the card); its top level with the card's, kept inside the
+ * frame (at its top when taller than it). `gap` from the card and the frame's edges.
+ */
+export function panelPlace(card: ScreenBox, f: Pick<Frame, 'boxW' | 'boxH'>, size: { w: number; h: number }, gap = 8): { x: number; y: number } {
+  const maxX = Math.max(gap, f.boxW - size.w - gap);
+  let x: number;
+  if (card.right + gap + size.w <= f.boxW - gap) x = card.right + gap;
+  else if (card.left - gap - size.w >= gap) x = card.left - gap - size.w;
+  else x = f.boxW - card.right >= card.left ? maxX : gap;
+  return { x: between(x, gap, maxX), y: between(card.top, gap, Math.max(gap, f.boxH - size.h - gap)) };
+}
+
+/** Some of the box is in the frame. */
+export const inFrame = (b: ScreenBox, f: Pick<Frame, 'boxW' | 'boxH'>): boolean => b.right > 0 && b.bottom > 0 && b.left < f.boxW && b.top < f.boxH;

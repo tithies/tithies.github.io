@@ -1,9 +1,9 @@
 import { ActionIcon, Badge, Box, Button, Center, Group, Text, Tooltip } from '@mantine/core';
 import { IconEye, IconEyeOff, IconMinus, IconPlus } from '@tabler/icons-react';
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { centroid, orderCorners, type Point, type Quad } from '../geometry';
 import { svgPoints, type LabelCard } from '../labels';
-import { centerOn, clampView, FIT, fitFrame, MAX_ZOOM, onScreen, panBy, ZOOM_STEP, zoomAt, type View } from './photo-view';
+import { centerOn, clampView, FIT, fitFrame, inFrame, MAX_ZOOM, onScreen, panBy, panelPlace, screenBox, ZOOM_STEP, zoomAt, type View } from './photo-view';
 
 /** The frame is at most this share of the window's height, so the table below stays in reach. */
 const MAX_FRAME = 0.7;
@@ -13,6 +13,11 @@ const DRAG_PX = 4;
 const ZOOM_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 /** How long "Hold Ctrl…" stays on the photo after a wheel turn without the key. */
 const HINT_MS = 1500;
+/** A card's floating panel opens once the pointer has stayed on it this long, and closes this long after it left. */
+const PANEL_OPEN_MS = 200;
+const PANEL_CLOSE_MS = 300;
+/** The panel's size before it's measured. */
+const PANEL_GUESS = { w: 330, h: 330 };
 
 export interface LabelEditorProps {
   /** Object URL of the photo (the <img> applies its orientation, like the labels' corners). */
@@ -26,10 +31,19 @@ export interface LabelEditorProps {
   selected: string | null;
   onSelect: (id: string | null) => void;
   /** A corner was dragged (released). */
-  onQuadChange: (id: string, quad: Quad) => void;
+  onQuadChange?: (id: string, quad: Quad) => void;
   /** Clicking corners: 4 clicks give a card's outline. */
-  adding: boolean;
-  onAdded: (quad: Quad) => void;
+  adding?: boolean;
+  onAdded?: (quad: Quad) => void;
+  /** Corners can be dragged (the default); false: the photo is only looked at (no corners, no adding). */
+  editable?: boolean;
+  /** A card shown from elsewhere (its row under the pointer in the table): tinted like one under the pointer. */
+  highlighted?: string | null;
+  /**
+   * What floats beside a card: the card under the pointer (once it stayed there a moment; moving onto the panel keeps
+   * it), else the selected one (`pinned`). A press in the panel selects its card, which pins it.
+   */
+  panel?: (id: string, pinned: boolean) => ReactNode;
   /** The number drawn on each card (default: its place in `cards`, from 1). */
   numberOf?: (c: LabelCard, i: number) => number;
   /** Cards still being worked on: a spinning ring around their number. */
@@ -45,7 +59,8 @@ export interface LabelEditorProps {
  * handles to drag, drawn above every outline so a corner over another card can still be grabbed; the card's own
  * top-left corner is the filled one. In "adding" mode, clicks place 4 corners (any order).
  */
-export function LabelEditor({ src, width, height, cards, colorOf, selected, onSelect, onQuadChange, adding, onAdded, numberOf = (_, i) => i + 1, busy }: LabelEditorProps) {
+export function LabelEditor({ src, width, height, cards, colorOf, selected, onSelect, onQuadChange, adding: addingProp = false, onAdded, editable = true, highlighted = null, panel, numberOf = (_, i) => i + 1, busy }: LabelEditorProps) {
+  const adding = editable && addingProp;
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ id: string; corner: number; quad: Quad } | null>(null);
   /** The card under the pointer (tinted lighter than the selected one). */
@@ -82,6 +97,22 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   // A new photo starts whole.
   useEffect(() => setView(FIT), [src]);
 
+  // The card whose panel shows because the pointer is on it (or on its panel), and the timer opening or closing it.
+  const [panelHover, setPanelHover] = useState<string | null>(null);
+  const panelTimer = useRef(0);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panelSize, setPanelSize] = useState(PANEL_GUESS);
+  const panelLater = (id: string | null, ms: number) => {
+    clearTimeout(panelTimer.current);
+    panelTimer.current = window.setTimeout(() => setPanelHover(id), ms);
+  };
+  const panelStay = () => clearTimeout(panelTimer.current);
+  useEffect(() => () => clearTimeout(panelTimer.current), []);
+  useEffect(() => {
+    clearTimeout(panelTimer.current);
+    setPanelHover(null);
+  }, [src]);
+
   // Ctrl (⌘) and the wheel zoom around the pointer (and not the browser's page). The wheel alone scrolls the page,
   // and shows which key zooms.
   const [hint, setHint] = useState(false);
@@ -90,6 +121,11 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
     if (!el) return;
     let timer = 0;
     const onWheel = (e: WheelEvent) => {
+      // Over a card's panel: the wheel scrolls the page, and doesn't zoom the photo (nor the browser's page).
+      if (panelRef.current?.contains(e.target as Node)) {
+        if (e.ctrlKey || e.metaKey) e.preventDefault();
+        return;
+      }
       if (!e.ctrlKey && !e.metaKey) {
         setHint(true);
         clearTimeout(timer);
@@ -158,6 +194,16 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const drawn = !plain || adding;
+  // The panel: hidden while a corner or the photo is dragged, while adding a card, and with the outlines hidden.
+  const panelId = panel && drawn && !adding && !drag && !panning ? (panelHover ?? selected) : null;
+  const panelCard = panelId === null ? undefined : cards.find((x) => x.id === panelId && x.quad);
+  const panelBox = panelCard && frame.boxH ? screenBox(view, frame, width, panelCard.quad!) : null;
+  const panelAt = panelBox && inFrame(panelBox, frame) ? panelPlace(panelBox, frame, panelSize) : null;
+  // Its size, measured once drawn (it grows with what it says).
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    if (el && (el.offsetWidth !== panelSize.w || el.offsetHeight !== panelSize.h)) setPanelSize({ w: el.offsetWidth, h: el.offsetHeight });
+  });
   const zoomBy = (factor: number) => setView((cur) => zoomAt(cur, frame, factor, frame.boxW / 2, frame.boxH / 2));
 
   // A card selected off screen (from the table) comes to the middle.
@@ -192,7 +238,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   };
   const endDrag = () => {
     if (!drag) return;
-    onQuadChange(drag.id, drag.quad);
+    onQuadChange?.(drag.id, drag.quad);
     setDrag(null);
   };
 
@@ -205,7 +251,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
     const pts = [...clicksRef.current, toPhoto(e)];
     clicksRef.current = pts.length < 4 ? pts : [];
     setClicks(clicksRef.current);
-    if (pts.length === 4) onAdded(orderCorners(pts));
+    if (pts.length === 4) onAdded?.(orderCorners(pts));
   };
   // Leaving the adding mode drops the corners clicked so far.
   useEffect(() => {
@@ -247,7 +293,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
             const quad = drag && drag.id === c.id ? drag.quad : c.quad;
             const color = colorOf(c);
             const isSel = selected === c.id;
-            const tint = isSel ? 0.4 : hovered === c.id && !adding && !drag ? 0.2 : 0;
+            const tint = isSel ? 0.4 : (hovered === c.id || highlighted === c.id) && !adding && !drag ? 0.2 : 0;
             const center = centroid(quad);
             return (
               <g key={c.id}>
@@ -260,15 +306,21 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
                   strokeWidth={isSel ? stroke * 2 : stroke}
                   strokeDasharray={c.hidden ? `${stroke * 4} ${stroke * 3}` : undefined}
                   style={{ cursor: adding ? 'crosshair' : 'pointer' }}
-                  onPointerEnter={() => setHovered(c.id!)}
-                  onPointerLeave={() => setHovered((h) => (h === c.id ? null : h))}
+                  onPointerEnter={() => {
+                    setHovered(c.id!);
+                    if (panel) panelLater(c.id!, PANEL_OPEN_MS);
+                  }}
+                  onPointerLeave={() => {
+                    setHovered((h) => (h === c.id ? null : h));
+                    if (panel) panelLater(null, PANEL_CLOSE_MS);
+                  }}
                   onClick={(e) => {
                     if (adding || panned.current) return;
                     e.stopPropagation();
                     onSelect(isSel ? null : c.id!);
                   }}
                 >
-                  <title>{`#${numberOf(c, i)} ${c.name}${c.set ? ` (${c.set.toUpperCase()} #${c.cn})` : ''}`}</title>
+                  {!panel && <title>{`#${numberOf(c, i)} ${c.name}${c.set ? ` (${c.set.toUpperCase()} #${c.cn})` : ''}`}</title>}
                 </polygon>
                 <circle cx={center.x} cy={center.y} r={font * 0.9} fill={color} pointerEvents="none" />
                 {busy?.(c) && (
@@ -283,7 +335,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
             );
           })}
           {/* The selected card's corners, after every card: above the outlines of the cards drawn later. */}
-          {drawn && !adding &&
+          {drawn && editable && !adding &&
             (() => {
               const c = cards.find((x) => x.id === selected && x.quad);
               if (!c) return null;
@@ -314,6 +366,26 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
           )}
         </svg>
       </div>
+      {/* The panel of the card under the pointer, or of the selected one, beside it. */}
+      {panelCard && panelAt && (
+        <Box
+          ref={panelRef}
+          pos="absolute"
+          left={panelAt.x}
+          top={panelAt.y}
+          style={{ zIndex: 2, cursor: 'default', lineHeight: 'normal' }}
+          onPointerEnter={panelStay}
+          onPointerLeave={() => panelLater(null, PANEL_CLOSE_MS)}
+          onPointerDown={(e) => {
+            // Not a drag of the photo; using the panel pins it.
+            e.stopPropagation();
+            if (panelCard.id !== selected) onSelect(panelCard.id!);
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {panel!(panelCard.id!, panelCard.id === selected)}
+        </Box>
+      )}
       {/* The wheel turned without the key: how to zoom (it fades away; clicks go through). */}
       <Center pos="absolute" inset={0} style={{ background: 'rgba(0, 0, 0, 0.45)', pointerEvents: 'none', opacity: hint ? 1 : 0, transition: 'opacity 200ms' }}>
         <Text c="white" fw={600} size="lg" ta="center" px="md">

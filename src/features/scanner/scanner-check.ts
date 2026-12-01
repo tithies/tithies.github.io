@@ -13,7 +13,7 @@ import type { CardMatch, MethodResult } from './pipeline';
 import { checkName, nameFirst, type NameDecision } from './name-check';
 import { afterVisual, beforeVisual, candidates, MAX_PICTURES, printed, type PrintDecision } from './print-check';
 import type { TextLineRead, TextModelName } from './protocol';
-import { ensureFile, type Installed, type OcrRole } from './published';
+import { ensureFile, hasOcr, type Installed, type OcrRole } from './published';
 
 /** The method whose results the check reorders (it writes CHECK_METHOD, models.ts). */
 export const CHECKED_METHOD = 'dino-pad-cls';
@@ -90,8 +90,7 @@ export class TextModels {
 
   /** The installed files have the OCR models (the detector and Latin recognizer at least). */
   get available(): boolean {
-    const f = this.installed.manifest.files;
-    return !!(f.ocrDet && f.ocrLatin && f.ocrDicts);
+    return hasOcr(this.installed);
   }
 
   /** Loads the detector and Latin recognizer and compiles their usual shapes (in the background, on page open). */

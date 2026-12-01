@@ -1,4 +1,4 @@
-import { centerOn, clampView, FIT, fitFrame, MAX_ZOOM, onScreen, panBy, zoomAt } from '@/features/scanner/ui/photo-view';
+import { centerOn, clampView, FIT, fitFrame, inFrame, MAX_ZOOM, onScreen, panBy, panelPlace, screenBox, zoomAt } from '@/features/scanner/ui/photo-view';
 
 // A 4000 × 3000 photo in a frame 1000 wide, at most 600 tall: the whole photo is 800 × 600, centred.
 const f = fitFrame(1000, 600, 4000, 3000);
@@ -37,5 +37,30 @@ describe('the photo viewer', () => {
     expect(onScreen(c, f, 4000, 3000, 750)).toEqual({ x: 500, y: 300 });
     // A corner can't come to the middle: the photo stops at its edge.
     expect(centerOn(v, f, 4000, 0, 0)).toEqual({ z: 4, x: 0, y: 0 });
+  });
+
+  it('puts a card’s editor beside it, inside the frame', () => {
+    const size = { w: 300, h: 320 };
+    // A card's corners on screen: the photo at the fit is shown at 0.2, from x = 100.
+    const card = screenBox(clampView(FIT, f), f, 4000, [
+      { x: 500, y: 400 },
+      { x: 1000, y: 400 },
+      { x: 1000, y: 1100 },
+      { x: 500, y: 1100 },
+    ]);
+    expect(card).toEqual({ left: 200, top: 80, right: 300, bottom: 220 });
+    // Room on its right.
+    expect(panelPlace(card, f, size)).toEqual({ x: 308, y: 80 });
+    // None on its right: on its left.
+    expect(panelPlace({ left: 700, top: 80, right: 800, bottom: 220 }, f, size)).toEqual({ x: 392, y: 80 });
+    // Room on neither side: against the side with more room, over the card.
+    expect(panelPlace({ left: 250, top: 80, right: 800, bottom: 220 }, f, size)).toEqual({ x: 8, y: 80 });
+    expect(panelPlace({ left: 200, top: 80, right: 750, bottom: 220 }, f, size)).toEqual({ x: 692, y: 80 });
+    // Low on the photo: raised to stay inside; a frame shorter than the editor: at its top.
+    expect(panelPlace({ left: 200, top: 500, right: 300, bottom: 590 }, f, size)).toEqual({ x: 308, y: 272 });
+    expect(panelPlace(card, { boxW: 1000, boxH: 200 }, size)).toEqual({ x: 308, y: 8 });
+    // A card zoomed out of the frame has no editor.
+    expect(inFrame(card, f)).toBe(true);
+    expect(inFrame({ left: -300, top: 80, right: -10, bottom: 220 }, f)).toBe(false);
   });
 });

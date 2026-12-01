@@ -1,5 +1,5 @@
-import { ActionIcon, Alert, Badge, Box, Button, Card, Center, Group, Image, Kbd, List, Loader, Modal, Progress, Stack, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconAlertTriangle, IconArrowRight, IconCamera, IconCheck, IconHourglass, IconPhotoOff, IconPhotoPlus, IconPlus, IconRefresh, IconSend, IconTrash, IconX } from '@tabler/icons-react';
+import { Alert, Button, Card, Center, Group, Image, Kbd, Loader, Modal, Progress, Stack, Text, Title, Tooltip } from '@mantine/core';
+import { IconArrowRight, IconCamera, IconPhotoPlus, IconPlus, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
 import { useRecentExports } from '@/lib/export/client';
@@ -15,7 +15,7 @@ import { ClosedError } from '../protocol';
 import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
 import { cardStatus, chosenPrint, toExportItems } from '../scan-export';
 import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
-import { photoSummary, scanCounts, scanProgress, type PhotoState, type PhotoSummary, type RunBase, type ScanProgress } from '../scan-progress';
+import { photoSummary, scanCounts, scanProgress, type RunBase, type ScanProgress } from '../scan-progress';
 import { nextJob, shouldYield, type ScanJob } from '../scan-queue';
 import {
   addSessionPhotos,
@@ -32,9 +32,15 @@ import {
   type StoredCard,
   type StoredPhoto,
 } from '../scan-session';
+import { useBlobUrls } from './blob-urls';
 import { LabelEditor } from './LabelEditor';
+import { PhotoStrip, plural } from './PhotoStrip';
+import { cutKey, STATUS_COLOR } from './ScanCardParts';
+import { ScanCardPanel } from './ScanCardPanel';
+import { ScanHeader } from './ScanHeader';
 import { ScanPrintPicker } from './ScanPrintPicker';
-import { STATUS_COLOR, ScanTable } from './ScanTable';
+import { ScanTable } from './ScanTable';
+import { ScanWatch } from './ScanWatch';
 import { useScanner, type ScannerRuntime } from './useScanner';
 
 const mb = (b: number) => `${Math.max(1, Math.round(b / 1e6))} MB`;
@@ -42,28 +48,11 @@ const mb = (b: number) => `${Math.max(1, Math.round(b / 1e6))} MB`;
 const withoutLines = ({ lines: _, ...rest }: CardCheck): Omit<CardCheck, 'lines'> => rest;
 const sameQuad = (a: Quad, b: Quad) => a.every((p, i) => p.x === b[i].x && p.y === b[i].y);
 
-/** Object URLs for Blobs, one per Blob, revoked when the page goes. */
-function useBlobUrls(): (b: Blob) => string {
-  const urls = useRef(new Map<Blob, string>());
-  useEffect(() => {
-    const map = urls.current;
-    return () => {
-      for (const u of map.values()) URL.revokeObjectURL(u);
-      map.clear();
-    };
-  }, []);
-  return useCallback((b: Blob) => {
-    let u = urls.current.get(b);
-    if (!u) urls.current.set(b, (u = URL.createObjectURL(b)));
-    return u;
-  }, []);
-}
-
 type RunningJob = ScanJob & { done: number; total: number };
 
 /**
  * Whether this tab runs the Scanner: one tab at a time (they'd share the session's queue, and each would load the
- * models). Another tab waits, and takes over when the first one closes. Null while asking.
+ * models). Another tab watches the scan (ScanWatch), and takes over when the first one closes. Null while asking.
  */
 function useSingleTab(name: string): boolean | null {
   const [mine, setMine] = useState<boolean | null>(null);
@@ -108,86 +97,6 @@ function useIdleAway(visible: boolean, idle: boolean, onIdleAway?: () => void) {
     const t = setTimeout(onIdleAway, IDLE_AWAY_MS);
     return () => clearTimeout(t);
   }, [visible, idle, onIdleAway]);
-}
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-/** Each photo state's colour (the cards' colours: violet being read, orange to review…), what it says and its icon. */
-const PHOTO_LOOK: Record<PhotoState, { color: string; text: (s: PhotoSummary) => string }> = {
-  waiting: { color: 'gray', text: () => 'Waiting to be scanned' },
-  finding: { color: 'violet', text: () => 'Finding its cards…' },
-  toRead: { color: 'violet', text: (s) => `${plural(s.cards, 'card')} found: ${s.pending} still to read` },
-  reading: { color: 'violet', text: (s) => `Reading its cards: ${s.pending} left` },
-  failed: { color: 'red', text: () => 'It couldn’t be scanned' },
-  empty: { color: 'gray', text: () => 'No card found' },
-  review: { color: 'orange', text: (s) => `${s.review} of its ${plural(s.cards, 'card')} to review` },
-  sure: { color: 'green', text: (s) => (s.cards === 1 ? 'Its card is sure' : `All ${s.cards} cards sure`) },
-  sent: { color: 'teal', text: () => 'All added' },
-};
-
-/** The icon in the middle of a photo's thumbnail. */
-function PhotoStateIcon({ state }: { state: PhotoState }) {
-  const color = PHOTO_LOOK[state].color;
-  const icon =
-    state === 'finding' || state === 'reading' ? (
-      <Loader size={14} color="white" />
-    ) : state === 'waiting' || state === 'toRead' ? (
-      <IconHourglass size={16} />
-    ) : state === 'failed' ? (
-      <IconX size={16} />
-    ) : state === 'empty' ? (
-      <IconPhotoOff size={16} />
-    ) : state === 'review' ? (
-      <IconAlertTriangle size={16} />
-    ) : state === 'sent' ? (
-      <IconSend size={16} />
-    ) : (
-      <IconCheck size={16} />
-    );
-  return (
-    <ThemeIcon color={color} radius="xl" size={28} style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', boxShadow: '0 0 0 2px rgba(0, 0, 0, 0.35)' }}>
-      {icon}
-    </ThemeIcon>
-  );
-}
-
-/** What the Scanner doesn't handle well yet (README "Limits"), shown on hover of "Known limitations". */
-const LIMITS = [
-  'Promo-stamped prints (prerelease, promo packs) and The List’s prints are often taken for the regular print: look for the stamp in the art or the List’s icon at the bottom left, and pick the print.',
-  'Foil isn’t detected: set the finish on each row.',
-  'Cards small in the photo (under about 400 pixels tall) or mostly covered by others may get the wrong print or name, or be missed: take a closer photo.',
-];
-
-function KnownLimits() {
-  return (
-    <Tooltip
-      multiline
-      w={380}
-      withinPortal
-      events={{ hover: true, focus: true, touch: true }}
-      label={
-        <Stack gap={4}>
-          <Text size="sm" fw={600}>
-            Not handled well yet
-          </Text>
-          <List size="sm" spacing={4}>
-            {LIMITS.map((l) => (
-              <List.Item key={l}>{l}</List.Item>
-            ))}
-          </List>
-        </Stack>
-      }
-    >
-      <UnstyledButton aria-label="Known limitations of the Scanner">
-        <Group gap={4} wrap="nowrap">
-          <IconAlertTriangle size={16} color="var(--mantine-color-red-6)" />
-          <Text size="sm" fw={600} c="red.6">
-            Known limitations
-          </Text>
-        </Group>
-      </UnstyledButton>
-    </Tooltip>
-  );
 }
 
 /** The step running, and where it is: "Finding the cards · photo 2 of 5". */
@@ -277,15 +186,8 @@ export function ScanPage({ visible = true, onIdleAway }: ScanPageProps) {
         <Loader size="lg" />
       </Center>
     ) : null;
-  if (!mine)
-    return visible ? (
-      <Stack>
-        <Title order={2}>Scanner</Title>
-        <Alert color="blue" title="The Scanner is open in another tab">
-          Use that tab: only one runs the Scanner at a time. This one takes over when the other closes.
-        </Alert>
-      </Stack>
-    ) : null;
+  // Another tab runs the Scanner: this one shows its scan as it goes.
+  if (!mine) return <ScanWatch visible={visible} />;
   return <ScanSession visible={visible} onIdleAway={onIdleAway} />;
 }
 
@@ -315,6 +217,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   }, []);
   const [shownId, setShownId] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  /** The card whose row is under the pointer: tinted on the photo. */
+  const [rowHover, setRowHover] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [picking, setPicking] = useState<number | null>(null);
   const [editing, setEditing] = useState(0);
@@ -324,7 +228,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const [moved, setMoved] = useState<ReadonlyMap<string, Quad>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const urlOf = useBlobUrls();
+  const urlOf = useBlobUrls(photos);
   const { account } = useCurrentAccount();
   const site = siteOf(account?.type ?? 'moxfield');
   const canExport = site.capabilities.exportTo.collection || site.capabilities.exportTo.binders;
@@ -501,14 +405,18 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   /** "Add to …" with cards still being read or to review: asked first. */
   const [confirmExport, setConfirmExport] = useState(false);
 
-  // Keys: A adds a missed card, Esc stops, N goes to the next card to review (only while the page is shown).
+  // Keys: A adds a missed card, Esc stops (or lets go of the selected card), N goes to the next card to review (only
+  // while the page is shown).
   useEffect(() => {
     if (!visible) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      if (e.key === 'Escape') setAdding(false);
-      else if (e.key === 'a' || e.key === 'A') shown?.status === 'named' && setAdding(true);
+      if (e.key === 'Escape') {
+        // Stops adding a card, else lets go of the selected one (its panel closes), unless it closes a dialog.
+        if (adding) setAdding(false);
+        else if (picking === null && !exporting && !confirmExport) setSelected(null);
+      } else if (e.key === 'a' || e.key === 'A') shown?.status === 'named' && setAdding(true);
       else if (e.key === 'n' || e.key === 'N') nextToReview();
     };
     window.addEventListener('keydown', onKey);
@@ -561,7 +469,9 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const finding = job?.kind === 'name' ? { done: job.done, total: job.total } : undefined;
   const progress = busy && rt.state === 'ready' ? scanProgress(photos ?? [], base, checkable, finding) : null;
   // The entry is written when the progress changes (not on every render).
-  const progressKey = JSON.stringify(progress);
+  // The photos being worked on, for a tab watching the scan.
+  const workingOn = job ? (job.kind === 'name' ? [job.photoId] : job.photos.map((x) => x.photoId)) : [];
+  const progressKey = JSON.stringify([progress, workingOn]);
   useEffect(() => {
     if (!busy) {
       runBase.current = null;
@@ -571,7 +481,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     runBase.current ??= base;
     const at = Date.now();
     if (rt.state !== 'ready') void setScanActivity({ phase: 'starting', done: 0, total: 0, at });
-    else if (progress) void setScanActivity({ phase: progress.step === 1 ? 'name' : 'check', done: progress.done, total: progress.total, photo: progress.photo, card: progress.card, at });
+    else if (progress) void setScanActivity({ phase: progress.step === 1 ? 'name' : 'check', done: progress.done, total: progress.total, photo: progress.photo, card: progress.card, photoIds: workingOn, at });
   }, [busy, rt.state, progressKey]);
   useEffect(() => () => void setScanActivity(null), []);
   useIdleAway(visible, !busy && editing === 0, onIdleAway);
@@ -608,24 +518,17 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
 
   return (
     <Stack style={visible ? undefined : { display: 'none' }}>
-      <Group justify="space-between" align="flex-end">
-        <Stack gap={2}>
-          <Group gap="md" align="center">
-            <Title order={2}>Scanner</Title>
-            <KnownLimits />
-          </Group>
-          <Text size="sm" c="dimmed">
-            Photos of your cards: each card is found and named, its print and language read, then you add them to your collection or a binder.
-          </Text>
-        </Stack>
-        <Tooltip label={`Ready ${((rt.readyIn ?? 0) / 1000).toFixed(1)} s after opening`} disabled={rt.readyIn === null}>
-          <Text size="xs" c="dimmed">
-            Ready · knows every card up to {rt.installed ? longDate(rt.installed.manifest.created) : '…'}
-            {rt.backend && rt.backend !== 'webgpu' ? ' · slower in this browser' : ''}
-            {rt.indexUpdating ? ' · adding the newest cards…' : ''}
-          </Text>
-        </Tooltip>
-      </Group>
+      <ScanHeader
+        aside={
+          <Tooltip label={`Ready ${((rt.readyIn ?? 0) / 1000).toFixed(1)} s after opening`} disabled={rt.readyIn === null}>
+            <Text size="xs" c="dimmed">
+              Ready · knows every card up to {rt.installed ? longDate(rt.installed.manifest.created) : '…'}
+              {rt.backend && rt.backend !== 'webgpu' ? ' · slower in this browser' : ''}
+              {rt.indexUpdating ? ' · adding the newest cards…' : ''}
+            </Text>
+          </Tooltip>
+        }
+      />
 
       {rt.modelUpdate && (
         <Alert color="blue" title="A new version of the Scanner is out">
@@ -674,77 +577,24 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
             </Stack>
           )}
           {!!photos?.length && (
-            <Group gap="xs">
-              {photos.map((p) => {
-                const sum = photoSummary(p, {
+            <PhotoStrip
+              photos={photos}
+              shownId={shownId}
+              onShow={(id) => {
+                setShownId(id);
+                if (id !== shownId) setSelected(null);
+              }}
+              urlOf={urlOf}
+              summaryOf={(p) =>
+                photoSummary(p, {
                   checking: checkable,
                   finding: job?.kind === 'name' && job.photoId === p.id,
                   reading: job?.kind === 'check' && job.photos.some((x) => x.photoId === p.id),
-                });
-                const look = PHOTO_LOOK[sum.state];
-                const line = sum.state === 'review' ? `${sum.review} to review` : sum.state === 'toRead' || sum.state === 'reading' ? `${sum.pending} to read` : sum.state === 'sure' ? 'all sure' : sum.state === 'sent' ? 'all added' : null;
-                return (
-                  <Tooltip key={p.id} label={`${p.name} · ${look.text(sum)}`} withinPortal openDelay={300}>
-                    <Card
-                      padding={4}
-                      withBorder
-                      onClick={() => setShownId(p.id)}
-                      style={{
-                        cursor: 'pointer',
-                        borderWidth: 2,
-                        borderColor: `var(--mantine-color-${look.color}-6)`,
-                        outline: p.id === shownId ? '2px solid var(--mantine-color-blue-4)' : undefined,
-                        outlineOffset: 2,
-                      }}
-                    >
-                      <Stack gap={2} align="center">
-                        <Box pos="relative">
-                          <Image src={urlOf(p.blob)} h={64} w={86} fit="cover" radius={3} alt={p.name} />
-                          <PhotoStateIcon state={sum.state} />
-                        </Box>
-                        <Group gap={4}>
-                          <Badge size="xs" variant="light" color={look.color}>
-                            {sum.state === 'waiting' ? 'waiting' : sum.state === 'finding' ? 'scanning' : sum.state === 'failed' ? 'failed' : sum.state === 'empty' ? 'no card' : plural(sum.cards, 'card')}
-                          </Badge>
-                          {p.status === 'failed' && (
-                            <Tooltip label="Try again" withinPortal>
-                              <ActionIcon
-                                size="xs"
-                                variant="subtle"
-                                aria-label="Try again"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void retryPhoto(p);
-                                }}
-                              >
-                                <IconRefresh size={12} />
-                              </ActionIcon>
-                            </Tooltip>
-                          )}
-                          <ActionIcon
-                            size="xs"
-                            variant="subtle"
-                            color="red"
-                            aria-label="Remove photo"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void removePhoto(p.id);
-                            }}
-                          >
-                            <IconTrash size={12} />
-                          </ActionIcon>
-                        </Group>
-                        {line && (
-                          <Text size="xs" c={`${look.color}.6`} lh={1.1}>
-                            {line}
-                          </Text>
-                        )}
-                      </Stack>
-                    </Card>
-                  </Tooltip>
-                );
-              })}
-            </Group>
+                })
+              }
+              onRetry={(p) => void retryPhoto(p)}
+              onRemove={(id) => void removePhoto(id)}
+            />
           )}
           {!!photos?.length && (
             <Group justify="space-between">
@@ -808,10 +658,10 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
           {shown.status === 'named' ? (
             <>
               <Text size="xs" c="dimmed">
-                Click a card to find its row; drag the corners of the selected one to fix its outline (it's named again). Ctrl and the mouse wheel zoom, dragging moves the photo, and O hides the outlines.
+                Point at a card to see it large and change it; click it to keep its panel open, and drag its corners to fix its outline (it's named again). Ctrl and the mouse wheel zoom, dragging moves the photo, and O hides the outlines.
               </Text>
               <LabelEditor
-                src={urlOf(shown.blob)}
+                src={urlOf(shown.id, shown.blob)}
                 width={shown.width}
                 height={shown.height}
                 cards={labelCards}
@@ -820,6 +670,21 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                 numberOf={(c) => Number(c.id)}
                 selected={selected === null ? null : String(selected)}
                 onSelect={(id) => setSelected(id === null ? null : Number(id))}
+                highlighted={rowHover === null ? null : String(rowHover)}
+                panel={(id) => {
+                  const c = shown.cards.find((x) => String(x.n) === id);
+                  return c ? (
+                    <ScanCardPanel
+                      c={c}
+                      src={urlOf(cutKey(shown.id, c), c.crop)}
+                      checking={checkingShown}
+                      renaming={renaming.has(`${shown.id}:${c.n}`)}
+                      onEdit={(change) => editCard(shown.id, c.n, change)}
+                      onDelete={() => deleteCard(shown.id, c.n)}
+                      onPickPrint={() => setPicking(c.n)}
+                    />
+                  ) : null;
+                }}
                 onQuadChange={(id, quad) => void outline(shown, quad, Number(id))}
                 adding={adding}
                 onAdded={(quad) => {
@@ -832,6 +697,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                 urlOf={urlOf}
                 selected={selected}
                 onSelect={setSelected}
+                onHover={setRowHover}
                 onEdit={(n, change) => editCard(shown.id, n, change)}
                 onDelete={(n) => deleteCard(shown.id, n)}
                 onPickPrint={setPicking}
@@ -840,7 +706,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               />
             </>
           ) : (
-            <Image src={urlOf(shown.blob)} radius="sm" alt={shown.name} />
+            <Image src={urlOf(shown.id, shown.blob)} radius="sm" alt={shown.name} />
           )}
         </Stack>
       )}

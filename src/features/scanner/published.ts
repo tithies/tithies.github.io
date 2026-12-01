@@ -53,6 +53,12 @@ export interface Installed {
   installedAt: number;
 }
 
+/** The installed files have the OCR models (the detector and Latin recognizer at least): every card's print and language are read. */
+export const hasOcr = (installed: Installed): boolean => {
+  const f = installed.manifest.files;
+  return !!(f.ocrDet && f.ocrLatin && f.ocrDicts);
+};
+
 /** What the last manifest check found on Hugging Face. */
 export interface LatestCheck {
   at: number;
