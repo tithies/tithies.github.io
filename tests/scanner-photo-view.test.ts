@@ -39,8 +39,9 @@ describe('the photo viewer', () => {
     expect(centerOn(v, f, 4000, 0, 0)).toEqual({ z: 4, x: 0, y: 0 });
   });
 
-  it('puts a card’s editor beside it, inside the frame', () => {
+  it('puts a card’s editor beside it, inside the window and the photo’s column', () => {
     const size = { w: 300, h: 320 };
+    const area = { left: 0, top: 0, right: 1000, bottom: 600 };
     // A card's corners on screen: the photo at the fit is shown at 0.2, from x = 100.
     const card = screenBox(clampView(FIT, f), f, 4000, [
       { x: 500, y: 400 },
@@ -50,15 +51,17 @@ describe('the photo viewer', () => {
     ]);
     expect(card).toEqual({ left: 200, top: 80, right: 300, bottom: 220 });
     // Room on its right.
-    expect(panelPlace(card, f, size)).toEqual({ x: 308, y: 80 });
+    expect(panelPlace(card, area, size)).toEqual({ x: 308, y: 80 });
     // None on its right: on its left.
-    expect(panelPlace({ left: 700, top: 80, right: 800, bottom: 220 }, f, size)).toEqual({ x: 392, y: 80 });
+    expect(panelPlace({ left: 700, top: 80, right: 800, bottom: 220 }, area, size)).toEqual({ x: 392, y: 80 });
     // Room on neither side: against the side with more room, over the card.
-    expect(panelPlace({ left: 250, top: 80, right: 800, bottom: 220 }, f, size)).toEqual({ x: 8, y: 80 });
-    expect(panelPlace({ left: 200, top: 80, right: 750, bottom: 220 }, f, size)).toEqual({ x: 692, y: 80 });
-    // Low on the photo: raised to stay inside; a frame shorter than the editor: at its top.
-    expect(panelPlace({ left: 200, top: 500, right: 300, bottom: 590 }, f, size)).toEqual({ x: 308, y: 272 });
-    expect(panelPlace(card, { boxW: 1000, boxH: 200 }, size)).toEqual({ x: 308, y: 8 });
+    expect(panelPlace({ left: 250, top: 80, right: 800, bottom: 220 }, area, size)).toEqual({ x: 8, y: 80 });
+    expect(panelPlace({ left: 200, top: 80, right: 750, bottom: 220 }, area, size)).toEqual({ x: 692, y: 80 });
+    // Low in the window: raised to stay inside; a window shorter than the editor: at its top.
+    expect(panelPlace({ left: 200, top: 500, right: 300, bottom: 590 }, area, size)).toEqual({ x: 308, y: 272 });
+    expect(panelPlace(card, { ...area, bottom: 200 }, size)).toEqual({ x: 308, y: 8 });
+    // The photo's column starting at 240 on the page, the card above the window's top: inside both.
+    expect(panelPlace({ left: 1000, top: -150, right: 1200, bottom: 100 }, { left: 240, top: 0, right: 1240, bottom: 600 }, size)).toEqual({ x: 692, y: 8 });
     // A card zoomed out of the frame has no editor.
     expect(inFrame(card, f)).toBe(true);
     expect(inFrame({ left: -300, top: 80, right: -10, bottom: 220 }, f)).toBe(false);

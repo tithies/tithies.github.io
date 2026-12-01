@@ -13,11 +13,13 @@ const CUT_W = 300;
 const BORDER = 2;
 /**
  * It floats over the photo, like the dashboard's dialogs and dropdowns: as see-through as those (the dashboard's glass,
- * dashboard.css: only portaled surfaces get it by themselves) and blurring what's under it; bordered in `color`.
+ * dashboard.css) and blurring what's under it; bordered in `color`; never taller than the window (it scrolls then).
  */
 const FLOATING = (color: string): CSSProperties =>
   ({
     border: `${BORDER}px solid var(--mantine-color-${color}-6)`,
+    maxHeight: 'calc(100dvh - 16px)',
+    overflowY: 'auto',
     '--ti-glass': 'var(--ti-glass-float)',
     backdropFilter: 'blur(var(--ti-glass-blur))',
     WebkitBackdropFilter: 'blur(var(--ti-glass-blur))',

@@ -86,17 +86,19 @@ export function screenBox(v: View, f: Frame, width: number, pts: readonly { x: n
 }
 
 /**
- * Where a `size` panel goes next to a card (its screen box), in the frame: to its right when it fits, else to its
- * left, else against the frame's side with more room (over the card); its top level with the card's, kept inside the
- * frame (at its top when taller than it). `gap` from the card and the frame's edges.
+ * Where a `size` panel goes next to a card (its screen box), inside `area`: to its right when it fits, else to its
+ * left, else against the area's side with more room (over the card); its top level with the card's, kept inside the
+ * area (at its top when taller than it). `gap` from the card and the area's edges.
  */
-export function panelPlace(card: ScreenBox, f: Pick<Frame, 'boxW' | 'boxH'>, size: { w: number; h: number }, gap = 8): { x: number; y: number } {
-  const maxX = Math.max(gap, f.boxW - size.w - gap);
+export function panelPlace(card: ScreenBox, area: ScreenBox, size: { w: number; h: number }, gap = 8): { x: number; y: number } {
+  const minX = area.left + gap;
+  const maxX = Math.max(minX, area.right - size.w - gap);
   let x: number;
-  if (card.right + gap + size.w <= f.boxW - gap) x = card.right + gap;
-  else if (card.left - gap - size.w >= gap) x = card.left - gap - size.w;
-  else x = f.boxW - card.right >= card.left ? maxX : gap;
-  return { x: between(x, gap, maxX), y: between(card.top, gap, Math.max(gap, f.boxH - size.h - gap)) };
+  if (card.right + gap + size.w <= area.right - gap) x = card.right + gap;
+  else if (card.left - gap - size.w >= minX) x = card.left - gap - size.w;
+  else x = area.right - card.right >= card.left - area.left ? maxX : minX;
+  const minY = area.top + gap;
+  return { x: between(x, minX, maxX), y: between(card.top, minY, Math.max(minY, area.bottom - size.h - gap)) };
 }
 
 /** Some of the box is in the frame. */

@@ -1,9 +1,10 @@
 import { ActionIcon, Badge, Box, Button, Center, Group, Text, Tooltip } from '@mantine/core';
 import { IconEye, IconEyeOff, IconMinus, IconPlus } from '@tabler/icons-react';
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { centroid, orderCorners, type Point, type Quad } from '../geometry';
 import { svgPoints, type LabelCard } from '../labels';
-import { centerOn, clampView, FIT, fitFrame, inFrame, MAX_ZOOM, onScreen, panBy, panelPlace, screenBox, ZOOM_STEP, zoomAt, type View } from './photo-view';
+import { centerOn, clampView, FIT, fitFrame, inFrame, MAX_ZOOM, onScreen, panBy, panelPlace, screenBox, ZOOM_STEP, zoomAt, type ScreenBox, type View } from './photo-view';
 
 /** The frame is at most this share of the window's height, so the table below stays in reach. */
 const MAX_FRAME = 0.7;
@@ -16,8 +17,8 @@ const HINT_MS = 1500;
 /** A card's floating panel opens once the pointer has stayed on it this long, and closes this long after it left. */
 const PANEL_OPEN_MS = 200;
 const PANEL_CLOSE_MS = 300;
-/** The panel's size before it's measured. */
-const PANEL_GUESS = { w: 330, h: 330 };
+/** The panel's space from the card, and from the window's and the photo's edges. */
+const PANEL_GAP = 8;
 
 export interface LabelEditorProps {
   /** Object URL of the photo (the <img> applies its orientation, like the labels' corners). */
@@ -101,8 +102,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   // The card whose panel shows because the pointer is on it (or on its panel), and the timer opening or closing it.
   const [panelHover, setPanelHover] = useState<string | null>(null);
   const panelTimer = useRef(0);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const [panelSize, setPanelSize] = useState(PANEL_GUESS);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const panelLater = (id: string | null, ms: number) => {
     clearTimeout(panelTimer.current);
     panelTimer.current = window.setTimeout(() => setPanelHover(id), ms);
@@ -141,11 +141,6 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
     if (!el) return;
     let timer = 0;
     const onWheel = (e: WheelEvent) => {
-      // Over a card's panel: the wheel scrolls the page, and doesn't zoom the photo (nor the browser's page).
-      if (panelRef.current?.contains(e.target as Node)) {
-        if (e.ctrlKey || e.metaKey) e.preventDefault();
-        return;
-      }
       if (!e.ctrlKey && !e.metaKey) {
         setHint(true);
         clearTimeout(timer);
@@ -220,12 +215,47 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   const panelId = panel && drawn && !adding && !drag && !panning ? (pinnedId ?? panelHover) : null;
   const panelCard = panelId === null ? undefined : cards.find((x) => x.id === panelId && x.quad);
   const panelBox = panelCard && frame.boxH ? screenBox(view, frame, width, panelCard.quad!) : null;
-  const panelAt = panelBox && inFrame(panelBox, frame) ? panelPlace(panelBox, frame, panelSize) : null;
-  // Its size, measured once drawn (it grows with what it says).
-  useLayoutEffect(() => {
+  const panelShown = !!panelCard && !!panelBox && inFrame(panelBox, frame);
+  // The panel floats above the page (fixed, in a portal: neither the photo's frame nor the page's scrolling cuts it),
+  // placed beside its card, inside the window from top to bottom and the photo's column from side to side (taller than
+  // the window, it scrolls: ScanCardPanel). It's placed again after each render, as the page scrolls or the window
+  // changes, and as it grows (its picture loading).
+  const panelCardBox = useRef<ScreenBox | null>(null);
+  panelCardBox.current = panelShown ? panelBox : null;
+  const placePanel = useCallback(() => {
     const el = panelRef.current;
-    if (el && (el.offsetWidth !== panelSize.w || el.offsetHeight !== panelSize.h)) setPanelSize({ w: el.offsetWidth, h: el.offsetHeight });
-  });
+    const frameEl = boxRef.current;
+    const card = panelCardBox.current;
+    if (!el || !frameEl || !card) return;
+    // The photo not shown (the page kept behind another dashboard page): neither is its panel.
+    if (!frameEl.offsetParent) {
+      el.style.visibility = 'hidden';
+      return;
+    }
+    const r = frameEl.getBoundingClientRect();
+    const x0 = r.left + frameEl.clientLeft;
+    const y0 = r.top + frameEl.clientTop;
+    const onPage = { left: x0 + card.left, right: x0 + card.right, top: y0 + card.top, bottom: y0 + card.bottom };
+    const at = panelPlace(onPage, { left: r.left, right: r.right, top: 0, bottom: window.innerHeight }, { w: el.offsetWidth, h: el.offsetHeight }, PANEL_GAP);
+    el.style.left = `${at.x}px`;
+    el.style.top = `${at.y}px`;
+    // Its card scrolled out of the window: the panel waits for it.
+    el.style.visibility = onPage.bottom < 0 || onPage.top > window.innerHeight ? 'hidden' : 'visible';
+  }, []);
+  useLayoutEffect(placePanel);
+  useEffect(() => {
+    if (!panelShown) return;
+    const el = panelRef.current;
+    const ro = el ? new ResizeObserver(placePanel) : null;
+    if (el) ro!.observe(el);
+    window.addEventListener('scroll', placePanel, true);
+    window.addEventListener('resize', placePanel);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('scroll', placePanel, true);
+      window.removeEventListener('resize', placePanel);
+    };
+  }, [panelShown, placePanel]);
   const zoomBy = (factor: number) => setView((cur) => zoomAt(cur, frame, factor, frame.boxW / 2, frame.boxH / 2));
 
   // A card selected off screen (from the table) comes to the middle.
@@ -388,26 +418,27 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
           )}
         </svg>
       </div>
-      {/* The panel of the card under the pointer, or of the selected one, beside it. */}
-      {panelCard && panelAt && (
+      {/* The panel of the selected card, or of the card under the pointer, beside it (data-portal: it floats like
+          Mantine's dropdowns, dashboard.css, and a press in it isn't "outside"). Under dialogs (200) and dropdowns. */}
+      {panelShown &&
+        createPortal(
         <Box
           ref={panelRef}
-          pos="absolute"
-          left={panelAt.x}
-          top={panelAt.y}
-          style={{ zIndex: 2, cursor: 'default', lineHeight: 'normal' }}
+          data-portal="true"
+          style={{ position: 'fixed', left: 0, top: 0, visibility: 'hidden', zIndex: 150, cursor: 'default', lineHeight: 'normal' }}
           onPointerEnter={panelStay}
           onPointerLeave={() => panelLater(null, PANEL_CLOSE_MS)}
           onPointerDown={(e) => {
             // Not a drag of the photo; using the panel pins it.
             e.stopPropagation();
-            if (panelCard.id !== selected) onSelect(panelCard.id!);
+            if (panelCard!.id !== selected) onSelect(panelCard!.id!);
           }}
           onClick={(e) => e.stopPropagation()}
         >
-          {panel!(panelCard.id!, panelCard.id === selected)}
-        </Box>
-      )}
+          {panel!(panelCard!.id!, panelCard!.id === selected)}
+        </Box>,
+          document.body,
+        )}
       {/* The wheel turned without the key: how to zoom (it fades away; clicks go through). */}
       <Center pos="absolute" inset={0} style={{ background: 'rgba(0, 0, 0, 0.45)', pointerEvents: 'none', opacity: hint ? 1 : 0, transition: 'opacity 200ms' }}>
         <Text c="white" fw={600} size="lg" ta="center" px="md">
