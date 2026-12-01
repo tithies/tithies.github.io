@@ -122,7 +122,8 @@ The export is reusable by other pages: `src/lib/export/` (export list, dialog, p
 3. **Review.** The photo shows numbered outlines (Ctrl and the mouse wheel, or + and −, zoom in; dragging moves the photo; **Fit** shows all of it; the wheel alone scrolls the page; **O** or the eye button hides the outlines, to see the cards themselves), and the table one row per card: violet while being read, green when sure, orange to review (**Next to review**, key N), red when not recognized, blue once you corrected it. An orange or red row says why: *Not sure it's this card* (its tooltip names the other close cards, and **Pick card or print** offers them), or its print to pick.
    - **Pick print**: the prints with the same artwork first (they differ only by the set symbol, the collector line at the bottom and stamps), then every print of that card, then any card: type words of its name, set code, set name or number, in any order (`sol ring mkc`).
    - **Language** and **finish** per row: only the finishes the print exists in, and a print that exists only in foil (or etched) starts so.
-   - **Not a card** leaves a row out (the same button puts it back).
+   - Point at a card on the photo to see it large, beside the print it's taken for, and change it there; a click keeps its panel open (Esc closes it).
+   - The trash button deletes a card (not a card, or found twice): it's gone from the photo and the list.
    - Drag the corners of the selected card to **fix its outline**, or **Add a missed card** (key A) by clicking its 4 corners: the card is named and checked again.
 4. **Add N cards to Moxfield…** (it asks first while cards are still being read or need a look) opens the export dialog (see *Exporting to Moxfield* above): a new or existing binder, or the collection, of the account logged in on Moxfield. Cards are added Near Mint, each in its language, with their exact set, collector number and finish; copies of the same print, finish and language become one line with a quantity. Exported rows are marked **Sent** and aren't sent again.
 
@@ -132,7 +133,7 @@ The export is reusable by other pages: `src/lib/export/` (export list, dialog, p
 - **The language:** the card's own words (type line, rules text), its script (Japanese, Korean, Russian, Chinese), the bottom line's language code, or its printed name; English when nothing is readable.
 - On 33 test photos (199 cards): 98.5 % of the cards named right, 91.5 % of the prints; no English card read as another language.
 
-**Kept until cleared.** The scan (photos, cards, corrections) stays in the browser until **Clear scan**, so a reload loses nothing. Settings → Stored data lists it as *Scanner photos*. The Scanner runs in one tab at a time: another tab waits, and takes over when the first one closes.
+**Kept until cleared.** The scan (photos, cards, corrections) stays in the browser until **Clear scan**, so a reload loses nothing. Settings → Stored data lists it as *Scanner photos*. The Scanner runs in one tab at a time: another tab shows the same scan as it goes, without changing it, and takes over when the first one closes.
 
 **Limits** (the Scanner page lists them too: hover *Known limitations* by its title).
 - Foil isn't detected: set it per row.

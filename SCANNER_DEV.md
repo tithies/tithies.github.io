@@ -6,15 +6,16 @@
 
 ---
 
-## 1. Where it stands (2026-11-30)
+## 1. Where it stands (2026-12-01)
 
 **Built** (on master):
 - **The Scanner page** (`dashboard.html#/collection/scanner`; hidden from the menu for now, by the user's choice):
   - photos in, one row per card (name, print, language, finish);
-  - the user's corrections;
+  - the user's corrections, in the table or in a card's panel beside it on the photo;
   - the cards exported to a Moxfield binder or collection;
   - the scan kept in IndexedDB until cleared;
-  - the scan goes on behind the dashboard's other pages, shown in the menu's "Running" list.
+  - the scan goes on behind the dashboard's other pages, shown in the menu's "Running" list;
+  - a second tab shows the same scan as it goes, without changing it.
 - **The developer page** (`#/collection/scanner/dev`, not in the menu):
   - dropped model and index files;
   - "Only my prints": the every-print index limited to the current account's prints;
@@ -146,7 +147,7 @@
 - **On the developer page:** the check's result is its own method (`dino-pad-cls+check`), so the scores table shows before and after; "Copy results JSON" has how each card was decided and the time of each step.
 - **The same rules as the trainer** (`trainer/verify.py`): `tests/fixtures/scanner-check` holds real cards read and decided there (`cases.json` from `python -m trainer verify fixture`, `names.json` from `verify names`). The page's rules must read the same boxes and decide the same.
 
-**The Scanner page** (`ui/ScanPage.tsx`, `ui/useScanner.ts`, `ui/ScanTable.tsx`, `ui/ScanPrintPicker.tsx`, `scan-session.ts`, `scan-queue.ts`, `scan-export.ts`, `scan-progress.ts`):
+**The Scanner page** (`ui/ScanPage.tsx`, `ui/useScanner.ts`, `ui/ScanTable.tsx`, `ui/ScanCardPanel.tsx`, `ui/ScanCardParts.tsx`, `ui/ScanWatch.tsx`, `ui/PhotoStrip.tsx`, `ui/ScanHeader.tsx`, `ui/ScanPrintPicker.tsx`, `scan-session.ts`, `scan-queue.ts`, `scan-export.ts`, `scan-progress.ts`):
 - **Until it's ready** (`ScannerSetup`), the Scanner takes the whole page, centred: "Getting the Scanner ready…" (about 6–8 s on each visit), the one-time download ("Get the Scanner", then its progress), or what went wrong with "Reload". The ready line says "Ready · knows every card up to 28 November 2026" (the time it took in its tooltip).
 - **No technical words** (the user's rule): the page, the menu's "Running" entry and Settings never say model, AI, GPU, index or Hugging Face; errors say what to do, and their details go to the console (`useScanner`).
 - **Files** (`useScanner`, the published files only):
@@ -154,8 +155,10 @@
   - a new index alone downloads by itself ("adding the newest cards…") and is swapped in between jobs; new models wait for "Update";
 - **The session** (`tithies-scanner` → `scanPhotos`, since the database's version 4), one row per photo:
   - the photo file itself;
-  - its cards: quad in full-resolution pixels, cut-out as WebP (an ImageBitmap can't be stored), the search's top 20, the check (without its text lines), the user's corrections (`edit`), when sent.
+  - its cards: quad in full-resolution pixels, cut-out as WebP (an ImageBitmap can't be stored), the search's top 20, the check (without its text lines), the user's corrections (`edit`), when sent;
+  - `lastN`, the highest number its cards have had: a deleted card's number isn't given again (a missed card added after deleting card 4 of 4 is 5).
   - It stays until "Clear scan". Settings → Stored data lists it as "Scanner photos" (its own group); Remove all data clears it too.
+  - **Deleting a card** (the trash button of its row or its panel, "Delete: not a card, or found twice") removes it from the photo and the list at once, with no undo (the user's choice, 2026-12-01). The other cards keep their numbers. A card deleted while it's named again stays deleted (`putSessionCard` gives null), and one not checked yet is passed over (`checkPhotos`' `skip` per card). Until then the button only marked it "Not a card" (`edit.removed`, greyed, "Put back"): the database's version 6 deleted those cards (none were in the user's scan).
 - **Every card is read** (print and language), when the OCR files are installed. A card whose language can't be read is English; the user changes it per row.
 - **Job order** (`scan-queue.ts`), one engine job at a time:
   - every queued photo is found and named first, so its rows show at once;
@@ -166,7 +169,7 @@
   - The photo stays queued, or its cards still to check, for when the page comes back.
   - A call to the engine or the search worker after it was closed fails at once (`ClosedError`): a terminated worker would never answer.
   - The install read again from storage keeps its object when it's the same install, so the open index isn't reopened under a running search. That reopening was the stall after coming back to the page.
-- **One tab at a time:** a Web Lock (`tithies-scanner-page`). Another tab shows a notice, and takes over when the first one closes.
+- **One tab runs it:** a Web Lock (`tithies-scanner-page`), so two tabs never scan the same session. Another tab watches (`ScanWatch`, the user's choice, 2026-12-01): the same scan read live from IndexedDB (Dexie's live queries see the other tab's writes), its progress from `scanActivity` (whose `photoIds` say which photos are being worked on), the cards' colours from the stored install (`hasOcr`). It starts no engine and changes nothing: no adding, no edits, no Clear scan or export, no corners; the panel and the table are read-only, with a note saying the Scanner runs in another tab. It takes over when the other tab closes (about 8 s to get ready).
 - **Behind the other pages** (`Layout.tsx`): once visited, the page stays mounted (hidden) while another dashboard page is shown, through an account switch too; its route itself renders nothing.
   - Its work, engine and lock go on; its dialogs close and its keys stop while hidden.
   - A minute after its work is done with another page shown (`onIdleAway`), it closes and frees the GPU; coming back starts it again (about 8 s).
@@ -185,10 +188,13 @@
   - **orange:** to review ("Next to review", N). The row says why (`nameDoubt` in `scan-export.ts`): "Not sure it's this card" when the name itself is unsure (its tooltip names the next close cards, and the picker offers them under "Other cards it may be", the button then saying "Pick card or print"), "Name read on the card" from the name line, or the print column's "Unsure: check the print" (its tooltip says why: the picture only, a promo or List twin, a small card) or "Unsure: pick the print"; the number's tooltip says it too;
   - **red:** not recognized;
   - **blue:** corrected by the user.
-- **"Known limitations"** (`KnownLimits` in `ScanPage.tsx`), in red by the title: on hover, the README's limits in plain words (promo-stamped and The List's prints, foil, small or covered cards). Keep both lists the same.
+- **"Known limitations"** (`KnownLimits` in `ScanHeader.tsx`), in red by the title: on hover, the README's limits in plain words (promo-stamped and The List's prints, foil, small or covered cards). Keep both lists the same.
 - **Corrections are final:** a check or a re-naming saves a card with its current corrections (`updateSessionCard`, `putSessionCard`, in transactions).
 - **The photo** (`ui/LabelEditor.tsx`, `ui/photo-view.ts`, both pages) works like a map: a frame as tall as the photo at the page's width, at most 70 % of the window; "Fit" shows the whole photo; Ctrl (⌘ on a Mac) and the mouse wheel zoom around the pointer, a trackpad's pinch too (the browser's own zoom is held back); the wheel alone scrolls the page and shows "Hold Ctrl and use the mouse wheel to zoom" on the photo for 1.5 s; dragging moves it (a press that moves under 4 px stays a click); − and + zoom ×1.5 around the middle, up to 8 times the fit. A card selected off screen (from the table) comes to the middle. O, or the eye button by the zoom buttons, hides the outlines, numbers and corners to see the cards themselves ("Outlines hidden · O shows them"; adding a missed card shows them again; only while the photo is on screen).
 - **Outlines:** a dragged corner, or a missed card's 4 corners (A), load the photo at full resolution, then `nameQuads` and `checkCard`. A moved outline is drawn where it was dropped at once (`moved`), with the spinning ring, until the card is saved again.
+- **A card's panel** (`ScanCardPanel`, LabelEditor's `panel`): pointing at a card for 200 ms shows its panel beside it (to its right, else its left, else against the frame's side with more room: `panelPlace` in `photo-view.ts`), following the zoom and pan. It shows the card as it is in the photo, large, beside the print it's taken for, then what its row says: the print line with "Pick print", the language, the finish, Delete. Moving onto it keeps it (it closes 300 ms after the pointer left both); a press in it selects the card, which pins it until the photo is clicked or Esc. It hides while a corner or the photo is dragged, while adding a card, and with the outlines hidden. The polygons' own tooltip is off there. A row under the pointer in the table tints its card on the photo (`highlighted`); the row and the panel share `ScanCardParts.tsx`.
+- **Cut-outs upright:** the stored cut-out follows its corners' order (the short side on top), so a card the search matched turned (`result.turned`, upside down in the photo) is drawn turned back (CSS, `Cutout`); the table's cut-out shows large on hover. 44 of the 145 cards of the user's scan were turned.
+- **Picture addresses** (`ui/blob-urls.ts`): one object URL per photo id, and per cut-out by its photo, number and corners (`cutKey`), freed when they're gone. Keyed by Blob before, a photo read back from storage (each card's save) got a new address: the photo reset its zoom, and each address held a copy until the page went.
 - **Pick print:** the same-art candidates first (from the top 20, a group only from two up), then every other print of that name in the index with the chosen one first, then any card (`pickerPrints` in `scan-export.ts`). The chosen print is always shown. The card search (`print-search.ts`, also the labels table's) takes words of the name, set code, set name, number, language or face in any order, each starting a word; names starting with the first word first, then shorter names.
 - **Export:**
   - **items:** one per listed card not sent yet: `cardId` empty (Moxfield's CSV import finds the print by set and number), the row's language, `printLang` the print's own (English for almost all), note "Scanned"; the export merges the same print, finish and language;
@@ -239,7 +245,7 @@
 | `engine/visual-pool.ts`, `engine/visual.worker.ts` | The visual check's workers (blob: workers of the sandbox, each with its own OpenCV.js) |
 | `engine/ort.ts` | The onnxruntime-web build the engine uses (JSEP WebGPU) |
 | `scan-activity.ts` | The Scanner's entry in the menu's "Running" list |
-| `ui/` | The Scanner page (`ScanPage`, `useScanner`, `ScanTable`, `ScanPrintPicker`); the developer page (`ScannerPage`, `PhotoView`, `CardsTable`, `ResultsTable`, `LabelsTable`, `PrintPicker`); `LabelEditor` (the photo with its outlines and corners, zoomed by `photo-view.ts`) serves both |
+| `ui/` | The Scanner page (`ScanPage`, `useScanner`, `ScanTable`, `ScanCardPanel` and `ScanCardParts`, `PhotoStrip`, `ScanHeader`, `ScanPrintPicker`, `blob-urls`; `ScanWatch` in a second tab); the developer page (`ScannerPage`, `PhotoView`, `CardsTable`, `ResultsTable`, `LabelsTable`, `PrintPicker`); `LabelEditor` (the photo with its outlines, corners and a card's panel, zoomed by `photo-view.ts`) serves both |
 
 ---
 

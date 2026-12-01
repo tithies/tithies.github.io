@@ -62,6 +62,12 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
   - each photo's state on its thumbnail (colour and icon), one progress bar in two steps with the photo count, a warning before adding cards still being read or to review;
   - the photo zooms like a map (Ctrl and the wheel, dragging, Fit, − and +), O hides the outlines, a moved corner stays where it's dropped;
   - "Known limitations" in red by the title (promo and List prints, foil, small or covered cards).
+- **The page, second round** (2026-12-01, SCANNER_DEV §2):
+  - deleting a card deletes it (its row and outline go, its number isn't given again);
+  - pointing at a card on the photo shows its panel beside it, the card large beside the print it's taken for, with what its row changes; a click pins it;
+  - cut-outs are upright, and the zoom no longer resets when a card finishes;
+  - a second tab shows the same scan as it goes (it takes over when the first closes).
+  - **Decided with the user:** delete at once, with no undo and no confirmation; the cards once marked "Not a card" deleted too (the database's version 6); the second tab only watches.
 
 ---
 
