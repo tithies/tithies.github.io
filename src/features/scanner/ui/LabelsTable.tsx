@@ -1,9 +1,9 @@
-import { ActionIcon, Badge, Button, Checkbox, Group, Popover, Stack, Table, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Badge, Button, Checkbox, Group, NativeSelect, Popover, Stack, Table, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconRotate2, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { CardThumb } from '@/lib/ui/CardThumb';
 import { scryfallImage } from '@/lib/f2f/links';
-import type { CardMatchView, LabelCard } from '../labels';
+import type { CardMatchView, LabelCard, LabelFinish } from '../labels';
 import type { PrintInfo } from '../reference';
 import { BitmapCanvas } from './BitmapCanvas';
 import { PrintPicker } from './PrintPicker';
@@ -24,6 +24,13 @@ export interface LabelsTableProps {
 }
 
 const thumb = (c: Pick<LabelCard, 'scryfallId' | 'back'>, size: 'small' | 'normal') => (c.scryfallId ? scryfallImage(c.scryfallId, size, c.back ? 'back' : 'front') : null);
+
+const FINISH_CHOICES = [
+  { value: '', label: '—' },
+  { value: 'nonfoil', label: 'Non-foil' },
+  { value: 'foil', label: 'Foil' },
+  { value: 'etched', label: 'Etched' },
+];
 
 /** The print as label fields (chosen by a person: checked, and kept when the corners move). */
 export const printPatch = (p: Pick<PrintInfo, 'name' | 'set' | 'cn' | 'scryfallId' | 'back'>): Partial<LabelCard> => ({
@@ -87,6 +94,11 @@ export function LabelsTable({ cards, matches, colorOf, prints, selected, onSelec
           <Table.Th>Other print</Table.Th>
           <Table.Th>Checked</Table.Th>
           <Table.Th>Mostly hidden</Table.Th>
+          <Table.Th>
+            <Tooltip label="As seen on the real card. F toggles foil on the selected card. — means not labelled for finish." withinPortal>
+              <span>Finish (F)</span>
+            </Tooltip>
+          </Table.Th>
           <Table.Th />
         </Table.Tr>
       </Table.Thead>
@@ -177,6 +189,16 @@ export function LabelsTable({ cards, matches, colorOf, prints, selected, onSelec
               </Table.Td>
               <Table.Td onClick={(e) => e.stopPropagation()}>
                 <Checkbox size="xs" checked={!!c.hidden} onChange={(e) => onChange(id, { hidden: e.currentTarget.checked || undefined })} />
+              </Table.Td>
+              <Table.Td onClick={(e) => e.stopPropagation()}>
+                <NativeSelect
+                  size="xs"
+                  w={92}
+                  aria-label="Finish"
+                  data={FINISH_CHOICES}
+                  value={c.finish ?? ''}
+                  onChange={(e) => onChange(id, { finish: (e.currentTarget.value || undefined) as LabelFinish | undefined })}
+                />
               </Table.Td>
               <Table.Td onClick={(e) => e.stopPropagation()}>
                 <Group gap={2} wrap="nowrap">

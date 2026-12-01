@@ -5,7 +5,8 @@
  * Format 2 (written by the labelling mode):
  *   { "IMG_0001.jpg": { "width": 4000, "height": 3000, "checked": true, "cards": [
  *       { "name": "Sol Ring", "set": "cmm", "cn": "410", "scryfallId": "…", "back": false,
- *         "quad": [[x, y], [x, y], [x, y], [x, y]], "hidden": false, "checked": true, "manual": true } ] } }
+ *         "quad": [[x, y], [x, y], [x, y], [x, y]], "hidden": false, "checked": true, "manual": true,
+ *         "finish": "foil" } ] } }
  * - checked: a person looked at this card, its corners and its print.
  * - manual: its print was given by a person (or came from a format-1 file); it counts when
  *   scoring even before its corners are checked, and moving its corners keeps it.
@@ -13,6 +14,8 @@
  *   shows it), clockwise from the card's own top-left, so a cut-out along them is upright.
  * - A fanned or covered card is outlined whole, where it lies; "hidden" marks one mostly covered:
  *   it is neither a miss nor an extra shape when scoring, and not a recognition pair.
+ * - finish: the card's finish as a person saw it (nonfoil, foil or etched); absent when not
+ *   labelled for finish (older labels), so absent isn't non-foil.
  * Format 1 (still read): { "IMG_0001.jpg": [{ "name": "Sol Ring", "set": "cmm", "cn": "410" }] }.
  */
 import type { Point, Quad } from './geometry';
@@ -32,9 +35,15 @@ export interface LabelCard {
   checked?: boolean;
   /** The print was given by a person (or an older labels file): moving the corners keeps it. */
   manual?: boolean;
+  /** The finish a person saw; absent: not labelled for finish (not non-foil). */
+  finish?: LabelFinish;
   /** Stable id while editing (not written to the file). */
   id?: string;
 }
+
+export const LABEL_FINISHES = ['nonfoil', 'foil', 'etched'] as const;
+export type LabelFinish = (typeof LABEL_FINISHES)[number];
+const isFinish = (v: unknown): v is LabelFinish => LABEL_FINISHES.includes(v as LabelFinish);
 
 export interface PhotoLabels {
   /** Full-resolution size, orientation applied. */
@@ -69,6 +78,10 @@ function readCard(c: unknown, where: string, oldFormat: boolean): LabelCard {
   if (quad) card.quad = quad;
   if (r.hidden) card.hidden = true;
   if (r.checked) card.checked = true;
+  if (r.finish !== undefined && r.finish !== null) {
+    if (!isFinish(r.finish)) throw new Error(`labels.json: ${where} has a "finish" that isn't nonfoil, foil or etched`);
+    card.finish = r.finish;
+  }
   // Prints in an older file, or given or checked by a person, are kept when the corners move.
   if (oldFormat || r.manual || card.checked) card.manual = true;
   return card;
@@ -116,6 +129,7 @@ export function serializeLabels(labels: Labels): string {
         ...(c.hidden ? { hidden: true } : {}),
         ...(c.checked ? { checked: true } : {}),
         ...(c.manual ? { manual: true } : {}),
+        ...(c.finish ? { finish: c.finish } : {}),
       })),
     };
   }

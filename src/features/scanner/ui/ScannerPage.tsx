@@ -661,6 +661,9 @@ export function ScannerPage() {
         e.preventDefault();
         deleteLabel(labelSel);
       } else if (e.key === 'n' || e.key === 'N') nextUnchecked();
+      else if ((e.key === 'f' || e.key === 'F') && labelSel && shownFile)
+        // Foil on the selected card, or back to non-foil.
+        editCards(shownFile, (cards) => cards.map((c) => (c.id === labelSel ? { ...c, finish: c.finish === 'foil' ? 'nonfoil' : 'foil' } : c)));
       else return;
       e.preventDefault();
     };

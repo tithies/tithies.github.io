@@ -51,6 +51,17 @@ describe('label files', () => {
     expect(parseLabels(fromOld)['b.jpg'].cards[0].checked).toBeUndefined();
   });
 
+  it('keeps the finish a person labelled, and leaves it out when not labelled', () => {
+    const text = serializeLabels({ 'a.jpg': { cards: [{ name: 'Opt', quad: quad(0, 0), finish: 'foil' }, { name: 'Island', quad: quad(0, 0) }] } });
+    const cards = JSON.parse(text)['a.jpg'].cards;
+    expect(cards[0].finish).toBe('foil');
+    expect('finish' in cards[1]).toBe(false);
+    const back = parseLabels(text)['a.jpg'].cards;
+    expect(back[0].finish).toBe('foil');
+    expect(back[1].finish).toBeUndefined();
+    expect(() => parseLabels('{"a.jpg":{"cards":[{"name":"Opt","finish":"shiny"}]}}')).toThrow();
+  });
+
   it('counts a photo checked once every card is, with corners unless mostly hidden', () => {
     expect(photoChecked({ cards: [{ name: 'A', checked: true, quad: quad(0, 0) }, { name: 'B', checked: true, hidden: true }] })).toBe(true);
     expect(photoChecked({ cards: [{ name: 'A', checked: true }] })).toBe(false);
