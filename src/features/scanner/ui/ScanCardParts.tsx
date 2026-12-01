@@ -5,13 +5,13 @@
  * buttons.
  */
 import { ActionIcon, Badge, Box, Button, HoverCard, Image, Loader, Select, Stack, Text, Tooltip } from '@mantine/core';
-import { IconTrash } from '@tabler/icons-react';
+import { IconHandClick, IconTrash } from '@tabler/icons-react';
 import type { CSSProperties } from 'react';
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { finishLabel } from '@/lib/format';
 import { ScryfallText } from '@/lib/ui/ScryfallLink';
-import { cardFinish, cardLang, chosenPrint, finishesOf, nameDoubt, printDoubt, sameArtPrints, type CardStatus } from '../scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, nameDoubt, printDoubt, sameArtPrints, type CardStatus } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard } from '../scan-session';
 
@@ -179,21 +179,47 @@ export function CardName({ c }: { c: StoredCard }) {
   );
 }
 
-/** How the print was found, and "Pick print" (none when read-only). */
+/**
+ * How the print was found, and "Pick print" (none when read-only). When the card is orange or red, the button is what
+ * to do next: filled in the card's colour, larger, saying "Pick the right card" or "Pick the right print".
+ */
 export function PrintHow({ c, checking, onPickPrint }: { c: StoredCard; checking: Checking; onPickPrint?: () => void }) {
   const how = printHow(c, checking);
   const same = sameArtPrints(c).length;
+  const status = cardStatus(c, { checking: checking !== 'off' });
+  const ask = status === 'review' || status === 'unknown';
+  // The card itself may be wrong (not only its print): its picture matched it only a little, or its name was read.
+  const cardInDoubt = !!nameDoubt(c) || (!!c.check?.name && c.check.name.how !== 'code');
+  const label = ask
+    ? cardInDoubt
+      ? 'Pick the right card'
+      : same > 1
+        ? `Pick the right print (${same} with this art)`
+        : 'Pick the right print'
+    : nameDoubt(c)
+      ? 'Pick card or print'
+      : same > 1
+        ? `Pick print (${same} with this art)`
+        : 'Pick print';
   return (
-    <Stack gap={2} align="flex-start">
+    <Stack gap={ask ? 4 : 2} align="flex-start">
       <Tooltip label={how.detail} disabled={!how.detail} multiline w={320} withinPortal>
         <Text size="xs" c={how.color}>
           {how.text}
         </Text>
       </Tooltip>
       {onPickPrint && (
-        <Button size="compact-xs" variant="light" onClick={onPickPrint}>
-          {nameDoubt(c) ? 'Pick card or print' : same > 1 ? `Pick print (${same} with this art)` : 'Pick print'}
-        </Button>
+        <Tooltip label="The one it's taken for is outlined: pick it if it's right. The card then turns blue." disabled={!ask} multiline w={280} withinPortal>
+          <Button
+            size={ask ? 'xs' : 'compact-xs'}
+            variant={ask ? 'filled' : 'light'}
+            color={ask ? STATUS_COLOR[status] : undefined}
+            leftSection={ask ? <IconHandClick size={16} /> : undefined}
+            onClick={onPickPrint}
+          >
+            {label}
+          </Button>
+        </Tooltip>
       )}
     </Stack>
   );
