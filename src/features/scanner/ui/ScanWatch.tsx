@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { longDate } from '@/lib/format';
 import { JobProgress } from '@/lib/ui/JobProgress';
 import type { LabelCard } from '../labels';
-import { hasOcr, installedFiles } from '../published';
+import { hasMarks, hasOcr, installedFiles } from '../published';
+import { setMarksRecheck } from '../scan-queue';
 import { readScanActivity, scanActivityText } from '../scan-activity';
 import { cardStatus, chosenPrint } from '../scan-export';
 import { photoSummary } from '../scan-progress';
@@ -29,6 +30,9 @@ export function ScanWatch({ visible }: { visible: boolean }) {
   const activity = useLiveQuery(readScanActivity, []) ?? null;
   const installed = useLiveQuery(installedFiles, []) ?? null;
   const checkable = !!installed && hasOcr(installed);
+  const marks = !!installed && hasMarks(installed);
+  // The same cards still to read as the tab that works (scan-queue.ts needsCheck).
+  setMarksRecheck(checkable && marks);
   const urlOf = useBlobUrls(photos);
   const [shownId, setShownId] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -85,6 +89,7 @@ export function ScanWatch({ visible }: { visible: boolean }) {
   return (
     <Stack style={visible ? undefined : { display: 'none' }}>
       <ScanHeader
+        marks={marks}
         aside={
           installed && (
             <Text size="xs" c="dimmed">

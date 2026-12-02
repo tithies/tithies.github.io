@@ -615,6 +615,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   return (
     <Stack style={visible ? undefined : { display: 'none' }}>
       <ScanHeader
+        marks={!!rt.textModels?.hasMarks}
         aside={
           <Tooltip label={`Ready ${((rt.readyIn ?? 0) / 1000).toFixed(1)} s after opening`} disabled={rt.readyIn === null}>
             <Text size="xs" c="dimmed">
