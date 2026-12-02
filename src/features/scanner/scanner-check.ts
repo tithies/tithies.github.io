@@ -10,8 +10,8 @@ import type { ScannerEngine } from './engine-client';
 import type { Quad } from './geometry';
 import { boxesWhere, languageOf, linesOf, otherScripts, stageFirst, type LanguageResult, type TextState } from './language';
 import type { CardMatch, MethodResult } from './pipeline';
-import { checkName, nameFirst, type NameDecision } from './name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, finishOf, MAX_PICTURES, printed, type Finish, type FinishHow, type PrintDecision } from './print-check';
+import { checkName, nameFirst, nameSure, type NameDecision } from './name-check';
+import { afterVisual, beforeVisual, bottomSeen, candidates, finishOf, marksMatter, MAX_PICTURES, printed, type Finish, type FinishHow, type PrintDecision } from './print-check';
 import type { MarksRead, TextLineRead, TextModelName } from './protocol';
 import { ensureFile, hasMarks, hasOcr, MARKS_ROLE, type Installed, type OcrRole } from './published';
 import { CHECK_VERSION } from './scan-queue';
@@ -38,6 +38,8 @@ export interface CardCheck {
   finish?: { finish: Finish | null; how: FinishHow };
   /** CHECK_VERSION when the marks model was there to try. */
   v?: number;
+  /** The marks weren't read: nothing about the card could depend on them (print-check.ts marksMatter). */
+  marksSkipped?: boolean;
   language?: LanguageResult;
   /** Lines read with the Latin recognizer (for the page and the results JSON). */
   lines?: TextLineRead[];
@@ -200,16 +202,21 @@ export async function checkCard(
     let marks: MarksRead | null = null;
     if (models.hasMarks) {
       check.v = CHECK_VERSION;
-      if (await models.ensureMarks()) {
-        try {
-          const { ms: _ms, ...m } = await engine.call({ type: 'readMarks', detailId });
-          marks = m;
-        } catch (e) {
-          console.error('Scanner: reading the marks failed', e);
+      if (!marksMatter(hits, nameSure(hits))) {
+        // A sure name, the only print with its artwork, its finish not in doubt: the same decisions without them.
+        check.marksSkipped = true;
+      } else {
+        if (await models.ensureMarks()) {
+          try {
+            const { ms: _ms, ...m } = await engine.call({ type: 'readMarks', detailId });
+            marks = m;
+          } catch (e) {
+            console.error('Scanner: reading the marks failed', e);
+          }
         }
+        check.marks = marks;
+        lap('marks');
       }
-      check.marks = marks;
-      lap('marks');
     }
     await models.ensure('det');
     await models.ensure('latin');

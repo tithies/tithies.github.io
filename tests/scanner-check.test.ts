@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { bottomCode, boxesWhere, languageOf, linesOf, nearCode, scriptOf, similarity, stageFirst, type OtherReading, type TextState } from '@/features/scanner/language';
 import type { CardMatch } from '@/features/scanner/pipeline';
 import { checkName, nameByCode, nameByLine, nameFirst, nameSure } from '@/features/scanner/name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, digits, finishOf, printed, readBottom } from '@/features/scanner/print-check';
+import { afterVisual, beforeVisual, bottomSeen, candidates, digits, finishOf, marksMatter, printed, readBottom } from '@/features/scanner/print-check';
 import type { MarksRead, TextBoxGeo } from '@/features/scanner/protocol';
 
 // Written by the trainer from real readings: python -m trainer verify fixture --out tests/fixtures/scanner-check.
@@ -110,6 +110,25 @@ describe('phase 3 rules decide as the trainer does', () => {
       const { lineSeen } = bottomSeen((cands.length ? cands : [0]).map((i) => hits[i]), linesOf(state));
       const got = finishOf(hits[c.print!.pick], c.print!.marks, lineSeen);
       if (got.finish !== c.finish.finish || got.how !== c.finish.how) diff.push(`${label(c)}: ${got.finish} (${got.how}) instead of ${c.finish.finish} (${c.finish.how})`);
+    }
+    expect(diff).toEqual([]);
+  });
+
+  it('skips the marks only where they change nothing: the same print and finish without them', async () => {
+    const skipped = cases.filter((c) => c.print?.marks && !marksMatter(c.print.hits, nameSure(c.print.hits)));
+    expect(skipped.length).toBeGreaterThan(3);
+    const diff: string[] = [];
+    for (const c of skipped) {
+      const { state, readLatin } = staged(c);
+      await readLatin(c.first);
+      const hits = c.print!.hits;
+      const b = beforeVisual(hits, linesOf(state), null);
+      const d = b.decided ?? afterVisual(b.pool, b.narrowed, c.print!.used, c.print!.visual, b.read, b);
+      if (d.pick !== c.print!.pick || d.how !== c.print!.how) diff.push(`${label(c)}: ${d.pick} (${d.how}) without the marks, ${c.print!.pick} (${c.print!.how}) with`);
+      const cands = candidates(hits);
+      const { lineSeen } = bottomSeen((cands.length ? cands : [0]).map((i) => hits[i]), linesOf(state));
+      const f = finishOf(hits[d.pick], null, lineSeen);
+      if (c.finish && (f.finish !== c.finish.finish || f.how !== c.finish.how)) diff.push(`${label(c)}: finish ${f.finish} (${f.how}) without the marks, ${c.finish.finish} (${c.finish.how}) with`);
     }
     expect(diff).toEqual([]);
   });

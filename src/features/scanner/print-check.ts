@@ -202,6 +202,19 @@ export function byMarks(hits: readonly CardMatch[], pool: readonly number[], mar
   return { kept: keep, used, conflict };
 }
 
+/**
+ * Whether the marks can change anything for a card; else their reading is skipped (about 0.2 s a card) and the card is
+ * decided the same. They matter when its name may change (not sure: the name read on the card could pick another), it
+ * has other same-art prints among the top 20, or its print is sold in several finishes and shows a foil mark (the ★
+ * line, the shooting star). `hits`: the search's top 20, with their prints' marks (unknown marks: read).
+ */
+export function marksMatter(hits: readonly CardMatch[], nameIsSure: boolean): boolean {
+  const top = hits[0];
+  if (!top || !nameIsSure || (top as Hit).marks === undefined) return true;
+  if (candidates(hits).length >= 2) return true;
+  return hitFinishes(top).length > 1 && !!(marksOf(top) & (MARK.line | MARK.shoot));
+}
+
 export type FinishHow = 'only finish' | '★ read' | '• read' | 'shooting star seen' | 'unread' | 'default';
 
 /** The copy's finish from its marks, for a print: null with 'unread' when the print is sold in several finishes and
