@@ -129,15 +129,16 @@ The export is reusable by other pages: `src/lib/export/` (export list, dialog, p
 
 **How it decides.**
 - **The card:** its picture against every print's (Scryfall's, about 105,000 pictures), with a model trained for it. When the picture isn't sure (a foil's shine, a toploader, a half-covered card), the card's own text can name another of the closest matches: its set code and collector number, or its name line. The row then says *Name read on the card*.
-- **The print among reprints with the same artwork:** the bottom line's set code and collector number when they're readable; otherwise a comparison with each candidate's picture picks the likeliest print, shown in orange (*Unsure: check the print*): it's usually right, but only the bottom line, or a clearly different frame, makes a print sure. When nothing decides, the row says *Unsure: pick the print*.
+- **The print among reprints with the same artwork:** the bottom line's set code and collector number when they're readable; what the card shows that its twins don't: a promo pack's stamp, a prerelease date stamp, a serial number, The List's icon (*Told apart by its marks*); otherwise a comparison with each candidate's picture picks the likeliest print, shown in orange (*Unsure: check the print*): it's usually right, but only the bottom line, the card's marks, or a clearly different frame, make a print sure. When nothing decides, the row says *Unsure: pick the print*.
+- **The finish:** the ★ (foil) or • (non-foil) on the bottom line of cards since 2014, and the shooting star of some older foils. When a card's ★ can't be read (a finger or another card over it, a small card), it says *Unsure: check the finish*.
 - **The language:** the card's own words (type line, rules text), its script (Japanese, Korean, Russian, Chinese), the bottom line's language code, or its printed name; English when nothing is readable.
-- On 33 test photos (199 cards): 98.5 % of the cards named right, 91.5 % of the prints; no English card read as another language.
+- On 33 test photos (199 cards): 98.5 % of the cards named right, 95 % of the prints; no English card read as another language.
 
 **Kept until cleared.** The scan (photos, cards, corrections) stays in the browser until **Clear scan**, so a reload loses nothing. Settings → Stored data lists it as *Scanner photos*. The Scanner runs in one tab at a time: another tab shows the same scan as it goes, without changing it, and takes over when the first one closes.
 
 **Limits** (the Scanner page lists them too: hover *Known limitations* by its title).
-- Foil isn't detected: set it per row.
-- Promo-stamped prints and The List's prints are often taken for the regular print: pick them.
+- Foil is read from the ★ on cards since 2014 and from the shooting star on some older cards; on the others, set it per row.
+- Other promo stamps (store, event) and foil treatments of one card (halo, surge, galaxy) aren't told apart: pick the print.
 - Cards under about 400 px tall in the photo may get the wrong print; mostly covered cards may be missed or misnamed.
 
 The Scanner's developer page (`#/collection/scanner/dev`, not in the menu) has the labelling mode and the measurements: see `SCANNER_DEV.md`.

@@ -69,6 +69,10 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
   - a second tab shows the same scan as it goes (it takes over when the first closes);
   - a margin around the photo shows the corners of cards cut by its edge, and corners can be moved or placed there (the user chose a margin on every photo; Fit fills the frame with the photo, zooming out past it shows the margin).
   - **Decided with the user:** delete at once, with no undo and no confirmation; the cards once marked "Not a card" deleted too (the database's version 6); the second tab only watches.
+- **Part 2, first step — the marks: promo stamps, The List's icon and the foil marks** (2026-12-01 to 02, plan `let-s-do-the-promo-tender-panda`): a small trained model (`card-marks.onnx`, trainer `marks.py`, trained on the user's PC) reads the promo pack's stamp, a date stamp, a serial number, The List's icon, the bottom line's ★ or • and the shooting star; each print's marks are a new column of the prints file. On every labelled photo: prints right test 93.9 % (231/246, with 14 new photos of promo, List and foil cards), train 95.5 %; same-art cards shown sure test 86 → 128 of 158, train 64 → 129 of 179, none wrong; the finish on 47 labelled cards 39 right, 7 to review, none misread (SCANNER_DEV §1–3).
+  - **Decided with the user:** read the ★ (on cards since 2014) and the shooting star (the user's point: 7th Edition and retro-frame foils), no shine detector; the whole card, since stamps move (the user's point: older prerelease dates, sagas, classes, serial numbers); their own test photos (`photos/test-marks`, labelled with a new Finish choice); the scan's uncorrected cards read again once; a ★ or • that can't be read makes the card orange ("Unsure: check the finish").
+  - **Decided while measuring:** a mark counts only when a print left carries it; The List's icon absent, and the ★ or •, only when the bottom line itself was read (covered corners read as "no icon", a finger as a ★); the shooting star only when seen.
+  - **Published** by `python -m trainer refresh` on the PC (the user, when they choose): until then the page works as before.
 
 ---
 
@@ -86,8 +90,12 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is done, at `dashbo
 
 ### 2. Prints the check still misses
 
-Since 2026-11-30 a print chosen from the picture alone shows in orange below a 0.40 lead (SCANNER_DEV §2): green is right, but 104 of the 302 labelled same-art cards need a look, 89 of them already right. **Part 2, the user's plan (part 1, the colours, is done: see above): make those picks right, so they can be green again.** Each changes results, so each is measured in the trainer (`verify prints`) with the user's go:
-- **A stamp check for promo-stamped and The List's prints** (the special training, its own plan): the stamp sits in the art's bottom corner, The List's icon at the card's bottom left. A small model looking only there, trained on Scryfall's pictures of regular, promo and List versions (no labelled photos needed), on the PC. 8 of the 15 wrong-but-green prints were promo stamps, 1 The List.
+A print chosen from the picture alone shows in orange below a 0.40 lead (SCANNER_DEV §2). **Part 2, the user's plan: make those picks right, so they can be green again.** Its first step, the marks, is done (see above): 80 of the 337 labelled same-art cards are still to review (test 30, train 50), 59 of them right. Each step changes results, so each is measured in the trainer (`verify prints`) with the user's go:
+- **The marks, next:**
+  - **covered corners:** train with fingers and other cards over the corner (`pairs.photo_of` has them), so the model says "can't see" there instead of "no icon";
+  - **the shooting star** read 6 of 12 on real foils (Funeral Charm missed with the star clearly there): photos of real retro foils in the training, or more of their scans;
+  - **other stamps** (store, event, "Love your LGS") and foil treatments (halo, surge, galaxy) of the same collector line aren't told apart;
+  - **the finish:** 13–18 % of cards turn orange because their ★ or • isn't read (fingers, overlaps, small cards). If that's too many, the user may prefer them not orange.
 - **The copyright year:** "© 2024" on the bottom line's right part (not read today: the reader keeps its left part) tells M3C from C21 (Suffer the Past). Needs each set's release year on the page and in the trainer.
 - **Better bottom-line reading:** read the bottom band from the full-resolution photo, and try a slightly larger outline when nothing is read (Path of Ancestry reads "C 0423" from its labelled corners, nothing from the detector's).
 - **A print read beyond the 20 closest:** Path of Ancestry's print (CMM #423) isn't among them (lands have dozens of same-art prints); a set code and number read on the bottom line could take any print of that name.
@@ -117,6 +125,7 @@ Since 2026-11-30 a print chosen from the picture alone shows in orange below a 0
 ## Open decisions
 
 1. **Speed:** whether any of options B, C, E, F (section 1) is worth measuring.
-2. **Part 2 (section 2):** wanted, later, for promo-stamped and The List's prints above all; when to start, and in which order, is the user's call.
+2. **Part 2 (section 2):** its first step (the marks) is done; the next steps, and their order, are the user's call.
+3. **The finish's orange:** kept as chosen until the user sees how many cards it concerns in practice.
 
 **Prices** for token estimates: Opus 5.5 list prices, $20 per million output tokens, $5 per million cache writes, $0.20 per million cache reads. Actual billing depends on the plan.

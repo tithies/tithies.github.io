@@ -1,7 +1,7 @@
 # Scanner — development notes
 
 **Feature:** you add photos, and Tithies finds every Magic card in them: each card's outline (its 4 corners), the card, its print and its language. You correct the list, then add it to a Moxfield binder or collection.
-**Out of scope:** telling foil from non-foil in a photo. The finish defaults to the print's own (non-foil when it exists so) and you change it per row.
+**Foil:** read from the card's marks when the marks model is installed (section 2: the bottom line's ★ or •, the shooting star of some older foils), else the print's own finish (non-foil when it exists so); you change it per row. Telling foil by its shine is out of scope.
 **What's left:** `SCANNER_PLAN.md`, "Remaining work" (improvements only).
 
 ---
@@ -25,16 +25,23 @@
 - **Detection:** a trained detector (`card-detector.onnx`); the first classic passes and the pHash baseline were deleted on 2026-11-27, beaten by far.
 - **Recognition:** a fine-tuned DINOv2-small (`card-recognizer.onnx`).
 - **Matching:** against every print, from an index made by the trainer, published with the models on Hugging Face and refreshed daily. The developer page's "Only my prints" is a filter on it; the Scanner page always searches every print.
-- **Name, print and language check:** when the picture's name isn't sure, another of the closest names that the card's own text names (the bottom line's set code and number, or the name line); the print among same-art reprints, from the bottom line's text or a comparison with the candidates' pictures, shown as sure only when it can be trusted; and the card's language from its own text. It uses PaddlePaddle's OCR models, published with the index.
+- **Name, print and language check:** when the picture's name isn't sure, another of the closest names that the card's own text names (the bottom line's set code and number, or the name line); the print among same-art reprints, from the bottom line's text, the card's marks or a comparison with the candidates' pictures, shown as sure only when it can be trusted; and the card's language from its own text. It uses PaddlePaddle's OCR models, published with the index.
+- **The marks** (2026-12-02): a small trained model (`card-marks.onnx`) reads the promo pack's stamp, a date stamp, a serial number, The List's icon, the bottom line's ★ or • and the shooting star. They tell promo-stamped and The List's prints from their regular twins, and give the finish. Published as the manifest's optional `marks` file, downloaded on first use; without it the check works as before.
 - **Training kit:** the private repo `tithies-scanner-trainer`, cloned next to this one. It holds the code, the labelled photos and the model versions (`models/vN`); the training runs on the user's PC.
 
 **On the 33 test photos** (199 scored cards), against every print (the v2 index: 104,897 pictures, int8-384):
 
-| | Search alone | With the check |
-|---|---|---|
-| Found | 99.5 % (198) | 99.5 % (198) |
-| Name right | 98.0 % (195) | 98.5 % (196) |
-| Print right | 76.4 % (152) | **91.5 % (182)** |
+| | Search alone | With the check | With the marks (2026-12-02) |
+|---|---|---|---|
+| Found | 99.5 % (198) | 99.5 % (198) | 99.5 % (198) |
+| Name right | 98.0 % (195) | 98.5 % (196) | 98.5 % (196) |
+| Print right | 76.4 % (152) | 91.5 % (182) | **95.0 % (189)** |
+
+**With the marks, on every labelled photo** (`python -m trainer verify prints`, 2026-12-02; the test split now holds the 14 `test-marks` photos of promo, List and foil cards):
+- **prints right:** test 231 of 246 (93.9 %), train 298 of 312 (95.5 %);
+- **cards with same-art prints shown sure** (green): test 86 → 128 of 158, train 64 → 129 of 179, **none wrong** (one Grand Abolisher was, from a wrong label: fixed);
+- **the finish,** against the 47 cards labelled with theirs: 39 right, 7 unread (orange), none misread. Unread on all cards: 13 % (test), 18 % (train), mostly bottom lines hidden by fingers or other cards, and small cards;
+- the marks fixed most promo-stamped and List twins (Split Up, Trostani, Clarion Conqueror ×4, Supply Runners, Eddytrail Hawk…) and broke nothing; they also found 6 wrong labels (Steel Seraph ×4 is BRO 38, one Taster of Wares the promo pack's, one Grand Abolisher BIG 2).
 
 - **The page gives the trainer's numbers:**
   - the search: `python -m trainer evaluate --index`, photo for photo;
@@ -123,7 +130,13 @@
      - its number is read: a rarity letter split off, a leading 0 read as O, Q or D put back, years ignored;
      - a candidate's printed set and number are those on the card: The List's original set and number, a promo set's main set;
      - exactly one candidate agreeing gives the print ("read"); several leave only those.
-  2. **Otherwise the visual check**, against up to 6 candidates' Scryfall `large` pictures:
+  2. **Then the marks** (`byMarks` in `print-check.ts`, the trainer's `by_marks`), on a front face, when the marks model is installed:
+     - **the reading** (`engine/marks.ts`, right after the cut-out): the whole card shrunk to 448 × 624 (stamps sit anywhere: older prerelease dates on the right, sagas and classes elsewhere) and its bottom-left corner at full size (the ★ is about 8 px), in one MobileNetV3-Small; probabilities for the stamp, date, serial, list and shoot, and the line as dot / star / none;
+     - **each print's marks:** the prints file's `marks` column (the trainer's `scryfall.marks_of`): 1 promo stamp, 2 date stamp, 4 The List's icon, 8 serial number, 16 a promo whose mark isn't known, 32 the ★/• line (the 2015 frame), 64 the shooting star on its foils (the 1997 frame from Seventh Edition on), 128 a foil treatment (halo, surge: a sheen, no mark);
+     - **the rules:** a mark counts only when a print left carries it (a foil Forest's sheen once read as a date stamp); seen (≥ 0.9) keeps the prints carrying it, and promos whose mark isn't known; absent (≤ 0.1) drops them. The List's icon counts as absent only when a set code was read on the bottom line (`codeRead`: on old frames the number is at the bottom right, and a covered corner reads as "no icon"); the ★ or • only between prints that all have the modern line, when its number or set code was read (a finger over it once read as a ★ at 0.97); the shooting star only when seen (the model missed it on a real Funeral Charm);
+     - one print left: "marked" or "read + marked" (sure); several: the picture check among them; a mark that would drop every print is ignored and the card is orange ("marks").
+     - Old scans' cards get their prints' marks from the open index (`marksOf`), and are read again once (section "The Scanner page").
+  3. **Otherwise the visual check**, against up to 6 candidates' Scryfall `large` pictures:
      - on 4 workers in the sandbox (`engine/visual-pool.ts`, `visual.worker.ts`), each with its own OpenCV.js, as separate steps (`cardOnto` per picture, `comparePair` per pair, `decide`): the same numbers as on one thread, which is the fallback;
      - the cut-out is aligned onto each picture (ECC homography at 1/4, then 1/2 size);
      - for each pair of pictures, only where they differ (blurred difference above 0.08, inside the card, not where the photo is near white), the photo's windowed correlation (15 × 15) with each;
@@ -131,7 +144,8 @@
      - It overrides the search only above 0.04 (the best on the train split): "checked". "checked: kept" when it agrees, "unsure" when it can't decide (the page then asks the user to pick).
      - **The picture alone makes a print sure only from a 0.40 lead** (`printDoubt`, `ALONE_LEAD`, `scan-export.ts`; the user's choice, 2026-11-30; the pick stays, only the colour changes). Below it, the picture check alone ("checked", "checked: kept") leaves the card orange, "Unsure: check the print"; so does a read narrowed to twins (prints showing the same collector line: a set's promo-stamped print, The List's of the original) decided by the picture, and a number read on a card under 400 px (`MIN_READ_PX`).
        - **Why:** the check compares the Scryfall pictures where they differ, and that's mostly the scans (colour, sharpness, the text's exact place), not what tells prints apart (set symbol, collector line, stamp). Suffer the Past (C21 #155 against M3C #205) differed by 145,567 pixels, 85,559 of them in the text box; the photo's text looked a little more like C21's scan, a 0.05 lead, wrong in 3 photos. When the frames really differ (The List's reprint of an old card, a borderless print), the leads run 0.35 to 0.84, all right.
-       - **Measured** on every labelled photo (302 cards with same-art prints): before, 233 sure, 15 wrong; now 129 sure, none wrong; 104 more to check, 89 of them right (picture alone never: 110 sure; from a 0.20 lead: 162, one wrong). The wrong picture-alone choices had leads up to 0.164 (Clarion Conqueror's promo stamp), and Path of Ancestry 0.33 (its print, CMM #423, isn't among the 20 closest). The overrides under 0.10 were 6 right and 7 wrong; raising the override's threshold wouldn't help the picks, since the 6 right ones all corrected a wrong closest match. Before this, "kept" needed a 0.02 lead (Odric: a corner moved a few pixels, the check agreed with The List's print by 0.002, and it showed as sure).
+       - **Measured** on every labelled photo, before the marks (302 cards with same-art prints): before, 233 sure, 15 wrong; now 129 sure, none wrong; 104 more to check, 89 of them right (picture alone never: 110 sure; from a 0.20 lead: 162, one wrong). The wrong picture-alone choices had leads up to 0.164 (Clarion Conqueror's promo stamp), and Path of Ancestry 0.33 (its print, CMM #423, isn't among the 20 closest). The overrides under 0.10 were 6 right and 7 wrong; raising the override's threshold wouldn't help the picks, since the 6 right ones all corrected a wrong closest match. Before this, "kept" needed a 0.02 lead (Odric: a corner moved a few pixels, the check agreed with The List's print by 0.002, and it showed as sure).
+- **The finish** (`finishOf`, the trainer's `finish_of`), worked out again for whichever print is chosen: a print sold in one finish has it; otherwise the ★ (foil, etched when the print has no foil), the • (non-foil) or a shooting star seen (foil). A print sold in several finishes whose foil mark wasn't read is to review (the user's choice, 2026-12-01: "Unsure: check the finish"); one without a foil mark (an older frame) takes its usual finish.
 - **The language** (`languages.json`, the trainer's word lists):
   1. **Latin words** between 45 % and 90 % of the height:
      - type words (Creature, Créature, Kreatur…) count 3 points, common words (you, vous, Sie…) 1, a word shared by languages is split between them;
@@ -182,14 +196,15 @@
 - **What a card says** (`scan-export.ts`):
   - **print:** the user's pick, else the check's (its print, among the prints of the name it read when it read one), else the search's best;
   - **language:** the user's, else the one read, else English;
-  - **finish:** the user's when the print exists in it, else the print's default (the index's `finishes` bitmask): non-foil, or foil or etched for a print that exists only so.
+  - **finish:** the user's when the print exists in it, else the one its marks give (`readFinish`), else the print's default (the index's `finishes` bitmask): non-foil, or foil or etched for a print that exists only so. The finish's tooltip says how ("★ read on the card: foil", "Unsure: check the finish").
 - **Colours** (outlines on the photo, numbers in the table):
   - **violet with a spinning ring:** still to be read, or being named again;
-  - **green:** the name is sure (or its set code and number were read on the card) and the print decided (the only print with that artwork, read on the bottom line, or chosen by the picture with a lead of 0.40 or more). The name's lead is taken over the first other name among the top 20, since a card with many reprints fills the top 5 with its own name. A name read from the name line alone stays orange; the row says "Name read on the card" either way;
+  - **green:** the name is sure (or its set code and number were read on the card), the print decided (the only print with that artwork, read on the bottom line, told apart by its marks, or chosen by the picture with a lead of 0.40 or more), and the finish (`finishDoubt`). The name's lead is taken over the first other name among the top 20, since a card with many reprints fills the top 5 with its own name. A name read from the name line alone stays orange; the row says "Name read on the card" either way;
   - **orange:** to review ("Next to review", N). The row says why (`nameDoubt` in `scan-export.ts`): "Not sure it's this card" when the name itself is unsure (its tooltip names the next close cards, and the picker offers them under "Other cards it may be", the button then saying "Pick card or print"), "Name read on the card" from the name line, or the print column's "Unsure: check the print" (its tooltip says why: the picture only, a promo or List twin, a small card) or "Unsure: pick the print"; the number's tooltip says it too;
   - **red:** not recognized;
   - **blue:** corrected by the user.
-- **"Known limitations"** (`KnownLimits` in `ScanHeader.tsx`), in red by the title: on hover, the README's limits in plain words (promo-stamped and The List's prints, foil, small or covered cards). Keep both lists the same.
+- **"Known limitations"** (`KnownLimits` in `ScanHeader.tsx`), in red by the title: on hover, the README's limits in plain words. Two lists: without the marks model (promo-stamped and The List's prints, foil, small or covered cards), and with it (other stamps and foil treatments, foil read from the ★ or the shooting star, small or covered cards). Keep them and the README the same.
+- **Read again once** (`needsCheck`, `setMarksRecheck`; the user's choice, 2026-12-01): once the marks model is installed, a card checked before it (its check has no `v`) is read again, unless the user corrected it (print, language or finish) or it was sent. A check that tried the model writes `v: 2`, even when the model failed, so nothing is read twice. Those cards show violet meanwhile, and the progress counts them as read once read again.
 - **Corrections are final:** a check or a re-naming saves a card with its current corrections (`updateSessionCard`, `putSessionCard`, in transactions).
 - **The photo** (`ui/LabelEditor.tsx`, `ui/photo-view.ts`, both pages) works like a map: a frame as tall as the photo at the page's width, at most 70 % of the window; "Fit" (also as a photo opens) fills the frame with the photo, edge to edge, and zooming out past it (− or Ctrl and the wheel) shows its margin, down to the whole canvas; Ctrl (⌘ on a Mac) and the mouse wheel zoom around the pointer, a trackpad's pinch too (the browser's own zoom is held back); the wheel alone scrolls the page and shows "Hold Ctrl and use the mouse wheel to zoom" on the photo for 1.5 s; dragging moves it (a press that moves under 4 px stays a click); − and + zoom ×1.5 around the middle, up to 8 times the fit. A card selected off screen (from the table) comes to the middle. O, or the eye button by the zoom buttons, hides the outlines, numbers and corners to see the cards themselves ("Outlines hidden · O shows them"; adding a missed card shows them again; only while the photo is on screen).
 - **The margin around the photo** (`photoArea`, the user's choice, 2026-12-01): 5 % of its longer side on every side, grown to any corner further out (plus 2 %, for its handle), and only growing while the photo is shown (a far corner moved back in doesn't re-fit it). The detector places a card cut by the photo's edge where the card would be, so its corners can lie outside the photo (4 of the user's 16 cards, up to 6.9 % out): they show there (zoom out past Fit) and can be grabbed, dragged corners and a missed card's clicks can go there, and the cut-outs repeat the photo's edge beyond it (`BORDER_REPLICATE`). Before, the drawing stopped at the photo's edge and a grabbed corner jumped onto it.
@@ -249,6 +264,7 @@
 | `scanner-check.ts` | The check per card: the cut-out, the staged reading, the print and language decisions, the OCR models loaded on first use |
 | `name-check.ts`, `print-check.ts`, `language.ts`, `languages.json` | The name read on the card, the print and language rules (the trainer's) |
 | `engine/text.ts`, `engine/print-visual.ts` | In the engine: PP-OCRv5 text detection and reading, the visual print check |
+| `engine/marks.ts` | In the engine: the marks model (its two inputs from the cut-out, the trainer's way) |
 | `engine/visual-pool.ts`, `engine/visual.worker.ts` | The visual check's workers (blob: workers of the sandbox, each with its own OpenCV.js) |
 | `engine/ort.ts` | The onnxruntime-web build the engine uses (JSEP WebGPU) |
 | `scan-activity.ts` | The Scanner's entry in the menu's "Running" list |
@@ -289,6 +305,13 @@ The detector and the recognizer are trained in the trainer repo (its README has 
 - the text detector (DB, 4.8 MB);
 - the Latin recognizer (8.0 MB) and, on first need, the Chinese–Japanese (16.5 MB), Korean (13.4 MB) and Cyrillic (8.0 MB) recognizers;
 - their character lists, from each model's `inference.yml`.
+
+**Marks model** (`card-marks.onnx`, the trainer's `trainer/marks.py`, its README section 11; trained on the user's PC):
+- **Model:** MobileNetV3-Small (torchvision, ImageNet weights, BSD) over the whole card (448 × 624) and its bottom-left corner (336 × 206 at full size), pooled by mean and max, one head: 5 flags (stamp, date, serial, list, shoot) and the line (dot, star, none). 6.1 MB.
+- **Why a model, and the whole card:** marks aren't always in one place (the user's point: older prerelease dates on the right, sagas, classes, serial numbers), and twins' Scryfall scans differ all over (art texture, text placement, colour): on 6 twin pairs the stamp was one patch of difference among 57–89.
+- **Training data:** about 18,000 Scryfall `large` pictures (2,000 of each marked kind, every layout and era; a regular twin of each, the hard negatives; 2,000 other cards), "photographed" in generated scenes (`verify.photographed`, 250–1,000 px, colour and sharpness changed so the scan tells nothing). `marks clean` left out 65 pictures whose data the model disagreed with (renders without their stamp, foil-only scans showing a •).
+- **Validation** (artworks never trained on): 98–100 % right on every mark. On real photos (`verify marks`, all labelled cards): stamps 14 of 15 seen, List icons 52 of 59 (the misses covered by fingers or cards), shooting stars 6 of 12 (weak: absence isn't used), no false stamp.
+- **v1** (2026-12-01), published by `python -m trainer refresh` on the PC (the daily job only carries it on: its checkout has Git LFS pointers).
 
 **Versions** (`models/README.md` in the trainer repo):
 - **v1:** the detector from ImageNet weights on generated scenes; the recognizer from DINOv2-small.
@@ -417,14 +440,14 @@ Format 2:
 - images: no cropping of the copyright or artist line, no distortion or colour changes when shown.
 
 **Recognition limits:**
-- **Same-art reprints:** only the set symbol, the bottom line, the copyright year and stamps differ. The check reads the bottom line and compares the pictures; promo stamps and The List's icon are still often missed (section 1). Such picks show orange unless the bottom line, or a clearly different frame, decided (section 2); the user checks them.
+- **Same-art reprints:** only the set symbol, the bottom line, the copyright year and stamps differ. The check reads the bottom line and the marks (promo pack stamp, date stamp, serial number, The List's icon) and compares the pictures. Other stamps (store, event promos) and foil treatments of one card (halo, surge, galaxy) aren't told apart. Such picks show orange unless the bottom line, the marks, or a clearly different frame decided (section 2); the user checks them.
 - **Old cards:** cards from 2003–2014 carry a collector number only, and cards before 1998 none.
 - **Small cards:** below about 700 px of card height the bottom line is often unreadable (some read down to 350 px); names hold to much smaller sizes.
 - **Covered cards:** fanned or overlapping cards match only on their visible part; a mostly covered card may be missed or misnamed (orange).
 - **Glare** through sleeves, toploaders or pockets can hide details.
 - **Duplicates:** one card photographed twice is two rows; "Not a card" leaves one out.
 - **Language:** a card too small or blurred to read comes out English, and the user changes it.
-- **Foil:** not detected.
+- **Foil:** read from the ★ or • of the modern bottom line (cards since 2014) when it's readable, and from the shooting star of some older foils when seen; a card whose ★ can't be read asks for a check. Older frames and foil treatments aren't told by their look.
 
 **Privacy:** photos never leave the browser. Only Scryfall pictures and the models are downloaded. For the language, a card whose text says little is looked up on Scryfall by its name (its printed names).
 
