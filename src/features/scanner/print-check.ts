@@ -4,11 +4,13 @@
  * - candidates: the same-name, same-art prints among the search's top 20 (same face);
  * - the bottom line read decides when its number (and set code, when one is read) matches exactly one candidate;
  *   a number one digit off counts when the set code is read;
+ * - then the marks (byMarks: the marks model's promo stamp, date stamp, serial number, The List's icon, the bottom
+ *   line's ★ or •, the shooting star) keep only the prints that show what the card shows;
  * - otherwise the visual check (engine/print-visual.ts) overrides the search's pick only on a margin above TAU,
- *   or when the read ruled the pick out.
+ *   or when the read or the marks ruled the pick out.
  */
 import type { CardMatch } from './pipeline';
-import type { TextLineRead } from './protocol';
+import type { MarksRead, TextLineRead } from './protocol';
 
 /** The visual check's margin to override the search (the best on the trainer's train split). */
 export const TAU = 0.04;
@@ -101,7 +103,18 @@ export function candidates(hits: readonly CardMatch[], k = 20): number[] {
   return out;
 }
 
-export type PrintHow = 'only print' | 'read' | 'read + checked' | 'checked' | 'checked: kept' | 'unsure' | 'search' | 'no pictures';
+export type PrintHow =
+  | 'only print'
+  | 'read'
+  | 'read + checked'
+  | 'checked'
+  | 'checked: kept'
+  | 'unsure'
+  | 'search'
+  | 'no pictures'
+  | 'marked'
+  | 'read + marked'
+  | 'marked + checked';
 
 export interface PrintDecision {
   /** Index into the hits of the print chosen. */
@@ -110,31 +123,172 @@ export interface PrintDecision {
   /** The numbers and text read on the bottom line. */
   read?: { numbers: string[]; text: string };
   margin?: number;
+  /** The prints left after the read and the marks (indices into the hits): "twin" counts only those. */
+  kept?: number[];
+  /** What the marks decided ("stamp seen", "no list", "★ read"…). */
+  marks?: string[];
+  /** A mark contradicted every print left (it was then ignored): the card is to review. */
+  conflict?: boolean;
 }
 
-/** The pool the visual check compares (indices into hits), after the bottom line's read; or a decision already. */
-export function beforeVisual(hits: readonly CardMatch[], lines: readonly TextLineRead[] | null): { decided?: PrintDecision; pool: number[]; narrowed: boolean; read?: PrintDecision['read'] } {
+// ------------------------------------------------------------------ the marks (2026-12)
+
+/** What a print shows that its same-art twins may not: the prints file's marks bitmask (the trainer's
+ * scryfall.marks_of). other: a promo whose mark isn't known; line: the ★/• bottom line (the 2015 frame); shoot: its
+ * foils show the shooting star; treatment: a foil treatment (halo, surge…: a sheen, no mark). */
+export const MARK = { stamp: 1, date: 2, list: 4, serial: 8, other: 16, line: 32, shoot: 64, treatment: 128 } as const;
+/** A mark counts as seen at or above SEEN, as absent at or below ABSENT; between them it decides nothing (the trainer's). */
+export const SEEN = { stamp: 0.9, date: 0.9, serial: 0.9, list: 0.9, shoot: 0.9 };
+export const ABSENT = { stamp: 0.1, date: 0.1, serial: 0.1, list: 0.1, shoot: 0.1 };
+/** The ★ or the • read on the bottom line. */
+export const LINE_SURE = 0.9;
+
+type Hit = CardMatch & { finishes?: number; marks?: number };
+const marksOf = (h: CardMatch) => (h as Hit).marks ?? 0;
+export type Finish = 'nonfoil' | 'foil' | 'etched';
+const FINISH_BIT: Record<Finish, number> = { nonfoil: 1, foil: 2, etched: 4 };
+/** A print's finishes from the index's bits; none known: all three. */
+export function hitFinishes(h: CardMatch): Finish[] {
+  const f = (h as Hit).finishes ?? 0;
+  const out = (Object.keys(FINISH_BIT) as Finish[]).filter((n) => f & FINISH_BIT[n]);
+  return out.length ? out : ['nonfoil', 'foil', 'etched'];
+}
+
+/** A candidate's printed set code was read on the bottom line: the modern collector line is there and seen, with its
+ * ★ or • and The List's icon beside it (old frames print their number alone, at the bottom right). */
+export function codeRead(cands: readonly Pick<CardMatch, 'set' | 'cn'>[], bottom: BottomRead): boolean {
+  const t = bottom.text.replace(/[^A-Z0-9]/g, ' ');
+  return cands.some((c) => new RegExp(`(?<![A-Z0-9])${escape(printed(c)[0])}`).test(t));
+}
+
+/** The bottom line's foil mark as read: 'dot', 'star', or null (not sure, or the corner not seen: a finger there reads
+ * as anything, so it counts only when the line itself was read, `lineSeen`). */
+export function lineRead(marks: MarksRead | null | undefined, lineSeen: boolean): 'dot' | 'star' | null {
+  if (!marks || !lineSeen) return null;
+  const l = marks.line;
+  const k = l.indexOf(Math.max(...l));
+  return l[k] >= LINE_SURE ? ((['dot', 'star', null] as const)[k] ?? null) : null;
+}
+
+/**
+ * The prints the marks leave (indices into `hits`), what decided, and whether a mark contradicted every print (it is
+ * then ignored). A mark counts only when a print of the pool carries it; seen keeps the prints carrying it (and promos
+ * whose mark isn't known), absent drops them. The List's icon counts as absent only when a set code was read
+ * (`bottomRead`); the ★ or • only between prints that all have the modern line (`lineSeen`: its number or set code
+ * read); the shooting star only when seen.
+ */
+export function byMarks(hits: readonly CardMatch[], pool: readonly number[], marks: MarksRead, bottomRead: boolean, lineSeen: boolean): { kept: number[]; used: string[]; conflict: boolean } {
+  let keep = [...pool];
+  const used: string[] = [];
+  let conflict = false;
+  const m = (i: number) => marksOf(hits[i]);
+  const apply = (next: number[], what: string) => {
+    if (!next.length) conflict = true;
+    else if (next.length < keep.length) {
+      keep = next;
+      used.push(what);
+    }
+  };
+  for (const [head, bit] of [['stamp', MARK.stamp], ['date', MARK.date], ['serial', MARK.serial], ['list', MARK.list]] as const) {
+    if (!keep.some((i) => m(i) & bit)) continue;
+    const p = marks[head];
+    if (p >= SEEN[head]) apply(keep.filter((i) => m(i) & (bit | MARK.other)), `${head} seen`);
+    else if (p <= ABSENT[head] && (head !== 'list' || bottomRead)) apply(keep.filter((i) => !(m(i) & bit)), `no ${head}`);
+  }
+  const line = keep.every((i) => m(i) & MARK.line) ? lineRead(marks, lineSeen) : null;
+  if (line === 'star') apply(keep.filter((i) => hitFinishes(hits[i]).some((f) => f !== 'nonfoil')), '★ read');
+  else if (line === 'dot') apply(keep.filter((i) => hitFinishes(hits[i]).includes('nonfoil')), '• read');
+  if (marks.shoot >= SEEN.shoot && keep.some((i) => m(i) & MARK.shoot)) apply(keep.filter((i) => m(i) & MARK.shoot && hitFinishes(hits[i]).includes('foil')), 'shooting star seen');
+  return { kept: keep, used, conflict };
+}
+
+export type FinishHow = 'only finish' | '★ read' | '• read' | 'shooting star seen' | 'unread' | 'default';
+
+/** The copy's finish from its marks, for a print: null with 'unread' when the print is sold in several finishes and
+ * shows a foil mark (the ★ line, or the shooting star on its foils) that wasn't read (the user's choice: the card is
+ * then to review). */
+export function finishOf(h: CardMatch, marks: MarksRead | null | undefined, lineSeen: boolean): { finish: Finish | null; how: FinishHow } {
+  const options = hitFinishes(h);
+  if (options.length === 1) return { finish: options[0], how: 'only finish' };
+  const m = marksOf(h);
+  const line = m & MARK.line ? lineRead(marks, lineSeen) : null;
+  if (line === 'star') return { finish: options.includes('foil') ? 'foil' : 'etched', how: '★ read' };
+  if (line === 'dot' && options.includes('nonfoil')) return { finish: 'nonfoil', how: '• read' };
+  if (marks && m & MARK.shoot && marks.shoot >= SEEN.shoot && options.includes('foil')) return { finish: 'foil', how: 'shooting star seen' };
+  if (m & (MARK.line | MARK.shoot)) return { finish: null, how: 'unread' };
+  return { finish: options[0], how: 'default' };
+}
+
+/** What the bottom line shows for the marks: a set code read (`bottomRead`), and the modern line seen (`lineSeen`: its
+ * number or set code). `cands`: the prints the card may be (its same-art candidates, else its best match). */
+export function bottomSeen(cands: readonly Pick<CardMatch, 'set' | 'cn'>[], lines: readonly TextLineRead[] | null): { bottomRead: boolean; lineSeen: boolean } {
+  if (!lines) return { bottomRead: false, lineSeen: false };
+  const bottom = readBottom(lines);
+  const bottomRead = codeRead(cands, bottom);
+  return { bottomRead, lineSeen: bottomRead || bottom.numbers.size > 0 };
+}
+
+// ------------------------------------------------------------------ the steps
+
+export interface BeforeVisual {
+  decided?: PrintDecision;
+  pool: number[];
+  narrowed: boolean;
+  read?: PrintDecision['read'];
+  /** The pool the bottom line's read left (before the marks). */
+  readPool?: number[];
+  /** The marks narrowed the pool. */
+  marked?: boolean;
+  marks?: string[];
+  conflict?: boolean;
+}
+
+/** The pool the visual check compares (indices into hits), after the bottom line's read and the marks (when read, on
+ * a front face); or a decision already. */
+export function beforeVisual(hits: readonly CardMatch[], lines: readonly TextLineRead[] | null, marks?: MarksRead | null): BeforeVisual {
   const cands = candidates(hits);
   if (cands.length < 2) return { decided: { pick: 0, how: 'only print' }, pool: [], narrowed: false };
-  if (!lines) return { pool: cands, narrowed: false };
-  const bottom = readBottom(lines);
-  const read = { numbers: [...bottom.numbers].sort(), text: bottom.text };
-  const agree = ocrAgrees(cands.map((i) => hits[i]), bottom).map((k) => cands[k]);
-  if (agree.length === 1) return { decided: { pick: agree[0], how: 'read', read }, pool: [], narrowed: true, read };
-  return agree.length > 1 ? { pool: agree, narrowed: true, read } : { pool: cands, narrowed: false, read };
+  let pool = cands;
+  let narrowed = false;
+  let read: PrintDecision['read'];
+  let seen = { bottomRead: false, lineSeen: false };
+  if (lines) {
+    const bottom = readBottom(lines);
+    read = { numbers: [...bottom.numbers].sort(), text: bottom.text };
+    const agree = ocrAgrees(cands.map((i) => hits[i]), bottom).map((k) => cands[k]);
+    if (agree.length === 1) return { decided: { pick: agree[0], how: 'read', read }, pool: [], narrowed: true, read };
+    if (agree.length > 1) {
+      pool = agree;
+      narrowed = true;
+    }
+    const bottomRead = codeRead(cands.map((i) => hits[i]), bottom);
+    seen = { bottomRead, lineSeen: bottomRead || bottom.numbers.size > 0 };
+  }
+  if (!marks || hits[0]?.back) return { pool, narrowed, read, readPool: pool };
+  const readPool = pool;
+  const r = byMarks(hits, pool, marks, seen.bottomRead, seen.lineSeen);
+  const extra = { marks: r.used, conflict: r.conflict || undefined };
+  if (r.kept.length === 1) return { decided: { pick: r.kept[0], how: narrowed ? 'read + marked' : 'marked', read, kept: r.kept, ...extra }, pool: [], narrowed: true, read, readPool, ...extra };
+  const marked = r.kept.length < pool.length;
+  return { pool: r.kept, narrowed: narrowed || marked, read, readPool, marked, ...extra };
 }
 
 /**
  * The decision after the visual check. `used`: the pool's candidates whose picture was compared (at most
  * MAX_PICTURES, in pool order); `visual.winner` indexes `used`; null when fewer than 2 pictures were there.
+ * `before`: beforeVisual's pool and what narrowed it.
  */
-export function afterVisual(pool: readonly number[], narrowed: boolean, used: readonly number[], visual: { winner: number | null; margin: number } | null, read?: PrintDecision['read']): PrintDecision {
+export function afterVisual(pool: readonly number[], narrowed: boolean, used: readonly number[], visual: { winner: number | null; margin: number } | null, read?: PrintDecision['read'], before?: Pick<BeforeVisual, 'readPool' | 'marked' | 'marks' | 'conflict'>): PrintDecision {
   const pick = 0;
-  if (!visual || used.length < 2) return { pick, how: 'no pictures', read };
-  if (visual.winner === null) return { pick: pool[0], how: 'unsure', read };
+  const extra = { kept: [...pool], ...(before?.marks ? { marks: before.marks } : {}), ...(before?.conflict ? { conflict: true } : {}) };
+  if (!visual || used.length < 2) return { pick, how: 'no pictures', read, ...extra };
+  if (visual.winner === null) return { pick: pool[0], how: 'unsure', read, ...extra };
   const w = used[visual.winner];
-  // The read ruled the search's pick out: the best of the pool it left.
-  if (narrowed && !pool.includes(pick)) return { pick: w, how: 'read + checked', margin: visual.margin, read };
-  if (w !== pick && visual.margin > TAU) return { pick: w, how: 'checked', margin: visual.margin, read };
-  return { pick, how: w === pick ? 'checked: kept' : 'unsure', margin: visual.margin, read };
+  // The read or the marks ruled the search's pick out: the best of the pool they left.
+  if (narrowed && !pool.includes(pick)) {
+    const how = before?.marked && before.readPool?.includes(pick) ? 'marked + checked' : 'read + checked';
+    return { pick: w, how, margin: visual.margin, read, ...extra };
+  }
+  if (w !== pick && visual.margin > TAU) return { pick: w, how: 'checked', margin: visual.margin, read, ...extra };
+  return { pick, how: w === pick ? 'checked: kept' : 'unsure', margin: visual.margin, read, ...extra };
 }

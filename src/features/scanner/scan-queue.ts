@@ -8,8 +8,28 @@ import type { StoredCard, StoredPhoto } from './scan-session';
 
 export type ScanJob = { kind: 'name'; photoId: string } | { kind: 'check'; photos: { photoId: string; cards: number[] }[] };
 
-/** A card still to check: not checked yet, and with the every-print index's top 20 to check among. */
-export const needsCheck = (c: StoredCard): boolean => !c.check && !!c.result.more;
+/** A check made with the marks model at hand reads the marks (scanner-check.ts writes it as `check.v`). */
+export const CHECK_VERSION = 2;
+
+let marksRecheck = false;
+/** The marks model is installed (the Scanner page says so as it opens): checks made before it are read again once. */
+export function setMarksRecheck(on: boolean) {
+  marksRecheck = on;
+}
+
+/** The user corrected the card (cardStatus's 'user'): its check stays as it is. */
+const corrected = (c: StoredCard) => !!(c.edit?.print || c.edit?.lang || c.edit?.finish);
+
+/**
+ * A card still to check, with the every-print index's top 20 to check among: not checked yet; or, once the marks model
+ * is installed, checked before it (no `v`; the user's choice, 2026-12-01: read again once), unless the user corrected
+ * it or it was sent. A check that tried the marks model writes `v` even when the model failed, so it isn't read again.
+ */
+export const needsCheck = (c: StoredCard): boolean => {
+  if (!c.result.more) return false;
+  if (!c.check) return true;
+  return marksRecheck && (c.check.v ?? 0) < CHECK_VERSION && !c.sentAt && !corrected(c);
+};
 
 /** The next job: the oldest photo to name, else (checks on) every photo with cards to check, oldest first, else nothing. */
 export function nextJob(photos: readonly StoredPhoto[], opts: { check: boolean }): ScanJob | null {

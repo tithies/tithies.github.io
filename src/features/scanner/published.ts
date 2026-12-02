@@ -30,7 +30,11 @@ export type FileRole = (typeof ROLES)[number];
 export const OCR_EAGER = ['ocrDet', 'ocrLatin', 'ocrDicts'] as const;
 export const OCR_LAZY = ['ocrMain', 'ocrKorean', 'ocrCyrillic'] as const;
 export type OcrRole = (typeof OCR_EAGER)[number] | (typeof OCR_LAZY)[number];
-export type AnyRole = FileRole | OcrRole;
+/** The marks model (promo stamps, The List's icon, the foil marks), optional: downloaded on first use, so an install
+ * whose manifest lists it doesn't count as incomplete before (missingFiles' eager roles). */
+export const MARKS_ROLE = 'marks' as const;
+export type MarksRole = typeof MARKS_ROLE;
+export type AnyRole = FileRole | OcrRole | MarksRole;
 
 export interface Manifest {
   format: number;
@@ -42,7 +46,7 @@ export interface Manifest {
   gallery: string;
   count: number;
   index: { kind: string; dims: number; modelDims: number; method: string };
-  files: Record<FileRole, ManifestFile> & Partial<Record<OcrRole, ManifestFile>>;
+  files: Record<FileRole, ManifestFile> & Partial<Record<OcrRole | MarksRole, ManifestFile>>;
 }
 
 /** The files installed on this browser. */
@@ -58,6 +62,9 @@ export const hasOcr = (installed: Installed): boolean => {
   const f = installed.manifest.files;
   return !!(f.ocrDet && f.ocrLatin && f.ocrDicts);
 };
+
+/** The installed files have the marks model. */
+export const hasMarks = (installed: Installed): boolean => !!installed.manifest.files.marks;
 
 /** What the last manifest check found on Hugging Face. */
 export interface LatestCheck {
@@ -76,7 +83,7 @@ export function parseManifest(text: string): Manifest {
     typeof m.count === 'number' &&
     m.index?.method === 'dino-pad-cls' &&
     ROLES.every((r) => typeof m.files?.[r]?.path === 'string' && /^[0-9a-f]{64}$/.test(m.files[r].sha256) && typeof m.files[r].bytes === 'number') &&
-    [...OCR_EAGER, ...OCR_LAZY].every((r) => !m.files[r] || (typeof m.files[r]!.path === 'string' && /^[0-9a-f]{64}$/.test(m.files[r]!.sha256)));
+    [...OCR_EAGER, ...OCR_LAZY, MARKS_ROLE].every((r) => !m.files[r] || (typeof m.files[r]!.path === 'string' && /^[0-9a-f]{64}$/.test(m.files[r]!.sha256)));
   if (!ok) throw new Error('Not a Scanner manifest (or one this Tithies can\'t read)');
   return m;
 }
@@ -232,7 +239,7 @@ export async function installDropped(files: readonly File[]): Promise<Manifest |
   if (!mf) return null;
   const manifest = parseManifest(await mf.text());
   const bySize = (f: ManifestFile) => files.filter((x) => x.size === f.bytes);
-  for (const role of [...ROLES, ...OCR_EAGER, ...OCR_LAZY] as AnyRole[]) {
+  for (const role of [...ROLES, ...OCR_EAGER, ...OCR_LAZY, MARKS_ROLE] as AnyRole[]) {
     const f = manifest.files[role];
     if (!f) continue;
     const name = f.path.split('/').pop()!;

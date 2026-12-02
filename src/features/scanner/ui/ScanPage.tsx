@@ -10,14 +10,14 @@ import { JobProgress } from '@/lib/ui/JobProgress';
 import { siteOf } from '@/lib/sites/registry';
 import type { Quad } from '../geometry';
 import type { LabelCard } from '../labels';
-import { checkPhotos, disposePhoto, loadPhoto, nameQuads, scanPhoto, ScanStopped } from '../pipeline';
+import { checkPhotos, disposePhoto, loadPhoto, nameQuads, scanPhoto, ScanStopped, type CardMatch } from '../pipeline';
 import { ClosedError } from '../protocol';
 import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
 import { cardStatus, chosenPrint, langPrintOf, langPrintWanted, moxfieldIdsToFind, toExportItems, withLangPrint } from '../scan-export';
 import { findLangPrint, findMoxfieldCards } from '../lang-prints';
 import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
 import { photoSummary, scanCounts, scanProgress, type RunBase, type ScanProgress } from '../scan-progress';
-import { nextJob, shouldYield, type ScanJob } from '../scan-queue';
+import { nextJob, setMarksRecheck, shouldYield, type ScanJob } from '../scan-queue';
 import {
   addSessionPhotos,
   clearScannerSession,
@@ -309,7 +309,16 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
 
   // Every card's print and language are read (without the OCR files, an older install, nothing is).
   const checkable = !!rt.textModels?.available;
-  const checkOpts = useMemo(() => (rt.textModels ? { models: rt.textModels, prints: true, language: true } : null), [rt.textModels]);
+  // With the marks model installed, cards checked before it are read again once (scan-queue.ts needsCheck).
+  setMarksRecheck(checkable && !!rt.textModels?.hasMarks);
+  // Each print's marks by id and face, for the cards of a scan made before the prints file had them.
+  const marksOf = useMemo(() => {
+    const prints = rt.printIndex?.prints;
+    if (!prints?.some((p) => p.marks !== undefined)) return undefined;
+    const byKey = new Map(prints.map((p) => [`${p.scryfallId}${p.back ? '~back' : ''}`, p.marks]));
+    return (h: CardMatch) => byKey.get(`${h.scryfallId}${h.back ? '~back' : ''}`);
+  }, [rt.printIndex]);
+  const checkOpts = useMemo(() => (rt.textModels ? { models: rt.textModels, prints: true, language: true, marksOf } : null), [rt.textModels, marksOf]);
 
   // The work, one job at a time: every photo named first, then the checks.
   useEffect(() => {
@@ -348,12 +357,14 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
             engine,
             todo.map(({ p, cards }) => ({ file: p.blob, cards: cards.map((c) => ({ quad: c.quad, result: c.result })) })),
             checkOpts,
-            async (i, k, { check }) => {
+            async (i, k, { result, check }) => {
               if (!live()) return;
               const { p, cards } = todo[i];
               const card = cards[k];
-              // The card as it is now: an outline moved meanwhile is checked again on its own.
-              show(await updateSessionCard(p.id, card.n, (c) => (sameQuad(c.quad, card.quad) ? { ...c, check: withoutLines(check) } : c)));
+              // The card as it is now: an outline moved meanwhile is checked again on its own. Its top 20 as the check
+              // saw them (an older scan's get their prints' marks).
+              const more = result.more;
+              show(await updateSessionCard(p.id, card.n, (c) => (sameQuad(c.quad, card.quad) ? { ...c, check: withoutLines(check), ...(more && c.result.more ? { result: { ...c.result, more } } : {}) } : c)));
               // Cards finish out of order (several are checked at once): counted.
               setJob((j) => j && { ...j, done: j.done + 1 });
             },

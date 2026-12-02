@@ -11,9 +11,10 @@ import type { Quad } from './geometry';
 import { boxesWhere, languageOf, linesOf, otherScripts, stageFirst, type LanguageResult, type TextState } from './language';
 import type { CardMatch, MethodResult } from './pipeline';
 import { checkName, nameFirst, type NameDecision } from './name-check';
-import { afterVisual, beforeVisual, candidates, MAX_PICTURES, printed, type PrintDecision } from './print-check';
-import type { TextLineRead, TextModelName } from './protocol';
-import { ensureFile, hasOcr, type Installed, type OcrRole } from './published';
+import { afterVisual, beforeVisual, bottomSeen, candidates, finishOf, MAX_PICTURES, printed, type Finish, type FinishHow, type PrintDecision } from './print-check';
+import type { MarksRead, TextLineRead, TextModelName } from './protocol';
+import { ensureFile, hasMarks, hasOcr, MARKS_ROLE, type Installed, type OcrRole } from './published';
+import { CHECK_VERSION } from './scan-queue';
 
 /** The method whose results the check reorders (it writes CHECK_METHOD, models.ts). */
 export const CHECKED_METHOD = 'dino-pad-cls';
@@ -21,10 +22,22 @@ export { CHECK_METHOD } from './models';
 
 const ROLE: Record<TextModelName, OcrRole> = { det: 'ocrDet', latin: 'ocrLatin', main: 'ocrMain', korean: 'ocrKorean', cyrillic: 'ocrCyrillic' };
 
+/** A check made with the marks model at hand (CHECK_VERSION) reads the marks; older ones (no `v`) are read again once,
+ * when the card isn't corrected (scan-queue.ts needsCheck). */
+export { CHECK_VERSION };
+
 export interface CardCheck {
   /** Another name of the top 20, read on the card (its `pick` and the print's are indices into `more`). */
   name?: NameDecision;
   print?: PrintDecision;
+  /** The marks model's reading (null: the model failed or isn't there). */
+  marks?: MarksRead | null;
+  /** The bottom line's modern line was seen (its number or set code read): the ★ or • counts (print-check.ts finishOf). */
+  lineSeen?: boolean;
+  /** The finish the marks give the chosen print (scan-export.ts works it out again for another print). */
+  finish?: { finish: Finish | null; how: FinishHow };
+  /** CHECK_VERSION when the marks model was there to try. */
+  v?: number;
   language?: LanguageResult;
   /** Lines read with the Latin recognizer (for the page and the results JSON). */
   lines?: TextLineRead[];
@@ -105,6 +118,27 @@ export class TextModels {
 
   private warming: Promise<void> | null = null;
 
+  /** The installed files have the marks model. */
+  get hasMarks(): boolean {
+    return hasMarks(this.installed);
+  }
+
+  private marks: Promise<boolean> | null = null;
+
+  /** Loads the marks model on first use: false when it isn't installed or fails to load (the check goes on without it). */
+  ensureMarks(): Promise<boolean> {
+    if (!this.hasMarks) return Promise.resolve(false);
+    this.marks ??= (async () => {
+      const bytes = await ensureFile(this.installed, MARKS_ROLE);
+      await this.engine.call({ type: 'loadMarksModel', bytes, prefer: this.prefer }, [bytes]);
+      return true;
+    })().catch((e) => {
+      console.error('Scanner: the marks model could not be loaded', e);
+      return false;
+    });
+    return this.marks;
+  }
+
   ensure(name: TextModelName): Promise<void> {
     let p = this.loaded.get(name);
     if (!p) {
@@ -124,6 +158,9 @@ export class TextModels {
   }
 }
 
+/** A hit with its print's marks (undefined: unknown, left out). */
+const withMarks = (h: CardMatch, marks: number | undefined): CardMatch => (marks === undefined ? h : ({ ...h, marks } as CardMatch));
+
 /** The card's corners the right way up for the cut-out (the search matched it turned when `turned`). */
 const upright = (quad: Quad, turned: boolean): Quad => (turned ? [quad[2], quad[3], quad[0], quad[1]] : quad);
 
@@ -140,10 +177,13 @@ export async function checkCard(
   photoId: string,
   quad: Quad,
   result: MethodResult,
-  opts: { prints: boolean; language: boolean },
+  opts: { prints: boolean; language: boolean; marksOf?: (h: CardMatch) => number | undefined },
 ): Promise<{ result: MethodResult; check: CardCheck }> {
   const t0 = performance.now();
-  const hits = result.more ?? result.candidates;
+  // Hits stored before the prints file had marks get them from the open index (a scan made before 2026-12).
+  const stored = result.more ?? result.candidates;
+  const fill = (h: CardMatch) => ((h as CardMatch & { marks?: number }).marks === undefined && opts.marksOf ? withMarks(h, opts.marksOf(h)) : h);
+  const hits = opts.marksOf ? stored.map(fill) : stored;
   const detailId = `d${nextDetail++}`;
   const check: CardCheck = { ms: 0, times: {} };
   let t = performance.now();
@@ -156,6 +196,21 @@ export async function checkCard(
   await engine.call({ type: 'cardDetail', photoId, detailId, quad: upright(quad, result.turned) });
   lap('cutOut');
   try {
+    // The marks first (a small model, on the cut-out): the print and the finish use them.
+    let marks: MarksRead | null = null;
+    if (models.hasMarks) {
+      check.v = CHECK_VERSION;
+      if (await models.ensureMarks()) {
+        try {
+          const { ms: _ms, ...m } = await engine.call({ type: 'readMarks', detailId });
+          marks = m;
+        } catch (e) {
+          console.error('Scanner: reading the marks failed', e);
+        }
+      }
+      check.marks = marks;
+      lap('marks');
+    }
     await models.ensure('det');
     await models.ensure('latin');
     lap('models');
@@ -179,7 +234,7 @@ export async function checkCard(
         check.name = n;
         named = nameFirst(hits, n.pick);
       }
-      const b = beforeVisual(named.hits, linesOf(state));
+      const b = beforeVisual(named.hits, linesOf(state), marks);
       let d = b.decided;
       if (!d) {
         const pool = b.pool.slice(0, MAX_PICTURES);
@@ -191,10 +246,16 @@ export async function checkCard(
         if (bitmaps.length >= 2) visual = await engine.call({ type: 'checkPrint', detailId, pictures: bitmaps }, bitmaps);
         else bitmaps.forEach((x) => x.close());
         lap('visual');
-        d = afterVisual(b.pool, b.narrowed, used, visual, b.read);
+        d = afterVisual(b.pool, b.narrowed, used, visual, b.read, b);
       }
       pick = named.orig[d.pick];
-      check.print = { ...d, pick };
+      check.print = { ...d, pick, ...(d.kept ? { kept: d.kept.map((i) => named.orig[i]) } : {}) };
+    }
+    if (check.v) {
+      // The finish the marks give (the ★ or • counts when the modern line was seen).
+      const cands = candidates(named.hits);
+      check.lineSeen = bottomSeen((cands.length ? cands : [0]).map((i) => named.hits[i]), linesOf(state)).lineSeen;
+      check.finish = finishOf(hits[pick], marks, check.lineSeen);
     }
     if (opts.language) {
       const chosen = hits[pick];
@@ -221,5 +282,6 @@ export async function checkCard(
   }
   const chosen = hits[pick];
   const candidatesOut = [chosen, ...hits.filter((_, i) => i !== pick)].slice(0, 5);
-  return { result: { ...result, candidates: candidatesOut }, check };
+  // The top 20 with the marks filled in (an older scan's), so the finish can be worked out again for any of them.
+  return { result: { ...result, ...(result.more ? { more: hits } : {}), candidates: candidatesOut }, check };
 }

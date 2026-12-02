@@ -11,7 +11,7 @@ import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { finishLabel } from '@/lib/format';
 import { ScryfallText } from '@/lib/ui/ScryfallLink';
-import { cardFinish, cardLang, cardStatus, chosenPrint, finishesOf, langPrintOf, langPrintWanted, nameDoubt, printDoubt, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, printDecided, printDoubt, readFinish, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard } from '../scan-session';
 
@@ -70,9 +70,27 @@ const LANGUAGES = Object.entries(LANGUAGE_LABELS).map(([value, label]) => ({ val
 /** Why a decided print still needs a look, for its row. */
 const DOUBT_DETAIL = {
   picture: 'Chosen from the picture only: its bottom line couldn’t be read, and its prints look alike. It’s usually right: check the set symbol, the bottom line and any stamp.',
-  twin: 'A promo-stamped or The List version of this print looks the same in the photo: check for a stamp in the art or the List’s icon at the bottom left.',
+  twin: 'A promo-stamped or The List version of this print looks the same in the photo, and its marks couldn’t be seen: check for a stamp in the art or the List’s icon at the bottom left.',
   small: 'The card is small in the photo, so its bottom line may be misread: check its set symbol and bottom line, or take a closer photo.',
+  marks: 'What the card shows (a stamp, The List’s icon, the ★) matches none of the prints with this art: check the print.',
 };
+
+/** What the marks decided, in plain words (print-check.ts byMarks). */
+const MARK_WORDS: Record<string, string> = {
+  'stamp seen': 'promo stamp seen',
+  'no stamp': 'no promo stamp',
+  'date seen': 'date stamp seen',
+  'no date': 'no date stamp',
+  'serial seen': 'serial number seen',
+  'no serial': 'no serial number',
+  'list seen': 'The List’s icon seen',
+  'no list': 'no List icon',
+  '★ read': '★ read (foil)',
+  '• read': '• read (non-foil)',
+  'shooting star seen': 'shooting star seen (foil)',
+};
+const marksText = (marks: string[] | undefined) => (marks?.length ? `Seen on the card: ${marks.map((m) => MARK_WORDS[m] ?? m).join(', ')}.` : undefined);
+const joinDetail = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' ') || undefined;
 
 /** How the card's print was found, and the text behind it. */
 export function printHow(c: StoredCard, checking: Checking): { text: string; color?: string; detail?: string } {
@@ -88,10 +106,16 @@ export function printHow(c: StoredCard, checking: Checking): { text: string; col
       case 'read':
         return { text: 'Read on the card', detail: read };
       case 'read + checked':
-        return { text: 'Read, then compared', detail: read };
+        return { text: 'Read, then compared', detail: joinDetail(read, marksText(p.marks)) };
+      case 'marked':
+        return { text: 'Told apart by its marks', detail: marksText(p.marks) };
+      case 'read + marked':
+        return { text: 'Read on the card, with its marks', detail: joinDetail(read, marksText(p.marks)) };
+      case 'marked + checked':
+        return { text: 'Its marks, then compared', detail: joinDetail(marksText(p.marks), p.margin !== undefined ? `Lead ${p.margin.toFixed(3)}` : undefined) };
       case 'checked':
       case 'checked: kept':
-        return { text: 'Compared with the prints', detail: p.margin !== undefined ? `Lead ${p.margin.toFixed(3)}` : undefined };
+        return { text: 'Compared with the prints', detail: joinDetail(marksText(p.marks), p.margin !== undefined ? `Lead ${p.margin.toFixed(3)}` : undefined) };
       case 'unsure':
         return { text: 'Unsure: pick the print', color: 'orange', detail: read };
       default:
@@ -109,6 +133,7 @@ export function statusWhy(c: StoredCard, status: CardStatus): string {
   if (status !== 'review') return STATUS_LABEL[status];
   if (nameDoubt(c)) return 'To review: not sure it’s this card';
   if (c.check?.name?.how === 'name line') return 'To review: its name was read on the card, check it';
+  if ((sameArtPrints(c).length < 2 || printDecided(c)) && finishDoubt(c)) return 'To review: its finish couldn’t be read';
   return 'To review: its print isn’t sure';
 }
 
@@ -281,9 +306,49 @@ export function LangPrintNote({ c }: { c: StoredCard }) {
   return null;
 }
 
-/** The card's finish, among those its print exists in (read-only without `onEdit`). */
+/** How the card's finish was found (its marks, print-check.ts finishOf), for its tooltip. */
+function finishHow(c: StoredCard): string | undefined {
+  if (c.edit?.finish) return 'Set by you';
+  const r = readFinish(c);
+  switch (r?.how) {
+    case '★ read':
+      return '★ read on the card: foil';
+    case '• read':
+      return '• read on the card: non-foil';
+    case 'shooting star seen':
+      return 'Shooting star seen: foil';
+    case 'only finish':
+      return 'Its print exists only in this finish';
+    case 'unread':
+      return 'Unsure: check the finish. Its ★ (foil) or • (non-foil) on the bottom line couldn’t be read; set it here.';
+    case 'default':
+      return 'Its frame doesn’t show the finish: set it if the card is foil';
+    default:
+      return undefined;
+  }
+}
+
+/** The card's finish, among those its print exists in (read-only without `onEdit`); "Unsure: check the finish" under it
+ * when its foil mark couldn't be read. */
 export function FinishSelect({ c, onEdit, w = 110 }: { c: StoredCard; onEdit?: (change: CardChange) => void; w?: number }) {
   const finishes = finishesOf(chosenPrint(c));
+  const how = finishHow(c);
+  const unsure = !!finishDoubt(c);
+  return (
+    <Tooltip label={how} disabled={!how} multiline w={280} withinPortal>
+      <Stack gap={0}>
+        <FinishInput c={c} onEdit={onEdit} w={w} finishes={finishes} />
+        {unsure && (
+          <Text size="xs" c="orange">
+            Unsure: check the finish
+          </Text>
+        )}
+      </Stack>
+    </Tooltip>
+  );
+}
+
+function FinishInput({ c, onEdit, w, finishes }: { c: StoredCard; onEdit?: (change: CardChange) => void; w: number; finishes: Finish[] }) {
   return (
     <Select
       size="xs"

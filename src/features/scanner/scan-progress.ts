@@ -65,7 +65,8 @@ export function scanCounts(photos: readonly StoredPhoto[], checking: boolean) {
     toName: photos.filter((p) => p.status === 'queued').length,
     named: named.length,
     toCheck: states.reduce((n, s) => n + s.pending, 0),
-    checked: photos.reduce((n, p) => n + p.cards.filter((c) => !!c.check).length, 0),
+    // A card read again (the marks, 2026-12) has a check already: it counts once read again.
+    checked: photos.reduce((n, p) => n + p.cards.filter((c) => !!c.check && !needsCheck(c)).length, 0),
     /** Photos with cards still to read, and those fully read (cards found, none left to read). */
     toRead: states.filter((s) => s.pending > 0).length,
     read: states.filter((s) => s.cards > 0 && s.pending === 0).length,

@@ -82,6 +82,17 @@ export interface TextLineRead extends TextBoxGeo {
   conf: number;
 }
 
+/** The marks model's reading of a card (engine/marks.ts): each mark's probability, and the bottom line's mark as
+ * [dot, star, none] probabilities. */
+export interface MarksRead {
+  stamp: number;
+  date: number;
+  serial: number;
+  list: number;
+  shoot: number;
+  line: [number, number, number];
+}
+
 export type EngineRequest =
   | { type: 'init'; ortWasm: ArrayBuffer }
   | { type: 'loadModel'; bytes: ArrayBuffer }
@@ -104,6 +115,10 @@ export type EngineRequest =
   | { type: 'checkPrint'; detailId: string; pictures: ImageBitmap[] }
   /** Runs the detector and a recognizer once on blank input (WebGPU compiles their shaders now). */
   | { type: 'warmText'; model: Exclude<TextModelName, 'det'>; widths?: number[] }
+  /** The marks model (engine/marks.ts: trainer/marks.py's card-marks.onnx). */
+  | { type: 'loadMarksModel'; bytes: ArrayBuffer; prefer?: 'webgpu' | 'wasm' }
+  /** The marks read on a cut-out kept by cardDetail. */
+  | { type: 'readMarks'; detailId: string }
   /** Frees a cut-out (all of them without an id). */
   | { type: 'releaseDetail'; detailId?: string }
   /** Prototype tuning, from the console: times the model with other session options. */
@@ -129,6 +144,8 @@ export interface EngineResults {
   readText: { lines: TextLineRead[]; ms: number };
   checkPrint: { winner: number | null; margin: number; pairs: number[][]; ms: number };
   releaseDetail: null;
+  loadMarksModel: { backend: 'webgpu' | 'wasm'; ms: number };
+  readMarks: MarksRead & { ms: number };
   warmText: { ms: number };
   bench: { create: number; runs: number[]; reads: number[] };
   visualWorkers: { workers: number };

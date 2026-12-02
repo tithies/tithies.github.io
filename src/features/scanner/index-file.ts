@@ -74,16 +74,18 @@ export function readIndexBin(buf: ArrayBuffer): VectorIndex {
   return { count, dims, modelDims, kind, basis, scales, rows };
 }
 
-/** One print of the index: the PrintInfo the page shows, its artwork group and finishes (1 nonfoil, 2 foil, 4 etched, 8 glossy). */
+/** One print of the index: the PrintInfo the page shows, its artwork group and finishes (1 nonfoil, 2 foil, 4 etched,
+ * 8 glossy), and its marks when the file has them (the trainer's scryfall.marks_of: print-check.ts MARK). */
 export interface IndexPrint extends PrintInfo {
   art: number;
   finishes: number;
+  marks?: number;
 }
 
 interface PrintsFile {
   sets: Record<string, string>;
   columns: string[];
-  rows: [string, number, string, string, string, string, number, number][];
+  rows: [string, number, string, string, string, string, number, number, string?, number?][];
 }
 
 /** The prints file's rows, in the index's order. */
@@ -91,7 +93,9 @@ export function parsePrints(json: string): IndexPrint[] {
   const f = JSON.parse(json) as PrintsFile;
   const want = ['scryfallId', 'face', 'name', 'set', 'cn', 'lang', 'art', 'finishes'];
   if (want.some((c, i) => f.columns?.[i] !== c)) throw new Error('Unexpected prints file columns');
-  return f.rows.map(([scryfallId, face, name, set, cn, lang, art, finishes]) => ({
+  // The marks column (2026-12): files published before it have none, and their prints' marks stay unknown.
+  const mk = f.columns.indexOf('marks');
+  return f.rows.map(([scryfallId, face, name, set, cn, lang, art, finishes, ...rest]) => ({
     scryfallId,
     name,
     set,
@@ -101,6 +105,7 @@ export function parsePrints(json: string): IndexPrint[] {
     ...(face ? { back: true } : {}),
     art,
     finishes,
+    ...(mk >= 0 && typeof rest[mk - 8] === 'number' ? { marks: rest[mk - 8] as number } : {}),
   }));
 }
 

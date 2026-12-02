@@ -60,8 +60,16 @@ describe('every-print index files', () => {
   it('reads the prints file', async () => {
     const prints = parsePrints(await gunzipText(bytes('prints.json.gz')));
     expect(prints).toHaveLength(40);
-    expect(prints[3]).toMatchObject({ scryfallId: '00000000-0000-4000-8000-000000000003', name: 'Test Card 3', set: 'tst', setName: 'Test Set', cn: '4', lang: 'en', art: 1, finishes: 1 });
+    expect(prints[3]).toMatchObject({ scryfallId: '00000000-0000-4000-8000-000000000003', name: 'Test Card 3', set: 'tst', setName: 'Test Set', cn: '4', lang: 'en', art: 1, finishes: 1, marks: 33 });
     expect(prints[3].back).toBeUndefined();
+    expect(prints[2].marks).toBe(32);
+  });
+
+  it('reads a prints file from before the marks column (marks unknown)', () => {
+    const old = { sets: { tst: 'Test Set' }, columns: ['scryfallId', 'face', 'name', 'set', 'cn', 'lang', 'art', 'finishes', 'img'], rows: [['x', 0, 'X', 'tst', '1', 'en', 0, 3, '17']] };
+    const [p] = parsePrints(JSON.stringify(old));
+    expect(p.finishes).toBe(3);
+    expect('marks' in p).toBe(false);
   });
 });
 

@@ -8,7 +8,7 @@ import type { ExportItem } from '@/lib/export/types';
 import { sameName } from './labels';
 import { nameFirst } from './name-check';
 import { confidence, type CardMatch, type Confidence, type MethodResult } from './pipeline';
-import { candidates, printed, type PrintHow } from './print-check';
+import { candidates, finishOf, printed, type FinishHow, type PrintHow } from './print-check';
 import type { PrintInfo } from './reference';
 import { needsCheck } from './scan-queue';
 import type { LangPrint, StoredCard, StoredPhoto } from './scan-session';
@@ -86,11 +86,40 @@ export function shownPrint(c: StoredCard): PrintRow | undefined {
   return p && lp?.scryfallId ? { ...p, scryfallId: lp.scryfallId, lang: lp.lang } : p;
 }
 
-/** The user's finish when the chosen print exists in it, else the print's default. */
+const FROM_MARKS = { nonfoil: 'nonFoil', foil: 'foil', etched: 'etched' } as const satisfies Record<string, Finish>;
+
+/**
+ * The finish the card's marks give its chosen print (print-check.ts finishOf: the bottom line's ★ or •, the shooting
+ * star), worked out again for whichever print is chosen; null when the check didn't read the marks (an older check,
+ * or the marks model failed). finish null: the print shows a foil mark that wasn't read.
+ */
+export function readFinish(c: StoredCard): { finish: Finish | null; how: FinishHow } | null {
+  const marks = c.check?.marks;
+  const p = chosenPrint(c);
+  if (!c.check?.v || !marks || !p) return null;
+  const r = finishOf(p, marks, !!c.check.lineSeen);
+  return { finish: r.finish ? FROM_MARKS[r.finish] : null, how: r.how };
+}
+
+/** The user's finish when the chosen print exists in it, else the one its marks give, else the print's default. */
 export function cardFinish(c: StoredCard): Finish {
   const p = chosenPrint(c);
+  const options = finishesOf(p);
   const f = c.edit?.finish;
-  return f && finishesOf(p).includes(f) ? f : defaultFinish(p);
+  if (f && options.includes(f)) return f;
+  const read = readFinish(c)?.finish;
+  return read && options.includes(read) ? read : defaultFinish(p);
+}
+
+/**
+ * Why the card's finish needs a look, or null: 'unread', its print is sold in several finishes and shows a foil mark
+ * (the ★ line, or the shooting star on its foils) that couldn't be read (the user's choice, 2026-12-01: then the card
+ * is to review). Not for a finish the user set, nor a check that didn't read the marks.
+ */
+export function finishDoubt(c: StoredCard): 'unread' | null {
+  if (c.edit?.finish) return null;
+  const r = readFinish(c);
+  return r && r.finish === null ? 'unread' : null;
 }
 
 /** The prints the check decides between: the same name and artwork among the search's top 20 (indices into `more`),
@@ -125,7 +154,7 @@ export function pickerPrints(c: StoredCard, prints: readonly PrintInfo[]): { sam
   return { sameArt, others };
 }
 
-const DECIDED: PrintHow[] = ['only print', 'read', 'read + checked', 'checked', 'checked: kept'];
+const DECIDED: PrintHow[] = ['only print', 'read', 'read + checked', 'checked', 'checked: kept', 'marked', 'read + marked', 'marked + checked'];
 
 /**
  * The picture alone makes a print sure only from a big lead (the user's choice, 2026-11-30): between same-art prints it
@@ -144,23 +173,29 @@ export const ALONE_LEAD = 0.4;
 export const MIN_READ_PX = 400;
 
 /**
- * Why a print the check decided still needs a look (it isn't shown as sure), or null:
- * - 'picture': only the picture check chose it (nothing read on the bottom line agreed), by less than ALONE_LEAD;
- * - 'twin': the bottom line left several prints and the picture chose, but another one shows the same collector line
- *   (the promo-stamped print of a set, The List's of the original): only a stamp or an icon tells them apart;
+ * Why a print the check decided still needs a look (it isn't shown as sure), or null (the trainer's verify.py
+ * print_doubt, measured with it):
+ * - 'marks': a mark contradicted every print left (it was ignored);
+ * - 'picture': only the picture check chose it (nothing read on the bottom line agreed), by less than ALONE_LEAD; or
+ *   among the prints the marks left, by less than that;
+ * - 'twin': the bottom line (or the marks) left several prints and the picture chose, but another one left shows the
+ *   same collector line (the promo-stamped print of a set, The List's of the original) and no mark told them apart;
  * - 'small': read on the bottom line of a card too small in the photo to trust the reading.
  */
-export function printDoubt(c: StoredCard): 'picture' | 'twin' | 'small' | null {
+export function printDoubt(c: StoredCard): 'picture' | 'twin' | 'small' | 'marks' | null {
   const d = c.check?.print;
   if (!d || !DECIDED.includes(d.how)) return null;
+  if (d.conflict) return 'marks';
   if (ALONE.includes(d.how) && (d.margin ?? 0) < ALONE_LEAD) return 'picture';
   const more = c.result.more ?? c.result.candidates;
   const pick = more[d.pick];
-  if (d.how === 'read + checked' && pick) {
+  if ((d.how === 'read + checked' || d.how === 'marked + checked') && pick) {
     const line = printed(pick).join(' ');
-    if (sameArtPrints(c).some((i) => i !== d.pick && printed(more[i]).join(' ') === line)) return 'twin';
+    // The prints left (an older check kept none: every same-art print).
+    if ((d.kept ?? sameArtPrints(c)).some((i) => i !== d.pick && more[i] && printed(more[i]).join(' ') === line)) return 'twin';
   }
-  if (d.how === 'read' && c.heightPx < MIN_READ_PX) return 'small';
+  if (d.how === 'marked + checked' && (d.margin ?? 0) < ALONE_LEAD) return 'picture';
+  if ((d.how === 'read' || d.how === 'read + marked') && c.heightPx < MIN_READ_PX) return 'small';
   return null;
 }
 
@@ -182,9 +217,10 @@ export function nameConfidence(r: MethodResult): Confidence {
  * How sure a card is, for its colour:
  * - 'user': the user corrected it;
  * - 'pending': its check is still to come (`checking`: the scan reads its cards);
- * - 'sure': the name is sure (or its set code and number were read on the card), and its print decided (the only
- *   print with that artwork, or read on the card: printDoubt);
- * - 'review': the name needs a look, or the print is unsure (or not checked among several same-art prints);
+ * - 'sure': the name is sure (or its set code and number were read on the card), its print decided (the only
+ *   print with that artwork, or read on the card: printDoubt), and its finish (finishDoubt);
+ * - 'review': the name needs a look, the print is unsure (or not checked among several same-art prints), or the
+ *   finish couldn't be read;
  * - 'unknown': no good match.
  */
 export type CardStatus = 'user' | 'pending' | 'sure' | 'review' | 'unknown';
@@ -196,8 +232,8 @@ export function cardStatus(c: StoredCard, opts: { checking?: boolean } = {}): Ca
   const read = c.check?.name?.how;
   const name = read ? (read === 'code' ? 'sure' : 'review') : nameConfidence(c.result);
   if (name !== 'sure') return name;
-  if (sameArtPrints(c).length < 2) return 'sure';
-  return printDecided(c) ? 'sure' : 'review';
+  if (sameArtPrints(c).length >= 2 && !printDecided(c)) return 'review';
+  return finishDoubt(c) ? 'review' : 'sure';
 }
 
 /**

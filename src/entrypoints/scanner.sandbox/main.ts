@@ -12,6 +12,7 @@ import { free, loadOpenCv, type CV, type Mat } from '@/features/scanner/engine/o
 import { CHECK_H, CHECK_W, visualCheck } from '@/features/scanner/engine/print-visual';
 import { VisualPool } from '@/features/scanner/engine/visual-pool';
 import { benchText, cropBox, detectText, loadTextModel, recognize, warmText, type TextBox } from '@/features/scanner/engine/text';
+import { loadMarksModel, readMarks } from '@/features/scanner/engine/marks';
 import { quadSize } from '@/features/scanner/geometry';
 import { CHANNEL, type CardFeatures, type DetectedCard, type EngineCall, type EngineReply, type EngineRequest, type EngineResults, type Features } from '@/features/scanner/protocol';
 
@@ -234,6 +235,18 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
       const t0 = performance.now();
       await warmText(c, req.model, req.widths);
       return { result: { ms: performance.now() - t0 } };
+    }
+    case 'loadMarksModel': {
+      needCv();
+      const t0 = performance.now();
+      const backend = await loadMarksModel(req.bytes, req.prefer);
+      return { result: { backend, ms: performance.now() - t0 } };
+    }
+    case 'readMarks': {
+      const c = needCv();
+      const t0 = performance.now();
+      const r = await readMarks(c, detail(req.detailId).card);
+      return { result: { ...r, ms: performance.now() - t0 } };
     }
     case 'releaseDetail': {
       if (req.detailId) dropDetail(req.detailId);
