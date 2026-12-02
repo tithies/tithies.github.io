@@ -39,20 +39,25 @@ export async function loadMarksModel(bytes: ArrayBuffer, prefer: 'webgpu' | 'was
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
-/** A continuous RGB Mat (CV_8UC3) as a 1 × 3 × H × W ImageNet-normalized tensor. */
-function rgbTensor(rgb: Mat): ort.Tensor {
-  const { rows, cols } = rgb;
+/**
+ * A window (x0, y0, w × h) of a continuous RGB Mat (CV_8UC3) as a 1 × 3 × h × w ImageNet-normalized tensor. Read from
+ * the whole Mat with offsets: OpenCV.js's clone of an roi() keeps its parent's row stride, and its `data` then covers
+ * only part of the rows (the corner was read wrong that way, 2026-12-02).
+ */
+function rgbTensor(rgb: Mat, x0 = 0, y0 = 0, w: number = rgb.cols, h: number = rgb.rows): ort.Tensor {
+  if (!rgb.isContinuous()) throw new Error('rgbTensor: the Mat must be continuous');
+  const stride = rgb.cols * 3;
   const data: Uint8Array = rgb.data;
-  const plane = rows * cols;
+  const plane = w * h;
   const t = new Float32Array(3 * plane);
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      const i = (y * cols + x) * 3;
-      const o = y * cols + x;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y0 + y) * stride + (x0 + x) * 3;
+      const o = y * w + x;
       for (let c = 0; c < 3; c++) t[o + c * plane] = (data[i + c] / 255 - MEAN[c]) / STD[c];
     }
   }
-  return new ort.Tensor('float32', t, [1, 3, rows, cols]);
+  return new ort.Tensor('float32', t, [1, 3, h, w]);
 }
 
 /** The marks read on a cut-out (RGBA, 672 × 936). */
@@ -60,19 +65,14 @@ export async function readMarks(cv: CV, card: Mat): Promise<MarksRead> {
   if (!session) throw new Error('The marks model is not loaded');
   const rgb = new cv.Mat();
   const small = new cv.Mat();
-  let corner: Mat | null = null;
   try {
     cv.cvtColor(card, rgb, cv.COLOR_RGBA2RGB);
     cv.resize(rgb, small, new cv.Size(CARD_W, CARD_H), 0, 0, cv.INTER_AREA);
-    // A copy: roi() shares the full rows' memory; the tensor reads a continuous Mat.
-    const view = rgb.roi(new cv.Rect(...CORNER));
-    corner = view.clone();
-    view.delete();
-    const out = await session.s.run({ card: rgbTensor(small), corner: rgbTensor(corner!) });
+    const out = await session.s.run({ card: rgbTensor(small), corner: rgbTensor(rgb, ...CORNER) });
     const f = out.flags.data as Float32Array;
     const l = out.line.data as Float32Array;
     return { stamp: f[0], date: f[1], serial: f[2], list: f[3], shoot: f[4], line: [l[0], l[1], l[2]] };
   } finally {
-    free(rgb, small, ...(corner ? [corner] : []));
+    free(rgb, small);
   }
 }

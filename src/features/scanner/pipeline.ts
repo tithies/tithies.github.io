@@ -385,6 +385,7 @@ export function photoToJson(p: ScannedPhoto) {
               name: c.check.name,
               print: c.check.print && { how: c.check.print.how, margin: c.check.print.margin === undefined ? undefined : round(c.check.print.margin), read: c.check.print.read },
               language: c.check.language,
+              ...(c.check.v ? { marks: c.check.marks, lineSeen: c.check.lineSeen, finish: c.check.finish, printMarks: c.check.print?.marks, kept: c.check.print?.kept } : {}),
               ms: Math.round(c.check.ms),
               times: c.check.times,
             },

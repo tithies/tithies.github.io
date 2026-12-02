@@ -8,8 +8,9 @@ import type { StoredCard, StoredPhoto } from './scan-session';
 
 export type ScanJob = { kind: 'name'; photoId: string } | { kind: 'check'; photos: { photoId: string; cards: number[] }[] };
 
-/** A check made with the marks model at hand reads the marks (scanner-check.ts writes it as `check.v`). */
-export const CHECK_VERSION = 2;
+/** A check made with the marks model at hand reads the marks (scanner-check.ts writes it as `check.v`). 3: the marks'
+ * corner read right (engine/marks.ts, 2026-12-02): cards read with version 2 are read again once. */
+export const CHECK_VERSION = 3;
 
 let marksRecheck = false;
 /** The marks model is installed (the Scanner page says so as it opens): checks made before it are read again once. */
