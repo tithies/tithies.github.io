@@ -1,5 +1,5 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishDoubt, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwins, finishDoubt, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
 import { scanCounts } from '@/features/scanner/scan-progress';
 import { CHECK_VERSION, needsCheck, nextJob, setMarksRecheck, shouldYield } from '@/features/scanner/scan-queue';
 import type { MarksRead } from '@/features/scanner/protocol';
@@ -204,6 +204,25 @@ describe('scanned cards as a list', () => {
     expect(printDoubt(card(1, { result: frames, ...check({ pick: 2, how: 'marked + checked', margin: 0.2, kept: [0, 2], marks: ['no list'] }) }))).toBe('picture');
     // A mark contradicting every print left (it was ignored).
     expect(printDoubt(card(1, { result: promo, ...check({ pick: 0, how: 'read + checked', margin: 0.5, kept: [0, 1], conflict: true }) }))).toBe('marks');
+  });
+
+  it('says why: a special promo with the same bottom line, not a bottom line unread', () => {
+    const check = (print: NonNullable<NonNullable<StoredCard['check']>['print']>) => ({ check: { print, ms: 1, times: {} } });
+    // Ranger Class (2026-12-02): "202/281 R AFR" read, the stamped and dated promos ruled out by their marks, the
+    // in-store promo (PAFR #202a: a mark the marks don't know) left; the picture kept the search's pick by a hair.
+    const ranger = result([hit('afr', '202', 0.86, { marks: 32 }), hit('pafr', '202s', 0.85, { marks: 34 }), hit('pafr', '202p', 0.85, { marks: 33 }), hit('pafr', '202a', 0.84, { marks: 176 })]);
+    const read = { numbers: ['202'], text: 'ENCHANTMENT - CLASS 202/281 R AFR EN  SUZANNE HELMIGH' };
+    const kept = (k: number[], r?: typeof read) => card(1, { result: ranger, ...check({ pick: 0, how: 'checked: kept', margin: 0.044, kept: k, marks: ['no stamp', 'no date'], read: r }) });
+    expect(printDoubt(kept([0, 3], read))).toBe('promo');
+    expect(doubtTwins(kept([0, 3], read)).map((h) => `${h.set} #${h.cn}`)).toEqual(['pafr #202a']);
+    expect(cardStatus(kept([0, 3], read))).toBe('review');
+    // Its bottom line not read: the picture alone chose.
+    expect(printDoubt(kept([0, 3]))).toBe('picture');
+    expect(doubtTwins(kept([0, 3]))).toEqual([]);
+    // A stamped twin left too (its stamp not seen): check for the stamp.
+    expect(printDoubt(kept([0, 2, 3], read))).toBe('twin');
+    // Read, then compared among the prints the read left.
+    expect(printDoubt(card(1, { result: ranger, ...check({ pick: 0, how: 'read + checked', margin: 0.6, kept: [0, 3], read }) }))).toBe('promo');
   });
 
   it('reads the finish from the card’s ★ or •, and asks when it couldn’t be read', () => {

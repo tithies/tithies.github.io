@@ -11,7 +11,7 @@ import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { finishLabel } from '@/lib/format';
 import { ScryfallText } from '@/lib/ui/ScryfallLink';
-import { cardFinish, cardLang, cardStatus, chosenPrint, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, printDecided, printDoubt, readFinish, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, doubtTwins, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, printDecided, printDoubt, readFinish, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard } from '../scan-session';
 
@@ -71,6 +71,7 @@ const LANGUAGES = Object.entries(LANGUAGE_LABELS).map(([value, label]) => ({ val
 const DOUBT_DETAIL = {
   picture: 'Chosen from the picture only: its bottom line couldn’t be read, and its prints look alike. It’s usually right: check the set symbol, the bottom line and any stamp.',
   twin: 'A promo-stamped or The List version of this print looks the same in the photo, and its marks couldn’t be seen: check for a stamp in the art or the List’s icon at the bottom left.',
+  promo: 'Its bottom line was read, but a special promo of this print shows the same one: a store or event stamp, or a foil treatment (halo, surge…), which the scanner can’t tell apart. Check the art for a stamp, and the foil.',
   small: 'The card is small in the photo, so its bottom line may be misread: check its set symbol and bottom line, or take a closer photo.',
   marks: 'What the card shows (a stamp, The List’s icon, the ★) matches none of the prints with this art: check the print.',
 };
@@ -98,7 +99,11 @@ export function printHow(c: StoredCard, checking: Checking): { text: string; col
   const p = c.check?.print;
   const read = p?.read?.text ? `Read: “${p.read.text.slice(-60)}”` : undefined;
   const doubt = printDoubt(c);
-  if (doubt) return { text: 'Unsure: check the print', color: 'orange', detail: DOUBT_DETAIL[doubt] };
+  if (doubt) {
+    const twins = doubtTwins(c);
+    const also = twins.length ? `It could also be: ${twins.map((h) => `${h.setName} #${h.cn}`).join(', ')}.` : undefined;
+    return { text: 'Unsure: check the print', color: 'orange', detail: joinDetail(DOUBT_DETAIL[doubt], also) };
+  }
   if (p) {
     switch (p.how) {
       case 'only print':

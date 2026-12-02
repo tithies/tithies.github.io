@@ -8,7 +8,7 @@ import type { ExportItem } from '@/lib/export/types';
 import { sameName } from './labels';
 import { nameFirst } from './name-check';
 import { confidence, type CardMatch, type Confidence, type MethodResult } from './pipeline';
-import { candidates, finishOf, printed, type FinishHow, type PrintHow } from './print-check';
+import { candidates, finishOf, MARK, printed, shows, type FinishHow, type PrintDecision, type PrintHow } from './print-check';
 import type { PrintInfo } from './reference';
 import { needsCheck } from './scan-queue';
 import type { LangPrint, StoredCard, StoredPhoto } from './scan-session';
@@ -176,28 +176,55 @@ export const MIN_READ_PX = 400;
  * Why a print the check decided still needs a look (it isn't shown as sure), or null (the trainer's verify.py
  * print_doubt, measured with it):
  * - 'marks': a mark contradicted every print left (it was ignored);
- * - 'picture': only the picture check chose it (nothing read on the bottom line agreed), by less than ALONE_LEAD; or
- *   among the prints the marks left, by less than that;
+ * - 'picture': only the picture check chose it (the bottom line wasn't read, or agreed with prints showing other
+ *   lines), by less than ALONE_LEAD; or among the prints the marks left, by less than that;
  * - 'twin': the bottom line (or the marks) left several prints and the picture chose, but another one left shows the
  *   same collector line (the promo-stamped print of a set, The List's of the original) and no mark told them apart;
+ * - 'promo': the same, but every such twin is a promo whose mark the marks don't know (a store or event stamp, an
+ *   embossed one) or a foil treatment (Ranger Class's in-store promo, PAFR #202a, 2026-12-02: shown as "couldn't
+ *   be read" before);
  * - 'small': read on the bottom line of a card too small in the photo to trust the reading.
+ * The colour is the same for all; the reason is the text shown.
  */
-export function printDoubt(c: StoredCard): 'picture' | 'twin' | 'small' | 'marks' | null {
+export function printDoubt(c: StoredCard): PrintDoubt | null {
   const d = c.check?.print;
   if (!d || !DECIDED.includes(d.how)) return null;
   if (d.conflict) return 'marks';
-  if (ALONE.includes(d.how) && (d.margin ?? 0) < ALONE_LEAD) return 'picture';
-  const more = c.result.more ?? c.result.candidates;
-  const pick = more[d.pick];
-  if ((d.how === 'read + checked' || d.how === 'marked + checked') && pick) {
-    const line = printed(pick).join(' ');
-    // The prints left (an older check kept none: every same-art print).
-    if ((d.kept ?? sameArtPrints(c)).some((i) => i !== d.pick && more[i] && printed(more[i]).join(' ') === line)) return 'twin';
-  }
+  const twins = twinsLeft(c, d);
+  const twin = (): PrintDoubt => (twins.every((h) => marksOf(h) & (MARK.other | MARK.treatment)) ? 'promo' : 'twin');
+  if (ALONE.includes(d.how) && (d.margin ?? 0) < ALONE_LEAD) return twins.length && lineShown(c, d) ? twin() : 'picture';
+  if ((d.how === 'read + checked' || d.how === 'marked + checked') && twins.length) return twin();
   if (d.how === 'marked + checked' && (d.margin ?? 0) < ALONE_LEAD) return 'picture';
   if ((d.how === 'read' || d.how === 'read + marked') && c.heightPx < MIN_READ_PX) return 'small';
   return null;
 }
+
+export type PrintDoubt = 'picture' | 'twin' | 'promo' | 'small' | 'marks';
+
+const marksOf = (h: CardMatch) => (h as CardMatch & { marks?: number }).marks ?? 0;
+
+/** The prints left by the read and the marks (an older check kept none: every same-art print) that show the chosen
+ * print's collector line: the bottom line can't tell them from it. */
+function twinsLeft(c: StoredCard, d: PrintDecision): CardMatch[] {
+  const more = c.result.more ?? c.result.candidates;
+  const pick = more[d.pick];
+  if (!pick) return [];
+  const line = printed(pick).join(' ');
+  return (d.kept ?? sameArtPrints(c)).filter((i) => i !== d.pick && more[i] && printed(more[i]).join(' ') === line).map((i) => more[i]);
+}
+
+/** The bottom line read shows the chosen print's number and set code. */
+function lineShown(c: StoredCard, d: PrintDecision): boolean {
+  const pick = (c.result.more ?? c.result.candidates)[d.pick];
+  return !!pick && !!d.read?.numbers.length && shows(pick, { numbers: new Set(d.read.numbers), text: d.read.text });
+}
+
+/** The prints a card in doubt for a twin ('twin', 'promo') could also be, for its text. */
+export const doubtTwins = (c: StoredCard): CardMatch[] => {
+  const d = c.check?.print;
+  const why = printDoubt(c);
+  return d && (why === 'twin' || why === 'promo') ? twinsLeft(c, d) : [];
+};
 
 /** The check decided the print, and it can be trusted (it's shown as sure); else the user should look. */
 export const printDecided = (c: StoredCard): boolean => !!c.check?.print && DECIDED.includes(c.check.print.how) && !printDoubt(c);
