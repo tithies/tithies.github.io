@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { bottomCode, boxesWhere, languageOf, linesOf, nearCode, scriptOf, similarity, stageFirst, type OtherReading, type TextState } from '@/features/scanner/language';
 import type { CardMatch } from '@/features/scanner/pipeline';
 import { checkName, nameByCode, nameByLine, nameFirst, nameSure } from '@/features/scanner/name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, digits, finishOf, marksMatter, printed, readBottom } from '@/features/scanner/print-check';
+import { afterVisual, beforeVisual, bottomSeen, candidates, codeRead, digits, finishOf, marksMatter, ocrAgrees, printed, printedCodes, readBottom, shows } from '@/features/scanner/print-check';
 import type { MarksRead, TextBoxGeo } from '@/features/scanner/protocol';
 
 // Written by the trainer from real readings: python -m trainer verify fixture --out tests/fixtures/scanner-check.
@@ -213,5 +213,28 @@ describe('phase 3 helpers', () => {
     expect(bottomCode(bottom('U0315CMMFR'), ['CMM'])).toBe('fr');
     expect(similarity('Cotte de mithril', 'Cotte de mithril')).toBe(1);
     expect(similarity('Mithril Coat', 'Cotte de mithril')).toBeLessThan(0.3);
+  });
+});
+
+describe('the promos’ PRM code', () => {
+  const hit = (set: string, cn: string): CardMatch => ({ scryfallId: `${set}-${cn}`, name: 'Arbor Elf', set, setName: set, cn, lang: 'en', score: 0.8 }) as CardMatch;
+  const line = (text: string) => ({ y: 0.95, x: 0.04, h: 0.02, text, conf: 0.9 });
+
+  it('is a code a promo set’s print may show, not a regular print’s nor The List’s', () => {
+    expect(printedCodes(hit('pw21', '1'))).toEqual(['W21', 'PRM']);
+    expect(printedCodes(hit('pbro', '38p'))).toEqual(['BRO', 'PRM']);
+    expect(printedCodes(hit('a25', '160'))).toEqual(['A25']);
+    expect(printedCodes(hit('plst', 'A25-160'))).toEqual(['A25']);
+  });
+
+  it('tells a PRM promo from a print with the same number, and shows it', () => {
+    // A Store Championship promo's bottom line ("001/003 P Store Championship · PRM • EN").
+    const bottom = readBottom([line('001/003 P STORE CHAMPIONSHIP'), line('PRM • EN RK POST')]);
+    expect(ocrAgrees([hit('a25', '160'), hit('pw21', '1'), hit('m13', '160')], bottom)).toEqual([1]);
+    // Another same-art print numbered 1 too: only the code tells them apart.
+    expect(ocrAgrees([hit('xyz', '1'), hit('pw21', '1')], bottom)).toEqual([1]);
+    expect(shows(hit('pw21', '1'), bottom)).toBe(true);
+    expect(shows(hit('xyz', '1'), bottom)).toBe(false);
+    expect(codeRead([hit('pw21', '1')], bottom)).toBe(true);
   });
 });

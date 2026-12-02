@@ -11,7 +11,7 @@ import type { Quad } from './geometry';
 import { boxesWhere, languageOf, linesOf, otherScripts, stageFirst, type LanguageResult, type TextState } from './language';
 import type { CardMatch, MethodResult } from './pipeline';
 import { checkName, nameFirst, nameSure, type NameDecision } from './name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, finishOf, marksMatter, MAX_PICTURES, printed, type Finish, type FinishHow, type PrintDecision } from './print-check';
+import { afterVisual, beforeVisual, bottomSeen, candidates, finishOf, marksMatter, MAX_PICTURES, printedCodes, type Finish, type FinishHow, type PrintDecision } from './print-check';
 import type { MarksRead, TextLineRead, TextModelName } from './protocol';
 import { ensureFile, hasMarks, hasOcr, MARKS_ROLE, type Installed, type OcrRole } from './published';
 import { CHECK_VERSION } from './scan-queue';
@@ -266,7 +266,7 @@ export async function checkCard(
     }
     if (opts.language) {
       const chosen = hits[pick];
-      const sets = [...new Set([chosen, ...candidates(named.hits).map((i) => named.hits[i])].map((h) => printed(h)[0]))];
+      const sets = [...new Set([chosen, ...candidates(named.hits).map((i) => named.hits[i])].flatMap((h) => printedCodes(h)))];
       check.language = await languageOf(state, {
         sets,
         name: chosen?.name ?? null,

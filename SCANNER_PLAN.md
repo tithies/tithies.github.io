@@ -30,6 +30,7 @@ The milestones, with the decisions that still hold (details and numbers in `SCAN
   - *Decided with the user:* read the ★ (cards since 2014) and the shooting star (the user's point), no shine detector; the whole card, since stamps move (the user's point); their own test photos (`photos/test-marks`, with a Finish label); a scan's uncorrected cards read again once; a ★ or • that can't be read makes the card orange ("Unsure: check the finish"); the marks skipped when they can't change anything (the user's idea).
   - *Decided while measuring:* a mark counts only when a print left carries it; The List's icon absent, and the ★ or •, only when the bottom line itself was read (covered corners read as "no icon", a finger as a ★); the shooting star only when seen.
   - *Fixed after release* (2026-12-02): the page read the corner wrong (an OpenCV.js trap, `SCANNER_DEV.md` section 6); the cards read with it are read again once.
+- **PRM** (2026-12-02, the user's question): the code Wizards prints on many promos counts as a promo set's printed code (47 promo sets print it, from a survey of Scryfall's scans). No labelled card's decision changed; it breaks ties between look-alikes with the same number.
 
 ---
 

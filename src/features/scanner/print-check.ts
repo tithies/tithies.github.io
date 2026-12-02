@@ -36,6 +36,22 @@ export function printed(p: Pick<CardMatch, 'set' | 'cn'>): [string, string] {
   return [s, digits(cn)];
 }
 
+/** "PRM": the code Wizards prints on many promos (Store Championships, Wizards Play Network, Love your LGS…) instead of
+ * a set's. Scryfall files those prints under promo sets (PW21, PLG24…): a promo set's print may show it. */
+export const PROMO_CODE = 'PRM';
+
+/** A promo set's print: a code of 4 letters or more starting with P (The List aside). */
+export const promoSet = (p: Pick<CardMatch, 'set'>): boolean => {
+  const s = p.set.toLowerCase();
+  return s.length >= 4 && s.startsWith('p') && s !== 'plst';
+};
+
+/** The set codes a print may show on its bottom line: its printed code, and PRM for a promo set's. */
+export function printedCodes(p: Pick<CardMatch, 'set' | 'cn'>): string[] {
+  const code = printed(p)[0];
+  return promoSet(p) ? [code, PROMO_CODE] : [code];
+}
+
 export interface BottomRead {
   numbers: Set<string>;
   text: string;
@@ -64,18 +80,20 @@ export function readBottom(lines: readonly TextLineRead[]): BottomRead {
 
 const oneOff = (a: string, b: string) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A set code at a word's start in the bottom line's text (letters and digits only). */
+const codeIn = (code: string, text: string) => new RegExp(`(?<![A-Z0-9])${escape(code)}`).test(text);
 
 /** The bottom line shows this print's number and its set code (at a word's start). */
 export function shows(p: Pick<CardMatch, 'set' | 'cn'>, bottom: BottomRead): boolean {
-  const [code, num] = printed(p);
-  return bottom.numbers.has(num) && new RegExp(`(?<![A-Z0-9])${escape(code)}`).test(bottom.text.replace(/[^A-Z0-9]/g, ' '));
+  const t = bottom.text.replace(/[^A-Z0-9]/g, ' ');
+  return bottom.numbers.has(printed(p)[1]) && printedCodes(p).some((c) => codeIn(c, t));
 }
 
 /** The candidates (indices into `cands`) the bottom line agrees with: their number read, and their set code too
  * when one of them has it in the text. With no exact number: one whose set code was read and number is one digit off. */
 export function ocrAgrees(cands: readonly Pick<CardMatch, 'set' | 'cn'>[], bottom: BottomRead): number[] {
   const t = bottom.text.replace(/[^A-Z0-9]/g, ' ');
-  const hasSet = (i: number) => new RegExp(`(?<![A-Z0-9])${escape(printed(cands[i])[0])}`).test(t);
+  const hasSet = (i: number) => printedCodes(cands[i]).some((c) => codeIn(c, t));
   const all = cands.map((_, i) => i);
   const byNum = all.filter((i) => bottom.numbers.has(printed(cands[i])[1]));
   if (!byNum.length) {
@@ -158,7 +176,7 @@ export function hitFinishes(h: CardMatch): Finish[] {
  * ★ or • and The List's icon beside it (old frames print their number alone, at the bottom right). */
 export function codeRead(cands: readonly Pick<CardMatch, 'set' | 'cn'>[], bottom: BottomRead): boolean {
   const t = bottom.text.replace(/[^A-Z0-9]/g, ' ');
-  return cands.some((c) => new RegExp(`(?<![A-Z0-9])${escape(printed(c)[0])}`).test(t));
+  return cands.some((c) => printedCodes(c).some((code) => codeIn(code, t)));
 }
 
 /** The bottom line's foil mark as read: 'dot', 'star', or null (not sure, or the corner not seen: a finger there reads
