@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { bottomCode, boxesWhere, languageOf, linesOf, nearCode, scriptOf, similarity, stageFirst, type OtherReading, type TextState } from '@/features/scanner/language';
 import type { CardMatch } from '@/features/scanner/pipeline';
 import { checkName, nameByCode, nameByLine, nameFirst, nameSure } from '@/features/scanner/name-check';
-import { afterVisual, beforeVisual, digits, printed, readBottom } from '@/features/scanner/print-check';
-import type { TextBoxGeo } from '@/features/scanner/protocol';
+import { afterVisual, beforeVisual, bottomSeen, candidates, digits, finishOf, printed, readBottom } from '@/features/scanner/print-check';
+import type { MarksRead, TextBoxGeo } from '@/features/scanner/protocol';
 
 // Written by the trainer from real readings: python -m trainer verify fixture --out tests/fixtures/scanner-check.
 // Each case is one card read in stages as the page does: the boxes found, the Latin readings of the boxes the
@@ -20,7 +20,20 @@ interface Case {
   lang: string;
   how: string;
   truth: string | null;
-  print?: { hits: CardMatch[]; used: number[]; visual: { winner: number | null; margin: number } | null; pick: number; how: string };
+  print?: {
+    hits: CardMatch[];
+    used: number[];
+    visual: { winner: number | null; margin: number } | null;
+    pick: number;
+    how: string;
+    /** The marks model's reading (full precision), the prints the read and the marks left, what the marks decided. */
+    marks?: MarksRead;
+    kept?: number[];
+    marks_used?: string[];
+    conflict?: boolean;
+  };
+  /** The finish the marks gave the chosen print. */
+  finish?: { finish: string | null; how: string };
 }
 const cases = (JSON.parse(readFileSync(`${__dirname}/fixtures/scanner-check/cases.json`, 'utf8')) as { cases: Case[] }).cases;
 
@@ -71,9 +84,32 @@ describe('phase 3 rules decide as the trainer does', () => {
       if (!c.print) continue;
       const { state, readLatin } = staged(c);
       await readLatin(c.first);
-      const b = beforeVisual(c.print.hits, linesOf(state));
-      const d = b.decided ?? afterVisual(b.pool, b.narrowed, c.print.used, c.print.visual, b.read);
+      const b = beforeVisual(c.print.hits, linesOf(state), c.print.marks ?? null);
+      const d = b.decided ?? afterVisual(b.pool, b.narrowed, c.print.used, c.print.visual, b.read, b);
       if (d.pick !== c.print.pick || d.how !== c.print.how) diff.push(`${label(c)}: ${d.pick} (${d.how}) instead of ${c.print.pick} (${c.print.how})`);
+      if (c.print.kept?.length && JSON.stringify(d.kept ?? []) !== JSON.stringify(c.print.kept)) diff.push(`${label(c)}: kept ${d.kept} instead of ${c.print.kept}`);
+      if (c.print.marks_used && JSON.stringify(d.marks ?? []) !== JSON.stringify(c.print.marks_used)) diff.push(`${label(c)}: marks ${d.marks} instead of ${c.print.marks_used}`);
+      if (!!d.conflict !== !!c.print.conflict) diff.push(`${label(c)}: conflict ${!!d.conflict}`);
+    }
+    expect(diff).toEqual([]);
+  });
+
+  it('the marks decide some prints, and the finish as the trainer does', async () => {
+    const withMarks = cases.filter((c) => c.print?.marks);
+    expect(withMarks.length).toBeGreaterThan(20);
+    expect(withMarks.filter((c) => c.print!.how.includes('marked')).length).toBeGreaterThan(3);
+    expect(withMarks.filter((c) => c.finish?.how === '★ read').length).toBeGreaterThan(0);
+    expect(withMarks.filter((c) => c.finish?.how === 'unread').length).toBeGreaterThan(0);
+    const diff: string[] = [];
+    for (const c of withMarks) {
+      if (!c.finish) continue;
+      const { state, readLatin } = staged(c);
+      await readLatin(c.first);
+      const hits = c.print!.hits;
+      const cands = candidates(hits);
+      const { lineSeen } = bottomSeen((cands.length ? cands : [0]).map((i) => hits[i]), linesOf(state));
+      const got = finishOf(hits[c.print!.pick], c.print!.marks, lineSeen);
+      if (got.finish !== c.finish.finish || got.how !== c.finish.how) diff.push(`${label(c)}: ${got.finish} (${got.how}) instead of ${c.finish.finish} (${c.finish.how})`);
     }
     expect(diff).toEqual([]);
   });

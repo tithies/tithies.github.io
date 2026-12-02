@@ -1,6 +1,8 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
-import { needsCheck, nextJob, shouldYield } from '@/features/scanner/scan-queue';
+import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, finishDoubt, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
+import { scanCounts } from '@/features/scanner/scan-progress';
+import { CHECK_VERSION, needsCheck, nextJob, setMarksRecheck, shouldYield } from '@/features/scanner/scan-queue';
+import type { MarksRead } from '@/features/scanner/protocol';
 import { addSessionPhotos, clearScannerSession, deleteSessionCard, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
 
@@ -12,7 +14,7 @@ const quad = [
 ] as StoredCard['quad'];
 
 /** An every-print index hit: same name and artwork groups decide the same-art candidates. */
-const hit = (set: string, cn: string, score: number, more: Partial<CardMatch & { art: number; finishes: number }> = {}): CardMatch =>
+const hit = (set: string, cn: string, score: number, more: Partial<CardMatch & { art: number; finishes: number; marks: number }> = {}): CardMatch =>
   ({ scryfallId: `${set}-${cn}`, name: 'Grenzo, Havoc Raiser', set, setName: set.toUpperCase(), cn, lang: 'en', score, art: 1, finishes: 3, ...more }) as CardMatch;
 
 const result = (hits: CardMatch[], margin = 0.2): MethodResult => ({ candidates: hits.slice(0, 5), more: hits, margin, turned: false });
@@ -96,6 +98,28 @@ describe('scanner job order', () => {
     expect(needsCheck(card(1, { result: { candidates: [hit('m3c', '213', 0.9)], margin: 0.2, turned: false } }))).toBe(false);
     expect(nextJob([photo('f', 1, { status: 'failed', cards: [card(1)] })], { check: true })).toBeNull();
   });
+
+  it('reads the cards checked before the marks model again once, unless corrected or sent', () => {
+    const before = card(1, { check: { ms: 1, times: {} } });
+    const tried = card(2, { check: { ms: 1, times: {}, v: CHECK_VERSION, marks: null } });
+    const corrected = card(3, { check: { ms: 1, times: {} }, edit: { finish: 'foil' } });
+    const sent = card(4, { check: { ms: 1, times: {} }, sentAt: 5 });
+    const photos = [photo('p', 1, { cards: [before, tried, corrected, sent] })];
+    try {
+      // Without the marks model: nothing to read again.
+      setMarksRecheck(false);
+      expect(nextJob(photos, { check: true })).toBeNull();
+      expect(scanCounts(photos, true).checked).toBe(4);
+      setMarksRecheck(true);
+      expect([before, tried, corrected, sent].map(needsCheck)).toEqual([true, false, false, false]);
+      expect(nextJob(photos, { check: true })).toEqual({ kind: 'check', photos: [{ photoId: 'p', cards: [1] }] });
+      // It counts as read once read again (the progress moves), and shows as being checked meanwhile.
+      expect(scanCounts(photos, true)).toMatchObject({ checked: 3, toCheck: 1 });
+      expect(cardStatus(before, { checking: true })).toBe('pending');
+    } finally {
+      setMarksRecheck(false);
+    }
+  });
 });
 
 describe('scanned cards as a list', () => {
@@ -164,6 +188,53 @@ describe('scanned cards as a list', () => {
     expect(printDoubt(card(1, { result: result([hit('m3c', '213', 0.86), hit('tdc', '216', 0.83), hit('otc', '7', 0.8)]), ...decided(1, 'read + checked') }))).toBe(null);
     // A small card's reading.
     expect(printDoubt(card(1, { heightPx: 320, ...decided(1, 'read') }))).toBe('small');
+  });
+
+  it('tells twins apart by their marks, and asks when a mark matches none of the prints', () => {
+    const check = (print: NonNullable<NonNullable<StoredCard['check']>['print']>) => ({ check: { print, ms: 1, times: {} } });
+    const promo = result([hit('dsk', '32', 0.86, { marks: 32 }), hit('pdsk', '32p', 0.85, { marks: 33 }), hit('fdn', '9', 0.8)]);
+    // The stamp seen: the promo pack's print, sure.
+    expect(printDoubt(card(1, { result: promo, ...check({ pick: 1, how: 'read + marked', kept: [1], marks: ['stamp seen'] }) }))).toBe(null);
+    expect(cardStatus(card(1, { result: promo, ...check({ pick: 1, how: 'read + marked', kept: [1], marks: ['stamp seen'] }) }))).toBe('sure');
+    // Nothing seen to tell the twins apart: the picture alone can't, whatever its lead.
+    expect(printDoubt(card(1, { result: promo, ...check({ pick: 1, how: 'read + checked', margin: 0.6, kept: [0, 1] }) }))).toBe('twin');
+    // The marks left prints with other collector lines: the picture decides from a big lead only.
+    const frames = result([hit('jmp', '7', 0.86, { marks: 32 }), hit('plst', 'JMP-7', 0.85, { marks: 36 }), hit('j25', '9', 0.84, { marks: 32 })]);
+    expect(printDoubt(card(1, { result: frames, ...check({ pick: 2, how: 'marked + checked', margin: 0.5, kept: [0, 2], marks: ['no list'] }) }))).toBe(null);
+    expect(printDoubt(card(1, { result: frames, ...check({ pick: 2, how: 'marked + checked', margin: 0.2, kept: [0, 2], marks: ['no list'] }) }))).toBe('picture');
+    // A mark contradicting every print left (it was ignored).
+    expect(printDoubt(card(1, { result: promo, ...check({ pick: 0, how: 'read + checked', margin: 0.5, kept: [0, 1], conflict: true }) }))).toBe('marks');
+  });
+
+  it('reads the finish from the card’s ★ or •, and asks when it couldn’t be read', () => {
+    const marks = (line: [number, number, number], shoot = 0): MarksRead => ({ stamp: 0, date: 0, serial: 0, list: 0, shoot, line });
+    // One print with this art (its frame has the ★ line), sold in both finishes.
+    const modern = (m: MarksRead | null, lineSeen = true, v: Partial<StoredCard> = {}) =>
+      card(1, { result: result([hit('m3c', '213', 0.86, { marks: 32 }), hit('tdc', '216', 0.83, { art: 2 })]), check: { ms: 1, times: {}, v: CHECK_VERSION, marks: m, lineSeen }, ...v });
+    expect(cardFinish(modern(marks([0.01, 0.97, 0.02])))).toBe('foil');
+    expect(cardFinish(modern(marks([0.95, 0.03, 0.02])))).toBe('nonFoil');
+    expect(cardStatus(modern(marks([0.01, 0.97, 0.02])))).toBe('sure');
+    // Not read: to review, the print's default meanwhile.
+    const unread = modern(marks([0.5, 0.4, 0.1]));
+    expect(finishDoubt(unread)).toBe('unread');
+    expect(cardStatus(unread)).toBe('review');
+    expect(cardFinish(unread)).toBe('nonFoil');
+    // A ★ where the bottom line wasn't read (a finger over it) isn't trusted.
+    expect(finishDoubt(modern(marks([0.01, 0.97, 0.02]), false))).toBe('unread');
+    // The user's finish settles it.
+    expect(finishDoubt({ ...unread, edit: { finish: 'foil' } })).toBeNull();
+    // The marks model failed, or an older check: nothing asked.
+    expect(finishDoubt(modern(null))).toBeNull();
+    expect(finishDoubt(card(1))).toBeNull();
+    // An old frame (no foil mark), and a print sold in one finish: nothing to read.
+    const old = card(1, { result: result([hit('m13', '1', 0.86, { marks: 0 })]), check: { ms: 1, times: {}, v: CHECK_VERSION, marks: marks([0.3, 0.3, 0.4]), lineSeen: true } });
+    expect(finishDoubt(old)).toBeNull();
+    const foilOnly = card(1, { result: result([hit('pm3c', '213s', 0.86, { marks: 34, finishes: 2 })]), check: { ms: 1, times: {}, v: CHECK_VERSION, marks: marks([0.3, 0.3, 0.4]), lineSeen: true } });
+    expect(finishDoubt(foilOnly)).toBeNull();
+    expect(cardFinish(foilOnly)).toBe('foil');
+    // The shooting star on an old foil.
+    const retro = card(1, { result: result([hit('7ed', '282', 0.86, { marks: 64 })]), check: { ms: 1, times: {}, v: CHECK_VERSION, marks: marks([0, 0, 1], 0.95), lineSeen: false } });
+    expect(cardFinish(retro)).toBe('foil');
   });
 
   it('says when the card itself is in doubt, with the other cards it may be', () => {
