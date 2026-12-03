@@ -444,6 +444,9 @@ body .mantine-Menu-item:where(:hover, :focus, [data-menu-active]):where(:not(:di
   mix-blend-mode: overlay;
   opacity: 0.35;
 }
+.ti-foil[data-tint='off']::before {
+  display: none;
+}
 .ti-foil::after {
   background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.75) 50%, transparent 68%);
   mix-blend-mode: screen;

@@ -11,12 +11,13 @@ import type { Finish } from '@/lib/cards/types';
 import { finishLabel, isShiny } from '@/lib/format';
 
 /** The picture of a card in this finish: shining when foil or etched, else as it is. `badge`: the ✦'s size (a table's
- * small thumbnail, or a large picture). `radius`: the picture's, so the sheen keeps its rounded corners. */
-export function FoilSheen({ finish, radius, badge = 'sm', children }: { finish: Finish | null | undefined; radius?: MantineRadius | number; badge?: 'sm' | 'lg'; children: ReactNode }) {
+ * small thumbnail, or a large picture). `radius`: the picture's, so the sheen keeps its rounded corners. `tint`: false
+ * for a picture that already shows the foil (F2F's photos of foil cards): the light and the ✦ only. */
+export function FoilSheen({ finish, radius, badge = 'sm', tint = true, children }: { finish: Finish | null | undefined; radius?: MantineRadius | number; badge?: 'sm' | 'lg'; tint?: boolean; children: ReactNode }) {
   if (!isShiny(finish)) return <>{children}</>;
   const label = finishLabel(finish);
   return (
-    <div className="ti-foil" style={{ borderRadius: getRadius(radius) }}>
+    <div className="ti-foil" data-tint={tint ? undefined : 'off'} style={{ borderRadius: getRadius(radius) }}>
       {children}
       <span className="ti-foil-badge" data-size={badge} title={label} aria-label={label}>
         ✦

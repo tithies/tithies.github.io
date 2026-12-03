@@ -106,6 +106,8 @@ export const itemLangWarning = (item: Item): string | null =>
   item.printLang ? `${mismatchText(langOf(item), item.printLang, item.mismatchCopies, item.qty)}. Tithies checks F2F in ${langLabel(item.lang)}, as the Language field says.` : null;
 
 function CardImage({ item }: { item: Item }) {
+  // F2F's photos of foil cards already show the foil: no tint on them (the light and the ✦ stay).
+  const f2fPhoto = !!item.doc?.image;
   return (
     <CardThumb
       alt={item.name}
@@ -114,6 +116,7 @@ function CardImage({ item }: { item: Item }) {
       fallbackSmall={scryfallImage(item.scryfallId)}
       fallbackLarge={scryfallImage(item.scryfallId, 'normal')}
       finish={item.finish}
+      tint={!f2fPhoto}
     />
   );
 }
