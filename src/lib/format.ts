@@ -28,6 +28,10 @@ export function duration(ms: number): string {
 
 export const FINISH_LABEL: Record<Finish, string> = { nonFoil: 'Non-foil', foil: 'Foil', etched: 'Etched' };
 export const finishLabel = (f: Finish) => FINISH_LABEL[f] ?? f;
+/** Foil and etched cards shine wherever they're shown (ui/Foil.tsx): etched is a foil finish too. */
+export const isShiny = (f: Finish | null | undefined): f is 'foil' | 'etched' => f === 'foil' || f === 'etched';
+/** The finish in a plain string (a tooltip, a title): "✦ Foil", "✦ Etched", "Non-foil". */
+export const finishWord = (f: Finish) => (isShiny(f) ? `✦ ${finishLabel(f)}` : finishLabel(f));
 
 /** Lower-case, accents removed: for forgiving text search. */
 export const fold = (s: string) =>

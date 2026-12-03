@@ -6,6 +6,8 @@ A toolbox for Magic: The Gathering collectors: a Chrome extension (MV3) that add
 
 **Install:** download it and follow the 5-step guide on **https://tithies.github.io/** (Chrome, Edge, Brave; not on the Chrome Web Store).
 
+**Foil cards shine** wherever Tithies shows them (Selling, Comparator, Scanner, exports): a rainbow sheen on the picture, a light crossing it every few seconds (still when your system asks for fewer animations) and a ✦ in its corner; the finish reads *✦ Foil*. Etched cards shine the same, and read *✦ Etched*.
+
 ## Accounts
 
 Tithies keeps each Moxfield account apart: its Selling runs, synced decks, collection and Comparator options belong to it, and every page shows one account, picked at the top of the dashboard's menu (with the site's icon, and a green dot when it is logged in on Moxfield right now). Settings are shared by every account.

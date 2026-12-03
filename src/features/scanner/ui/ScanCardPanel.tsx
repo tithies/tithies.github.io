@@ -2,7 +2,8 @@ import { Group, HoverCard, Image, Paper, Stack, Text, Tooltip } from '@mantine/c
 import { IconPhoto } from '@tabler/icons-react';
 import type { CSSProperties } from 'react';
 import { scryfallImage } from '@/lib/f2f/links';
-import { cardStatus, shownPrint } from '../scan-export';
+import { FoilSheen } from '@/lib/ui/Foil';
+import { cardFinish, cardStatus, shownPrint } from '../scan-export';
 import type { StoredCard } from '../scan-session';
 import { CardName, CardNumber, DeleteCard, FinishSelect, LangPrintNote, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, upright, type CardChange, type Checking } from './ScanCardParts';
 
@@ -59,7 +60,13 @@ export function ScanCardPanel({ c, src, checking, renaming, onEdit, onDelete, on
           </Tooltip>
           <CardName c={c} />
         </Group>
-        {pic ? <Image src={pic} w={PIC_W} radius={10} alt={print?.name ?? ''} /> : <Image src={src} w={PIC_W} radius={6} alt={`Card ${c.n} in the photo`} style={upright(c)} />}
+        {pic ? (
+          <FoilSheen finish={cardFinish(c)} radius={10} badge="lg">
+            <Image src={pic} w={PIC_W} radius={10} alt={print?.name ?? ''} />
+          </FoilSheen>
+        ) : (
+          <Image src={src} w={PIC_W} radius={6} alt={`Card ${c.n} in the photo`} style={upright(c)} />
+        )}
         {/* Under the picture: the card as photographed on hover, and Delete on the right. */}
         {(pic || onDelete) && (
           <Group justify="space-between" wrap="nowrap">

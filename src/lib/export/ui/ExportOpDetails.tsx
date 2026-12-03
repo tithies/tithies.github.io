@@ -1,7 +1,7 @@
 import { Alert, Anchor, Badge, Button, Group, Paper, SimpleGrid, Stack, Table, Text } from '@mantine/core';
 import { IconAlertTriangle, IconCircleCheck, IconDownload } from '@tabler/icons-react';
 import type { ChangeOp } from '@/lib/changes/types';
-import { finishLabel } from '@/lib/format';
+import { FinishText } from '@/lib/ui/Foil';
 import { siteOf } from '@/lib/sites/registry';
 import { MOX_CONDITION_NAMES, MOX_LANGUAGE_NAMES, toMoxCsv } from '@/lib/sites/moxfield/csv';
 import { isEnglish, langBadge, langLabel } from '@/lib/cards/languages';
@@ -11,10 +11,13 @@ import { isDeckTarget, type ExportDetails, type RemovedEntry, type VerifyDiff } 
 
 const n = (v: number) => v.toLocaleString('en-CA');
 const plural = (v: number, one: string, many = `${one}s`) => `${n(v)} ${v === 1 ? one : many}`;
-const print = (d: { set: string; cn: string; finish: VerifyDiff['finish']; lang?: string; printLang?: string }) =>
-  `${d.set.toUpperCase()} #${d.cn} ${finishLabel(d.finish)}${isEnglish(d.lang) ? '' : ` · ${langBadge(d.lang)}`}${
-    d.printLang && d.printLang !== (d.lang || 'en') ? ` (${langLabel(d.printLang)} print)` : ''
-  }`;
+const print = (d: { set: string; cn: string; finish: VerifyDiff['finish']; lang?: string; printLang?: string }) => (
+  <>
+    {d.set.toUpperCase()} #{d.cn} <FinishText finish={d.finish} />
+    {isEnglish(d.lang) ? '' : ` · ${langBadge(d.lang)}`}
+    {d.printLang && d.printLang !== (d.lang || 'en') ? ` (${langLabel(d.printLang)} print)` : ''}
+  </>
+);
 
 /** The removed entries as a Moxfield CSV, to import them back by hand (condition and language kept). */
 export function removedAsCsv(removed: readonly RemovedEntry[]): string {

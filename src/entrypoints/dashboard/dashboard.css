@@ -418,3 +418,88 @@ body .mantine-Menu-item:where(:hover, :focus, [data-menu-active]):where(:not(:di
     animation-range: var(--ti-stick-from, 0px) var(--ti-stick-to, 0px);
   }
 }
+
+/* Foil and etched cards (lib/ui/Foil.tsx): a card's picture gets a holographic sheen, a band of
+   light crossing it every few seconds (only its transform moves: cheap in long tables; hidden when
+   the system asks for less motion) and a ✦ in its corner; the finish written in a list, the same
+   colours. The wrapper takes the picture's radius, so the sheen keeps its rounded corners. */
+.ti-foil {
+  position: relative;
+  display: inline-block;
+  vertical-align: top;
+  line-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+.ti-foil::before,
+.ti-foil::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.ti-foil::before {
+  background: linear-gradient(125deg, #ff3d9a 0%, #ffcf3d 22%, #3dffb4 44%, #3db8ff 66%, #a13dff 88%, #ff3d9a 100%);
+  mix-blend-mode: overlay;
+  opacity: 0.6;
+}
+.ti-foil::after {
+  background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.75) 50%, transparent 68%);
+  mix-blend-mode: screen;
+  transform: translateX(-110%);
+  animation: ti-foil-shine 5s ease-in-out infinite;
+}
+@keyframes ti-foil-shine {
+  0%,
+  55% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(110%);
+  }
+}
+.ti-foil-badge {
+  position: absolute;
+  z-index: 2;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  font-size: 9px;
+  line-height: 1;
+  color: #fff;
+  background: linear-gradient(135deg, #ff3d9a, #ffb43d 30%, #3dd6a0 55%, #3d9bff 78%, #a13dff);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.85),
+    0 1px 3px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.7);
+  cursor: default;
+}
+.ti-foil-badge[data-size='lg'] {
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  font-size: 14px;
+}
+.ti-foil-text {
+  font-weight: 600;
+  white-space: nowrap;
+  background-image: linear-gradient(90deg, var(--mantine-color-pink-7), var(--mantine-color-orange-7), var(--mantine-color-teal-7), var(--mantine-color-blue-7), var(--mantine-color-grape-7));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+[data-mantine-color-scheme='dark'] .ti-foil-text {
+  background-image: linear-gradient(90deg, var(--mantine-color-pink-4), var(--mantine-color-yellow-4), var(--mantine-color-teal-4), var(--mantine-color-blue-4), var(--mantine-color-grape-4));
+}
+@media (prefers-reduced-motion: reduce) {
+  .ti-foil::after {
+    animation: none;
+    opacity: 0;
+  }
+}

@@ -9,7 +9,7 @@ import { IconHandClick, IconTrash } from '@tabler/icons-react';
 import type { CSSProperties } from 'react';
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
-import { finishLabel } from '@/lib/format';
+import { finishLabel, isShiny } from '@/lib/format';
 import { ScryfallText } from '@/lib/ui/ScryfallLink';
 import { cardFinish, cardLang, cardStatus, chosenPrint, doubtTwins, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, printDoubt, readFinish, reviewWhy, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
 import { needsCheck } from '../scan-queue';
@@ -378,8 +378,9 @@ function FinishInput({ c, onEdit, w, finishes, unsure }: { c: StoredCard; onEdit
       readOnly={!onEdit}
       disabled={!!onEdit && finishes.length < 2}
       aria-label="Finish"
-      leftSection={unsure && onEdit ? <IconHandClick size={14} color="var(--mantine-color-orange-6)" /> : undefined}
-      leftSectionWidth={unsure && onEdit ? 24 : undefined}
+      // In doubt, the hand (what to do); else a foil's ✦.
+      leftSection={unsure && onEdit ? <IconHandClick size={14} color="var(--mantine-color-orange-6)" /> : isShiny(value) ? <span className="ti-foil-text">✦</span> : undefined}
+      leftSectionWidth={(unsure && onEdit) || isShiny(value) ? 24 : undefined}
       styles={unsure ? { input: UNSURE_INPUT } : undefined}
       // Every pick, not only a change: in doubt, the finish shown may be the right one, and picking it settles it.
       onOptionSubmit={(v) => (unsure || v !== value) && onEdit?.((x) => ({ ...x, edit: { ...x.edit, finish: v as Finish } }))}

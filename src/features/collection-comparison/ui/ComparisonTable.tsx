@@ -17,8 +17,9 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { DeckRow } from '@/lib/decks/types';
 import { scryfallCardLink, scryfallImage } from '@/lib/f2f/links';
-import { finishLabel, FINISH_LABEL } from '@/lib/format';
+import { FINISH_LABEL, finishWord } from '@/lib/format';
 import { CardThumb } from '@/lib/ui/CardThumb';
+import { FinishBadge } from '@/lib/ui/Foil';
 import { renderPagination } from '@/lib/ui/pagination';
 import { ONE_LINE_PILLS, SetMultiSelect } from '@/lib/ui/SetMultiSelect';
 import type { ComparisonRow, DeckUse, OtherPrint } from '../compare';
@@ -47,7 +48,7 @@ const num = (children: React.ReactNode, c?: string) => (
 
 /** "Collection has DMU #435 Non-foil ×1 not in a deck" ("… Non-foil French …" when only the language differs from the row's). */
 function hintText(o: OtherPrint, row: ComparisonRow): string {
-  const print = `${o.set.toUpperCase()} #${o.cn} ${finishLabel(o.finish)}${langOf(o) !== langOf(row) ? ` ${langLabel(o.lang)}` : ''}`;
+  const print = `${o.set.toUpperCase()} #${o.cn} ${finishWord(o.finish)}${langOf(o) !== langOf(row) ? ` ${langLabel(o.lang)}` : ''}`;
   return o.diff > 0 ? `Collection has ${print} ×${o.diff} not in a deck` : `Decks use ${print} ×${-o.diff} not in the collection`;
 }
 
@@ -220,7 +221,7 @@ function buildColumns(decks: ReadonlyMap<string, DeckRow>, boardLabel: (board: s
       accessor: 'image',
       title: '',
       ...tight,
-      render: (r) => <CardThumb alt={r.name} small={scryfallImage(r.scryfallId, 'small')} large={scryfallImage(r.scryfallId, 'normal')} />,
+      render: (r) => <CardThumb alt={r.name} small={scryfallImage(r.scryfallId, 'small')} large={scryfallImage(r.scryfallId, 'normal')} finish={r.finish} />,
     },
     {
       accessor: 'name',
@@ -270,11 +271,7 @@ function buildColumns(decks: ReadonlyMap<string, DeckRow>, boardLabel: (board: s
       title: 'Finish',
       ...tight,
       sortable: true,
-      render: (r) => (
-        <Badge variant={r.finish === 'nonFoil' ? 'default' : 'light'} color={r.finish === 'foil' ? 'grape' : r.finish === 'etched' ? 'indigo' : undefined}>
-          {finishLabel(r.finish)}
-        </Badge>
-      ),
+      render: (r) => <FinishBadge finish={r.finish} />,
     },
     { accessor: 'deckQty', title: 'In decks', ...tight, sortable: true, textAlign: 'right', render: (r) => num(r.deckQty) },
     { accessor: 'collectionQty', title: 'In collection', ...tight, sortable: true, textAlign: 'right', render: (r) => num(r.collectionQty) },

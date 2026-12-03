@@ -3,6 +3,7 @@ import { IconBan, IconBox, IconCash, IconClock, IconExternalLink, IconRefreshAle
 import type { DataTableColumn } from 'mantine-datatable';
 import { sizedImage } from '@/lib/f2f/api';
 import { CardThumb } from '@/lib/ui/CardThumb';
+import { FinishBadge } from '@/lib/ui/Foil';
 import { LangBadge } from '@/lib/ui/LangBadge';
 import { isEnglish, langLabel, langOf, mismatchText } from '@/lib/cards/languages';
 import { f2fLinks, scryfallCardLink, scryfallImage } from '@/lib/f2f/links';
@@ -112,6 +113,7 @@ function CardImage({ item }: { item: Item }) {
       large={sizedImage(item.doc?.image, 488) ?? scryfallImage(item.scryfallId, 'normal')}
       fallbackSmall={scryfallImage(item.scryfallId)}
       fallbackLarge={scryfallImage(item.scryfallId, 'normal')}
+      finish={item.finish}
     />
   );
 }
@@ -271,16 +273,7 @@ export function buildColumns(hidden: ReadonlySet<string> = new Set(), qtyNote?: 
       title: 'Finish',
       ...tight,
       sortable: true,
-      render: (i) =>
-        i.finish === 'nonFoil' ? (
-          <Text size="sm" c="dimmed">
-            Non-foil
-          </Text>
-        ) : (
-          <Badge variant="gradient" gradient={{ from: 'grape', to: 'cyan' }} radius="sm" tt="none">
-            {detailedFinish(i)}
-          </Badge>
-        ),
+      render: (i) => <FinishBadge finish={i.finish} label={i.finish === 'nonFoil' ? undefined : detailedFinish(i)} />,
     },
     {
       accessor: 'rarity',

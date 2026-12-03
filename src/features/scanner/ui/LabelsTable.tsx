@@ -136,7 +136,7 @@ export function LabelsTable({ cards, matches, colorOf, prints, selected, onSelec
               </Table.Td>
               <Table.Td>
                 <Group gap={6} wrap="nowrap">
-                  <CardThumb alt={c.name} small={thumb(c, 'small')} large={thumb(c, 'normal')} />
+                  <CardThumb alt={c.name} small={thumb(c, 'small')} large={thumb(c, 'normal')} finish={c.finish === 'nonfoil' ? undefined : c.finish} />
                   <Stack gap={0}>
                     <Text size="xs" fw={600}>
                       {c.name}

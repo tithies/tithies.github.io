@@ -1,6 +1,6 @@
 import { Alert, Badge, List, ScrollArea, SimpleGrid, Stack, Table, Tabs, Text } from '@mantine/core';
 import { IconAlertTriangle, IconEye, IconInfoCircle } from '@tabler/icons-react';
-import { finishLabel } from '@/lib/format';
+import { FinishText } from '@/lib/ui/Foil';
 import { langLabel } from '@/lib/cards/languages';
 import type { SiteProvider } from '@/lib/sites/provider';
 import { Stat } from '@/lib/ui/Stat';
@@ -164,7 +164,7 @@ export function PreviewStep({ site, plan, name }: { site: SiteProvider; plan: Ex
                     </Table.Td>
                     <Table.Td>{i.name}</Table.Td>
                     <Table.Td>
-                      {i.set.toUpperCase()} #{i.cn} · {finishLabel(i.finish)}
+                      {i.set.toUpperCase()} #{i.cn} · <FinishText finish={i.finish} />
                     </Table.Td>
                     <Table.Td c="dimmed">{langLabel(i.lang)}</Table.Td>
                   </Table.Tr>
@@ -184,7 +184,7 @@ export function PreviewStep({ site, plan, name }: { site: SiteProvider; plan: Ex
                     </Table.Td>
                     <Table.Td>{e.name}</Table.Td>
                     <Table.Td>
-                      {e.set.toUpperCase()} #{e.cn} · {finishLabel(e.finish)}
+                      {e.set.toUpperCase()} #{e.cn} · <FinishText finish={e.finish} />
                     </Table.Td>
                     <Table.Td c="dimmed">
                       {e.lang.toUpperCase()} · {e.condition}

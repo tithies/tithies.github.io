@@ -1,7 +1,7 @@
 import { Group, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { scryfallImage } from '@/lib/f2f/links';
 import { CardThumb } from '@/lib/ui/CardThumb';
-import { cardStatus, shownPrint } from '../scan-export';
+import { cardFinish, cardStatus, shownPrint } from '../scan-export';
 import type { StoredCard, StoredPhoto } from '../scan-session';
 import { CardName, CardNumber, cutKey, Cutout, DeleteCard, FinishSelect, LangPrintNote, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, type CardChange, type Checking } from './ScanCardParts';
 
@@ -91,7 +91,7 @@ function ScanRow({ c, src, selected, onSelect, onHover, onEdit, onDelete, onPick
       </Table.Td>
       <Table.Td>
         <Group gap="xs" wrap="nowrap">
-          <CardThumb alt={print?.name ?? ''} small={print ? scryfallImage(print.scryfallId, 'small', face) : null} large={print ? scryfallImage(print.scryfallId, 'normal', face) : null} />
+          <CardThumb alt={print?.name ?? ''} small={print ? scryfallImage(print.scryfallId, 'small', face) : null} large={print ? scryfallImage(print.scryfallId, 'normal', face) : null} finish={cardFinish(c)} />
           <CardName c={c} />
         </Group>
       </Table.Td>
