@@ -442,17 +442,18 @@ body .mantine-Menu-item:where(:hover, :focus, [data-menu-active]):where(:not(:di
 .ti-foil::before {
   background: linear-gradient(125deg, #ff3d9a 0%, #ffcf3d 22%, #3dffb4 44%, #3db8ff 66%, #a13dff 88%, #ff3d9a 100%);
   mix-blend-mode: overlay;
-  opacity: 0.6;
+  opacity: 0.35;
 }
 .ti-foil::after {
   background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.75) 50%, transparent 68%);
   mix-blend-mode: screen;
   transform: translateX(-110%);
-  animation: ti-foil-shine 5s ease-in-out infinite;
+  /* 3 s a cycle: the light crosses in 2.25 s (25 % to 100 %), then waits 0.75 s. */
+  animation: ti-foil-shine 3s ease-in-out infinite;
 }
 @keyframes ti-foil-shine {
   0%,
-  55% {
+  25% {
     transform: translateX(-110%);
   }
   100% {
