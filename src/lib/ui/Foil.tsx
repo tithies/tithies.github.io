@@ -1,7 +1,7 @@
 /**
  * Foil and etched cards shine wherever Tithies shows them (the user's wish, 2026-12-03), so they're known at a glance:
- * - a card's picture gets a rainbow sheen, a light sweeping across it every few seconds (still when the system asks
- *   for less motion) and a ✦ in its corner: FoilSheen (CardThumb passes its finish);
+ * - a card's picture gets a rainbow sheen, a light sweeping across it (etched: two silvery lines running down it;
+ *   none when the system asks for less motion) and a ✦ in its corner: FoilSheen (CardThumb passes its finish);
  * - the finish written in a list or a table: FinishText, FinishBadge (finishWord in format.ts for plain strings).
  * The look is in dashboard.css (.ti-foil…).
  */
@@ -17,7 +17,7 @@ export function FoilSheen({ finish, radius, badge = 'sm', tint = true, children 
   if (!isShiny(finish)) return <>{children}</>;
   const label = finishLabel(finish);
   return (
-    <div className="ti-foil" data-tint={tint ? undefined : 'off'} style={{ borderRadius: getRadius(radius) }}>
+    <div className="ti-foil" data-finish={finish} data-tint={tint ? undefined : 'off'} style={{ borderRadius: getRadius(radius) }}>
       {children}
       <span className="ti-foil-badge" data-size={badge} title={label} aria-label={label}>
         ✦

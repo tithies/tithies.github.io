@@ -442,25 +442,43 @@ body .mantine-Menu-item:where(:hover, :focus, [data-menu-active]):where(:not(:di
 .ti-foil::before {
   background: linear-gradient(125deg, #ff3d9a 0%, #ffcf3d 22%, #3dffb4 44%, #3db8ff 66%, #a13dff 88%, #ff3d9a 100%);
   mix-blend-mode: overlay;
-  opacity: 0.35;
+  opacity: 0.48;
 }
 .ti-foil[data-tint='off']::before {
   display: none;
 }
+/* The light (its band is 32 % to 68 % of the layer) travels only while it's over the card: from
+   −70 % (just off its left edge) to +70 % (just off its right edge) in 0.9 s, at an even speed (the
+   speed it crossed the card at before), then 0.75 s without it: a cycle of 1.65 s. */
 .ti-foil::after {
   background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.75) 50%, transparent 68%);
   mix-blend-mode: screen;
-  transform: translateX(-110%);
-  /* 3 s a cycle: the light crosses in 2.25 s (25 % to 100 %), then waits 0.75 s. */
-  animation: ti-foil-shine 3s ease-in-out infinite;
+  transform: translateX(-70%);
+  animation: ti-foil-shine 1.65s linear infinite;
 }
 @keyframes ti-foil-shine {
-  0%,
-  25% {
-    transform: translateX(-110%);
+  0% {
+    transform: translateX(-70%);
   }
+  55%,
   100% {
-    transform: translateX(110%);
+    transform: translateX(70%);
+  }
+}
+/* Etched: two thin silvery lines running down the card (like its etching), on the same rhythm: they
+   span 38 % to 62 % of the layer, so they travel from −63 % to +63 %. */
+.ti-foil[data-finish='etched']::after {
+  background: linear-gradient(180deg, transparent 38%, rgba(226, 234, 255, 0.85) 43%, transparent 47%, transparent 53%, rgba(226, 234, 255, 0.85) 57%, transparent 62%);
+  transform: translateY(-63%);
+  animation-name: ti-etched-shine;
+}
+@keyframes ti-etched-shine {
+  0% {
+    transform: translateY(-63%);
+  }
+  55%,
+  100% {
+    transform: translateY(63%);
   }
 }
 .ti-foil-badge {
@@ -502,7 +520,8 @@ body .mantine-Menu-item:where(:hover, :focus, [data-menu-active]):where(:not(:di
   background-image: linear-gradient(90deg, var(--mantine-color-pink-4), var(--mantine-color-yellow-4), var(--mantine-color-teal-4), var(--mantine-color-blue-4), var(--mantine-color-grape-4));
 }
 @media (prefers-reduced-motion: reduce) {
-  .ti-foil::after {
+  .ti-foil::after,
+  .ti-foil[data-finish='etched']::after {
     animation: none;
     opacity: 0;
   }

@@ -6,7 +6,7 @@ A toolbox for Magic: The Gathering collectors: a Chrome extension (MV3) that add
 
 **Install:** download it and follow the 5-step guide on **https://tithies.github.io/** (Chrome, Edge, Brave; not on the Chrome Web Store).
 
-**Foil cards shine** wherever Tithies shows them (Selling, Comparator, Scanner, exports): a rainbow sheen on the picture, a light crossing it every few seconds (still when your system asks for fewer animations) and a ✦ in its corner; the finish reads *✦ Foil*. Etched cards shine the same, and read *✦ Etched*.
+**Foil cards shine** wherever Tithies shows them (Selling, Comparator, Scanner, exports): a rainbow sheen on the picture, a light crossing it every couple of seconds (still when your system asks for fewer animations) and a ✦ in its corner; the finish reads *✦ Foil*. Etched cards get two silvery lines running down them instead of the light, and read *✦ Etched*.
 
 ## Accounts
 
