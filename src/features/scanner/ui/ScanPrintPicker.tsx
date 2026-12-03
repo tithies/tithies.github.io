@@ -1,6 +1,6 @@
 import { Badge, Box, Button, Group, HoverCard, Image, Modal, SimpleGrid, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconPhoto } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import { scryfallImage } from '@/lib/f2f/links';
 import { FoilSheen } from '@/lib/ui/Foil';
@@ -22,17 +22,19 @@ const THUMB_W = 110;
 const PREVIEW_W = 300;
 /** Under the dialog's title bar, which stays at its top while the prints scroll. */
 const PREVIEW_TOP = 64;
+/** Leaving a print shows the chosen one again after this (ms): moving straight to the next print doesn't flash it. */
+const LEAVE_MS = 120;
 
 /**
  * A print to pick: its picture, and its set and number (or `caption`, e.g. another card's name), with a link to its
  * Scryfall page at the caption's right (outside the button: opening it doesn't pick the print). Pointing at it (or
- * reaching it with the keyboard) shows it large on the left (`onHover`).
+ * reaching it with the keyboard) shows it large on the left (`onHover`), leaving it shows the chosen one (`onLeave`).
  */
-function Thumb({ p, current, onPick, onHover, caption }: { p: CardMatch; current: boolean; onPick: () => void; onHover: () => void; caption?: string }) {
+function Thumb({ p, current, onPick, onHover, onLeave, caption }: { p: CardMatch; current: boolean; onPick: () => void; onHover: () => void; onLeave: () => void; caption?: string }) {
   return (
-    <Box pos="relative" w={THUMB_W} mx="auto" onMouseEnter={onHover}>
+    <Box pos="relative" w={THUMB_W} mx="auto" onMouseEnter={onHover} onMouseLeave={onLeave}>
       <Tooltip label={`${caption ? `${p.name} · ` : ''}${p.setName} · #${p.cn}${p.lang && p.lang !== 'en' ? ` · ${p.lang.toUpperCase()}` : ''}`} withinPortal>
-        <UnstyledButton onClick={onPick} onFocus={onHover} w={THUMB_W} style={{ borderRadius: 6, outline: current ? '3px solid var(--mantine-color-blue-5)' : undefined }}>
+        <UnstyledButton onClick={onPick} onFocus={onHover} onBlur={onLeave} w={THUMB_W} style={{ borderRadius: 6, outline: current ? '3px solid var(--mantine-color-blue-5)' : undefined }}>
           <Stack gap={2} align="center">
             <Image src={scryfallImage(p.scryfallId, 'small', p.back ? 'back' : 'front')} w={THUMB_W} radius={5} alt={p.name} loading="lazy" />
             <Text size="xs" fw={current ? 700 : 400} ta="center" lineClamp={2} px={18}>
@@ -105,6 +107,16 @@ export function ScanPrintPicker({ card, cutout, prints, onPick, onClose }: { car
   const [all, setAll] = useState(false);
   /** The print pointed at (in the grids or the search's list); null: the chosen one. */
   const [hovered, setHovered] = useState<PrintInfo | null>(null);
+  const leaving = useRef<number | undefined>(undefined);
+  const enter = (p: PrintInfo) => {
+    window.clearTimeout(leaving.current);
+    setHovered(p);
+  };
+  const leave = () => {
+    window.clearTimeout(leaving.current);
+    leaving.current = window.setTimeout(() => setHovered(null), LEAVE_MS);
+  };
+  useEffect(() => () => window.clearTimeout(leaving.current), []);
   const { sameArt, others } = useMemo(() => pickerPrints(card, prints), [card, prints]);
   const doubt = useMemo(() => nameDoubt(card), [card]);
   const isCurrent = (p: CardMatch) => !!current && keyOf(p) === keyOf(current);
@@ -121,8 +133,7 @@ export function ScanPrintPicker({ card, cutout, prints, onPick, onClose }: { car
         <Box visibleFrom="sm" w={PREVIEW_W} style={{ position: 'sticky', top: PREVIEW_TOP, flexShrink: 0 }}>
           <Preview p={previewed} current={!hovered || (!!current && keyOf(hovered) === keyOf(current))} card={card} cutout={cutout} />
         </Box>
-        {/* Leaving the prints shows the chosen one again (moving between two of them keeps the last one). */}
-        <Stack style={{ flex: 1, minWidth: 0 }} onMouseLeave={() => setHovered(null)}>
+        <Stack style={{ flex: 1, minWidth: 0 }}>
           {sameArt.length > 0 && (
             <Stack gap="xs">
               <Group gap="xs">
@@ -138,7 +149,7 @@ export function ScanPrintPicker({ card, cutout, prints, onPick, onClose }: { car
               </Text>
               <SimpleGrid cols={{ base: 3, sm: 5, md: 6 }}>
                 {sameArt.map((p) => (
-                  <Thumb key={keyOf(p)} p={p} current={isCurrent(p)} onPick={() => pick(p)} onHover={() => setHovered(p)} />
+                  <Thumb key={keyOf(p)} p={p} current={isCurrent(p)} onPick={() => pick(p)} onHover={() => enter(p)} onLeave={leave} />
                 ))}
               </SimpleGrid>
             </Stack>
@@ -150,7 +161,7 @@ export function ScanPrintPicker({ card, cutout, prints, onPick, onClose }: { car
               </Text>
               <SimpleGrid cols={{ base: 3, sm: 5, md: 6 }}>
                 {shown.map((p) => (
-                  <Thumb key={keyOf(p)} p={p} current={isCurrent(p)} onPick={() => pick(p)} onHover={() => setHovered(p)} />
+                  <Thumb key={keyOf(p)} p={p} current={isCurrent(p)} onPick={() => pick(p)} onHover={() => enter(p)} onLeave={leave} />
                 ))}
               </SimpleGrid>
               {!all && others.length > FIRST && (
@@ -170,7 +181,7 @@ export function ScanPrintPicker({ card, cutout, prints, onPick, onClose }: { car
               </Text>
               <SimpleGrid cols={{ base: 3, sm: 5, md: 6 }}>
                 {doubt.others.map((p) => (
-                  <Thumb key={keyOf(p)} p={p} current={false} caption={p.name} onPick={() => pick(p)} onHover={() => setHovered(p)} />
+                  <Thumb key={keyOf(p)} p={p} current={false} caption={p.name} onPick={() => pick(p)} onHover={() => enter(p)} onLeave={leave} />
                 ))}
               </SimpleGrid>
             </Stack>
@@ -179,7 +190,7 @@ export function ScanPrintPicker({ card, cutout, prints, onPick, onClose }: { car
             <Text fw={600} size="sm">
               Another card
             </Text>
-            <PrintPicker prints={prints} placeholder="Name, set or number: sol ring mkc" nothingFound="No such card" w={360} onPick={(p) => pick({ ...p, score: 0 })} onHover={setHovered} />
+            <PrintPicker prints={prints} placeholder="Name, set or number: sol ring mkc" nothingFound="No such card" w={360} onPick={(p) => pick({ ...p, score: 0 })} onHover={(p) => (p ? enter(p) : leave())} />
           </Stack>
         </Stack>
       </Group>
