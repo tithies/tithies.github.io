@@ -291,7 +291,7 @@ function CandidateCard({
           <Alert color="teal" variant="light" icon={<IconCheck size={18} />} title={`${name} is ready`}>
             <Text size="sm">
               {d ? `${d.total.toLocaleString('en-CA')} deck${d.total === 1 ? '' : 's'}` : 'Its decks'} and{' '}
-              {collection ? `${collection.entries.toLocaleString('en-CA')} collection entries (${collection.copies.toLocaleString('en-CA')} copies)` : 'its collection'}{' '}
+              {collection ? `${collection.copies.toLocaleString('en-CA')} collection copies (${collection.entries.toLocaleString('en-CA')} entries)` : 'its collection'}{' '}
               are in Tithies now ({state.requests} {site.label} request{state.requests === 1 ? '' : 's'}). Later syncs only read what changed.
             </Text>
           </Alert>

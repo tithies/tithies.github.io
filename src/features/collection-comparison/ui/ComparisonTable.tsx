@@ -3,6 +3,11 @@ import { useDebouncedCallback, useLocalStorage } from '@mantine/hooks';
 import { IconDownload, IconExternalLink, IconFileExport, IconListDetails, IconPlus, IconSearch, IconTrash, IconX } from '@tabler/icons-react';
 import { MAX_EXPORT_QTY, type ExportList } from '@/lib/export/list';
 import { exportQty, rowItemKeys, rowToItems } from '../export';
+
+/** "803 copies". */
+const copiesText = (v: number) => `${v.toLocaleString('en-CA')} ${v === 1 ? 'copy' : 'copies'}`;
+/** The copies the rows would add to the export (the difference; for a match, its copies). */
+const exportCopies = (rows: readonly ComparisonRow[]) => rows.reduce((s, r) => s + rowToItems(r).reduce((t, i) => t + i.qty, 0), 0);
 import type { ExportItem } from '@/lib/export/types';
 import { langLabel, langOf, sortLangs } from '@/lib/cards/languages';
 import { LangBadge } from '@/lib/ui/LangBadge';
@@ -343,7 +348,12 @@ export function ComparisonTable({ rows, allRows = rows, exportList, decks, board
   const missingRows = useMemo(() => allRows.filter((r) => r.kind === 'missing'), [allRows]);
   const matchedRows = useMemo(() => allRows.filter((r) => r.kind === 'match'), [allRows]);
   const unassignedRows = useMemo(() => allRows.filter((r) => r.kind === 'unassigned'), [allRows]);
-  const shownInExport = exportList ? view.filter((r) => rowItemKeys(r).some((k) => exportList.has(k))).length : 0;
+  const viewCopies = useMemo(() => exportCopies(view), [view]);
+  const missingCopies = useMemo(() => exportCopies(missingRows), [missingRows]);
+  const matchedCopies = useMemo(() => exportCopies(matchedRows), [matchedRows]);
+  const unassignedCopies = useMemo(() => exportCopies(unassignedRows), [unassignedRows]);
+  // The export's copies of the rows shown (what "Remove the rows shown" takes out).
+  const shownInExport = exportList ? view.reduce((s, r) => s + rowItemKeys(r).reduce((t, k) => t + (exportList.get(k)?.qty ?? 0), 0), 0) : 0;
   const sortStatus: DataTableSortStatus<ComparisonRow> = { columnAccessor: sort.key, direction: sort.dir };
 
   // Picked sets show as their code ("M20") so the field stays one line; the list shows (and searches) names too.
@@ -413,30 +423,30 @@ export function ComparisonTable({ rows, allRows = rows, exportList, decks, board
         {exportList && (
           <Menu position="bottom-end" withinPortal>
             <Menu.Target>
-              <Button variant="light" leftSection={<IconFileExport size={14} />} ml="auto" disabled={!allRows.length && !exportList.prints}>
-                Export{exportList.prints ? ` (${exportList.prints})` : ''}
+              <Button variant="light" leftSection={<IconFileExport size={14} />} ml="auto" disabled={!allRows.length && !exportList.copies}>
+                Export{exportList.copies ? ` (${copiesText(exportList.copies)})` : ''}
               </Button>
             </Menu.Target>
             <Menu.Dropdown>
               <Menu.Label>Add to the export (copies = the difference; for a match, its copies)</Menu.Label>
               <Menu.Item leftSection={<IconPlus size={14} />} disabled={!view.length} onClick={() => exportList.add(view.flatMap(rowToItems))}>
-                Rows shown, every page ({view.length})
+                Rows shown, every page ({copiesText(viewCopies)})
               </Menu.Item>
               <Menu.Item leftSection={<IconPlus size={14} />} disabled={!missingRows.length} onClick={() => exportList.add(missingRows.flatMap(rowToItems))}>
-                Every “Missing from collection” row ({missingRows.length})
+                Every “Missing from collection” row ({copiesText(missingCopies)})
               </Menu.Item>
               <Menu.Item leftSection={<IconPlus size={14} />} disabled={!unassignedRows.length} onClick={() => exportList.add(unassignedRows.flatMap(rowToItems))}>
-                Every “Not in any deck” row ({unassignedRows.length})
+                Every “Not in any deck” row ({copiesText(unassignedCopies)})
               </Menu.Item>
               <Menu.Item leftSection={<IconPlus size={14} />} disabled={!matchedRows.length} onClick={() => exportList.add(matchedRows.flatMap(rowToItems))}>
-                Every “Matching” row ({matchedRows.length})
+                Every “Matching” row ({copiesText(matchedCopies)})
               </Menu.Item>
               <Menu.Divider />
               <Menu.Item leftSection={<IconX size={14} />} disabled={!shownInExport} onClick={() => exportList.remove(view.flatMap(rowItemKeys))}>
-                Remove the rows shown from the export ({shownInExport})
+                Remove the rows shown from the export ({copiesText(shownInExport)})
               </Menu.Item>
-              <Menu.Item color="red" leftSection={<IconTrash size={14} />} disabled={!exportList.prints} onClick={() => exportList.clear()}>
-                Clear the list to export ({exportList.prints})
+              <Menu.Item color="red" leftSection={<IconTrash size={14} />} disabled={!exportList.copies} onClick={() => exportList.clear()}>
+                Clear the list to export ({copiesText(exportList.copies)})
               </Menu.Item>
               {onSeeExports && (
                 <>

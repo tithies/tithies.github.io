@@ -124,12 +124,12 @@ export function RunsPage() {
                 ),
               },
               {
-                accessor: 'prints',
-                title: 'Prints / copies',
+                accessor: 'copies',
+                title: 'Copies',
                 textAlign: 'right',
                 render: (r) => (
                   <Text size="sm" className="ti-num">
-                    {r.totals.prints} / {r.totals.copies}
+                    {r.totals.copies}
                   </Text>
                 ),
               },
@@ -139,7 +139,7 @@ export function RunsPage() {
                 textAlign: 'right',
                 render: (r) => (
                   <Text size="sm" className="ti-num" c="teal">
-                    {r.totals.buylistPrints}
+                    {r.totals.buylistCopies}
                   </Text>
                 ),
               },
@@ -149,7 +149,7 @@ export function RunsPage() {
                 textAlign: 'right',
                 render: (r) => (
                   <Text size="sm" className="ti-num" c="orange">
-                    {r.totals.bulkPrints}
+                    {r.totals.bulkCopies}
                   </Text>
                 ),
               },

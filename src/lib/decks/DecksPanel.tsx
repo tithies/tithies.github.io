@@ -11,13 +11,13 @@ import type { AccountKey } from '@/lib/accounts/types';
 import { timeAgo } from '@/lib/format';
 import type { SiteProvider } from '@/lib/sites/provider';
 import { useInitialSync } from '@/lib/ui/InitialSync';
-import { BoardCheckboxes, boardsShown } from './BoardCheckboxes';
+import { BoardCheckboxes, boardCopies, boardsShown, countedCards } from './BoardCheckboxes';
 import { DeckTreePicker } from './DeckTreePicker';
 import { cancelSync, useFolderUrl, useSyncState } from './hooks';
 import { StartError, useStartSync } from './StartSync';
 import { lastSyncText, SyncProgress } from './SyncProgress';
 import { markDecksSeen } from './sync';
-import type { CollectionMeta, DeckRow, DecksMeta } from './types';
+import type { CollectionMeta, DeckCardsRow, DeckRow, DecksMeta } from './types';
 
 /** The deck options a page keeps (both pages store them under these names). */
 export interface DeckChoices {
@@ -161,7 +161,7 @@ export function DecksPanel({
   decks,
   decksMeta,
   collection,
-  boards,
+  deckCards,
   choices,
   onChange,
   title = <Title order={4}>Decks</Title>,
@@ -173,8 +173,8 @@ export function DecksPanel({
   decks: DeckRow[];
   decksMeta: DecksMeta | undefined;
   collection: CollectionMeta | null | undefined;
-  /** Copies per board (`boardCopies`). */
-  boards: Map<string, number>;
+  /** The cached decks' cards (the boards offered, and each deck's cards in the boards counted). */
+  deckCards: readonly DeckCardsRow[];
   choices: DeckChoices;
   onChange(patch: Partial<DeckChoices>): void;
   title?: ReactNode;
@@ -187,6 +187,8 @@ export function DecksPanel({
   const excluded = useMemo(() => new Set(choices.excludedDeckIds), [choices.excludedDeckIds]);
   const deckIds = useMemo(() => new Set(decks.map((d) => d.id)), [decks]);
   const newDecks = decks.filter((d) => d.isNew).length;
+  const boards = useMemo(() => boardCopies(deckCards), [deckCards]);
+  const counted = useMemo(() => countedCards(deckCards, choices.ignoredBoards), [deckCards, choices.ignoredBoards]);
 
   return (
     <Stack gap="xs">
@@ -216,6 +218,7 @@ export function DecksPanel({
       <DeckTreePicker
         decks={decks}
         excluded={excluded}
+        counted={counted}
         onChange={(next) => onChange({ excludedDeckIds: [...next].filter((id) => deckIds.has(id)) })}
         siteLabel={site.label}
         folderUrl={folderUrl}

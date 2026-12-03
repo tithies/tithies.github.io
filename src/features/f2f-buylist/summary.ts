@@ -51,6 +51,26 @@ export function buySellStats(items: readonly Item[]): BuySellStats {
   };
 }
 
+/**
+ * Copies of a run's cards in each state to review (the totals count prints), and of those F2F buys
+ * or takes as bulk with no F2F price: no retail (F2F buys only), no buy ÷ sell % (both). Pure.
+ */
+export function copiesToReview(items: readonly Item[]) {
+  const c = { notFound: 0, loose: 0, priceCheck: 0, errors: 0, buylistNoRetail: 0, noPrice: 0 };
+  for (const it of items) {
+    if (it.status === 'error') c.errors += it.qty;
+    if (it.status !== 'done') continue;
+    const match = matchOf(it);
+    if (match === 'not_found') c.notFound += it.qty;
+    if (match === 'loose') c.loose += it.qty;
+    if (match === 'price_check') c.priceCheck += it.qty;
+    const category = categoryOf(it);
+    if (category === 'buylist' && it.retail == null) c.buylistNoRetail += it.qty;
+    if ((category === 'buylist' || category === 'bulk') && it.pctCash == null) c.noPrice += it.qty;
+  }
+  return c;
+}
+
 /** Aggregates a run's items. Pure: used by the runner (stored totals) and the dashboard (live view). */
 export function summarize(items: Item[], entries = 0): RunTotals {
   const t = emptyTotals();

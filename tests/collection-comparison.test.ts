@@ -119,6 +119,7 @@ describe('compareDecksToCollection', () => {
     expect(sum('match') + sum('unassigned')).toBe(summary.collectionCopies);
     expect(sum('match') + sum('missing')).toBe(summary.deckCopies);
     expect(summary.exactPrints).toBe(matches.filter((r) => r.diff === 0).length);
+    expect(summary.matchedDifferCopies).toBe(matches.filter((r) => r.diff !== 0).reduce((n, r) => n + r.copies, 0));
     // Matches neither get nor give likely-wrong-print hints.
     expect(matches.every((r) => r.otherPrints.length === 0)).toBe(true);
   });
@@ -135,6 +136,7 @@ describe('compareDecksToCollection', () => {
     expect(nonFoil.otherPrints[0].decks.map((d) => d.deckId)).toEqual(foil.decks.map((d) => d.deckId));
     expect(nonFoil.otherPrints[0].decks.length).toBeGreaterThan(0);
     expect(summary.hinted).toBe(2);
+    expect(summary.hintedCopies).toBe(rows.filter((r) => r.otherPrints.length).reduce((n, r) => n + r.copies, 0));
   });
 
   it("matches by print, the print's language included", () => {

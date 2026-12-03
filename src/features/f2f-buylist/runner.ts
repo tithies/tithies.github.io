@@ -187,7 +187,7 @@ export const toProgress = (run: Run, message?: string): RunProgress => ({
   phase: run.phase,
   done: run.totals.done,
   total: run.totals.prints,
-  buylistPrints: run.totals.buylistPrints,
+  buylistCopies: run.totals.buylistCopies,
   buylistCash: run.totals.buylistCash,
   buylistCredit: run.totals.buylistCredit,
   message: message ?? run.error,

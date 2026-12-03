@@ -1,13 +1,15 @@
 import { ActionIcon, Badge, Button, Checkbox, Group, ScrollArea, Stack, Text, TextInput, ThemeIcon, Tooltip, Tree, getTreeExpandedState, useTree, type TreeNodeData } from '@mantine/core';
 import { IconAlertTriangle, IconChevronRight, IconExternalLink, IconFolder, IconLock, IconSearch, IconX } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
-import { buildDeckTree, filterTree, folderCardCount, folderState, setIncluded, type DeckTreeNode } from './tree';
+import { buildDeckTree, filterTree, folderCardCount, folderCountedCount, folderState, setIncluded, type DeckTreeNode } from './tree';
 import type { DeckRow } from './types';
 
 export interface DeckTreePickerProps {
   decks: DeckRow[];
   /** Decks left out. Anything not listed (including new decks) is included. */
   excluded: ReadonlySet<string>;
+  /** Each deck's cards in the boards counted, by deck id (decks whose cards were read): shown before the total. */
+  counted?: ReadonlyMap<string, number>;
   onChange(next: Set<string>): void;
   /** The decks' site, for "Open on …" links. */
   siteLabel: string;
@@ -29,12 +31,15 @@ function indexNodes(nodes: DeckTreeNode[], map = new Map<string, DeckTreeNode>()
 
 const FORMAT_LABEL: Record<string, string> = { commander: 'Commander', pauperEdh: 'Pauper EDH', none: '' };
 
-/** The row's right end: its card count, then its "Open on …" link (an empty slot without one, so counts line up). */
-function RowEnd({ count, title, href, siteLabel }: { count: number | undefined; title?: string; href: string | undefined; siteLabel: string }) {
+/**
+ * The row's right end: its cards in the boards counted / in every board ("95/100"; the total alone
+ * when the counted ones aren't known), then its "Open on …" link (an empty slot without one, so counts line up).
+ */
+function RowEnd({ counted, count, title, href, siteLabel }: { counted?: number; count: number | undefined; title?: string; href: string | undefined; siteLabel: string }) {
   return (
     <>
       <Text size="xs" c="dimmed" className="ti-num" title={title} style={{ marginLeft: 'auto', flexShrink: 0 }}>
-        {count ?? ''}
+        {count == null ? '' : counted == null ? count : `${counted}/${count}`}
       </Text>
       {href ? (
         <Tooltip label={`Open on ${siteLabel}`}>
@@ -58,7 +63,7 @@ function RowEnd({ count, title, href, siteLabel }: { count: number | undefined; 
   );
 }
 
-function DeckLabel({ deck, siteLabel }: { deck: DeckRow; siteLabel: string }) {
+function DeckLabel({ deck, counted, siteLabel }: { deck: DeckRow; counted?: number; siteLabel: string }) {
   const format = FORMAT_LABEL[deck.format] ?? deck.format;
   return (
     <Group gap={6} wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
@@ -92,13 +97,19 @@ function DeckLabel({ deck, siteLabel }: { deck: DeckRow; siteLabel: string }) {
           not read yet
         </Text>
       )}
-      <RowEnd count={deck.cardCount} title="Cards in the deck (every board)" href={deck.publicUrl} siteLabel={siteLabel} />
+      <RowEnd
+        counted={counted}
+        count={deck.cardCount}
+        title={counted == null ? 'Cards in the deck (every board)' : 'Cards in the deck: in the boards counted / in every board'}
+        href={deck.publicUrl}
+        siteLabel={siteLabel}
+      />
     </Group>
   );
 }
 
 /** Deck / folder hierarchy with tri-state checkboxes. Reusable by any feature that works on a subset of decks. */
-export function DeckTreePicker({ decks, excluded, onChange, siteLabel, folderUrl, maxHeight = 420 }: DeckTreePickerProps) {
+export function DeckTreePicker({ decks, excluded, counted, onChange, siteLabel, folderUrl, maxHeight = 420 }: DeckTreePickerProps) {
   const [q, setQ] = useState('');
   // Rebuild only when something shown in the tree changes (not on every per-deck write of a sync).
   const signature = decks
@@ -214,14 +225,15 @@ export function DeckTreePicker({ decks, excluded, onChange, siteLabel, folderUrl
                         {inFolder}/{n.deckIds.length}
                       </Text>
                       <RowEnd
+                        counted={counted ? folderCountedCount(n.deckIds, counted) : undefined}
                         count={folderCardCount(n.deckIds, byId)}
-                        title={searching ? 'Cards in the decks shown (every board)' : 'Cards in its decks (every board)'}
+                        title={`Cards in ${searching ? 'the decks shown' : 'its decks'}: ${counted ? 'in the boards counted / in every board' : 'every board'}`}
                         href={n.path ? folderUrl?.(n.path) : undefined}
                         siteLabel={siteLabel}
                       />
                     </Group>
                   ) : (
-                    <DeckLabel deck={n.deck!} siteLabel={siteLabel} />
+                    <DeckLabel deck={n.deck!} counted={counted?.get(n.deck!.id)} siteLabel={siteLabel} />
                   )}
                 </Group>
               );

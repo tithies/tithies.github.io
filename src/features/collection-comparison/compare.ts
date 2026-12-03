@@ -97,8 +97,11 @@ export interface CompareSummary {
   missingCopies: number;
   unassignedPrints: number;
   unassignedCopies: number;
-  /** Rows with at least one other-print hint. */
+  /** Rows with at least one other-print hint, and their copies. */
   hinted: number;
+  hintedCopies: number;
+  /** Of `matchedCopies`, those of prints that also have a difference (in a row of their own). */
+  matchedDifferCopies: number;
   /** Proxy copies left out (always, on both sides). */
   proxiesSkipped: { decks: number; collection: number };
   /** Collection copies for MTGO / Arena. */
@@ -142,6 +145,8 @@ export function compareDecksToCollection(
     missingPrints: 0,
     missingCopies: 0,
     unassignedPrints: 0,
+    hintedCopies: 0,
+    matchedDifferCopies: 0,
     unassignedCopies: 0,
     hinted: 0,
     proxiesSkipped: { decks: 0, collection: 0 },
@@ -244,6 +249,7 @@ export function compareDecksToCollection(
       summary.matchedCopies += matched;
       summary.matchedPrints++;
       if (diff === 0) summary.exactPrints++;
+      else summary.matchedDifferCopies += matched;
       rows.push(row('match', matched));
     }
     if (diff < 0) {
@@ -272,7 +278,10 @@ export function compareDecksToCollection(
     r.otherPrints = others
       .map((o) => ({ key: o.printKey, set: o.set, setName: o.setName, cn: o.cn, finish: o.finish, lang: o.lang, diff: o.diff, sameCn: o.set === r.set && o.cn === r.cn, decks: o.decks }))
       .sort((x, y) => Number(y.sameCn) - Number(x.sameCn) || Math.abs(y.diff) - Math.abs(x.diff));
-    if (r.otherPrints.length) summary.hinted++;
+    if (r.otherPrints.length) {
+      summary.hinted++;
+      summary.hintedCopies += r.copies;
+    }
   }
 
   rows.sort(

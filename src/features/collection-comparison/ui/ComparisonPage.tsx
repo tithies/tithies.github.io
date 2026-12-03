@@ -9,7 +9,6 @@ import { useRecentExports } from '@/lib/export/client';
 import { ExportDialog } from '@/lib/export/ui/ExportDialog';
 import { ExportProgressModal, RecentExportsModal } from '@/lib/export/ui/ExportProgress';
 import { accountLabel } from '@/lib/accounts/types';
-import { boardCopies } from '@/lib/decks/BoardCheckboxes';
 import { DecksPanel } from '@/lib/decks/DecksPanel';
 import { cancelSync, useCollectionMeta, useDeckData, useDecks, useDecksMeta, useSyncState } from '@/lib/decks/hooks';
 import { StartError, useStartSync } from '@/lib/decks/StartSync';
@@ -150,7 +149,6 @@ export function ComparisonPage() {
   // The comparison only needs deck ids; names are looked up at render time.
   const deckIdsKey = (decks ?? []).map((d) => d.id).join(',');
   const stableDecks = useMemo(() => decks ?? [], [deckIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const boards = useMemo(() => boardCopies(deckCards), [deckCards]);
 
   const collectionAt = collectionMeta?.fetchedAt;
   const fresh = useMemo(
@@ -220,7 +218,7 @@ export function ComparisonPage() {
           decks={decks}
           decksMeta={decksMeta}
           collection={collectionMeta}
-          boards={boards}
+          deckCards={deckCards}
           choices={config}
           onChange={update}
         />
@@ -238,7 +236,7 @@ export function ComparisonPage() {
                 label="Missing from collection"
                 value={`${s.missingCopies} copies`}
                 color={config.showMissing ? 'red' : 'dimmed'}
-                lines={["Copies used in decks that the collection doesn't have (exact print)", `${s.missingPrints} prints`, !config.showMissing && 'Hidden from the table'].filter(Boolean) as string[]}
+                lines={["Copies used in decks that the collection doesn't have (exact print)", !config.showMissing && 'Hidden from the table'].filter(Boolean) as string[]}
                 onClick={() => update({ showMissing: !config.showMissing })}
                 active={config.showMissing}
                 activeSuffix=" · shown"
@@ -248,7 +246,7 @@ export function ComparisonPage() {
                 label="Not in any deck"
                 value={`${s.unassignedCopies} copies`}
                 color={config.showUnassigned ? 'orange' : 'dimmed'}
-                lines={['Copies in the collection that no included deck uses', `${s.unassignedPrints} prints`, !config.showUnassigned && 'Hidden from the table'].filter(Boolean) as string[]}
+                lines={['Copies in the collection that no included deck uses', !config.showUnassigned && 'Hidden from the table'].filter(Boolean) as string[]}
                 onClick={() => update({ showUnassigned: !config.showUnassigned })}
                 active={config.showUnassigned}
                 activeSuffix=" · shown"
@@ -260,7 +258,7 @@ export function ComparisonPage() {
                 color={config.showMatched ? 'teal' : 'dimmed'}
                 lines={[
                   'Copies both in decks and in the collection (exact print)',
-                  `${s.matchedPrints} prints${s.matchedPrints > s.exactPrints ? ` (${s.matchedPrints - s.exactPrints} also have a difference, in its own row)` : ''}`,
+                  s.matchedDifferCopies > 0 && `${s.matchedDifferCopies} of them of prints that also have a difference, in their own row`,
                   !config.showMatched && 'Hidden from the table',
                 ].filter(Boolean) as string[]}
                 onClick={() => update({ showMatched: !config.showMatched })}
@@ -270,7 +268,7 @@ export function ComparisonPage() {
               />
               <Stat
                 label="Likely wrong print"
-                value={String(s.hinted)}
+                value={`${s.hintedCopies} copies`}
                 color={s.hinted ? 'yellow' : 'dimmed'}
                 lines={[
                   'Same card is mismatched the other way in another print or finish',

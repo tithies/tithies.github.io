@@ -167,7 +167,8 @@ export interface RunProgress {
   phase: RunPhase;
   done: number;
   total: number;
-  buylistPrints: number;
+  /** Copies F2F buys, so far. */
+  buylistCopies: number;
   buylistCash: number;
   buylistCredit: number;
   message?: string;

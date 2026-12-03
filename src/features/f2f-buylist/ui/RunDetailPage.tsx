@@ -8,7 +8,6 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
 import { useRun, useRunItems } from '@/lib/accounts/hooks';
 import { accountLabel, type AccountKey } from '@/lib/accounts/types';
-import { boardCopies } from '@/lib/decks/BoardCheckboxes';
 import { useCollectionMeta, useDeckData, useDecks, useDecksMeta, useSyncState } from '@/lib/decks/hooks';
 import { siteOf } from '@/lib/sites/registry';
 import { JobProgress } from '@/lib/ui/JobProgress';
@@ -16,7 +15,7 @@ import { renderPagination } from '@/lib/ui/pagination';
 import { SiteIcon } from '@/lib/ui/SiteIcon';
 import { f2fLinks } from '@/lib/f2f/links';
 import { categoryOf, type Item } from '../types';
-import { buySellStats, summarize, type PctStats } from '../summary';
+import { buySellStats, copiesToReview, summarize, type PctStats } from '../summary';
 import { useSellingDeckFilter } from '../deck-filter';
 import { freeCopies, type FreeCopies } from '../in-decks';
 import { Stat } from '@/lib/ui/Stat';
@@ -67,16 +66,11 @@ function CashCreditTable({ rows }: { rows: { label: React.ReactNode; cash: strin
   );
 }
 
+/** Copies of the rows. */
+const copiesOf = (items: readonly Item[]) => items.reduce((s, i) => s + i.qty, 0);
+
 /** `part` ÷ `whole` in %, or "—" without a whole. */
 const ratio = (part: number, whole: number) => pct(whole ? (part / whole) * 100 : null);
-
-function Copies({ n }: { n: number }) {
-  return (
-    <Text size="xs" c="dimmed" className="ti-num">
-      {n.toLocaleString('en-CA')} {n === 1 ? 'copy' : 'copies'}
-    </Text>
-  );
-}
 
 /** The per-card rows of a money panel: median and average buy ÷ sell % (see `buySellStats`). */
 const perCardRows = (st: PctStats) => [
@@ -137,7 +131,6 @@ export function RunDetailPage() {
   // Big tables are reloaded when a sync job ends, not on every deck it writes (as on the Comparator).
   const version = `${sync?.jobId ?? ''}:${sync?.status === 'running' ? 'running' : 'idle'}:${collectionMeta?.fetchedAt ?? 0}:${decksMeta?.lastSuccessAt ?? 0}`;
   const { deckCards, collection, loaded: deckDataLoaded } = useDeckData(deckKey, version);
-  const boards = useMemo(() => boardCopies(deckCards), [deckCards]);
   // Only deck ids matter to the result (names are looked up at render time): a sync rewriting deck rows doesn't recompute it.
   const deckIdsKey = (decks ?? []).map((d) => d.id).join(',');
   const stableDecks = useMemo(() => decks ?? [], [deckIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -156,10 +149,10 @@ export function RunDetailPage() {
 
   const counts = useMemo(
     () => ({
-      all: shown.length,
-      buylist: shown.filter((i) => categoryOf(i) === 'buylist').length,
-      bulk: shown.filter((i) => categoryOf(i) === 'bulk').length,
-      notBought: shown.filter((i) => categoryOf(i) === 'not_bought').length,
+      all: copiesOf(shown),
+      buylist: copiesOf(shown.filter((i) => categoryOf(i) === 'buylist')),
+      bulk: copiesOf(shown.filter((i) => categoryOf(i) === 'bulk')),
+      notBought: copiesOf(shown.filter((i) => categoryOf(i) === 'not_bought')),
     }),
     [shown],
   );
@@ -192,8 +185,9 @@ export function RunDetailPage() {
   const runTotals = useMemo(() => summarize(all, run?.totals.entries ?? 0), [all, run?.totals.entries]);
   const t = useMemo(() => (inDecks ? summarize(shown, run?.totals.entries ?? 0) : runTotals), [inDecks, shown, run?.totals.entries, runTotals]);
   const pctStats = useMemo(() => buySellStats(shown), [shown]);
-  /** Prints F2F buys or takes as bulk, but with no F2F price: they have no buy ÷ sell %. */
-  const noPrice = t.buylistPrints + t.bulkPrints - pctStats.all.cards;
+  /** Copies to review, and of the cards with no F2F price (no buy ÷ sell %). */
+  const review = useMemo(() => copiesToReview(shown), [shown]);
+  const noPrice = review.noPrice;
   /** F2F buys and bulk together. */
   const total = {
     cash: t.buylistCash + t.bulkCash,
@@ -214,7 +208,7 @@ export function RunDetailPage() {
     );
   }
 
-  const reviewCount = t.notFound + t.loose + t.priceCheck + t.errors;
+  const reviewCount = review.notFound + review.loose + review.priceCheck + review.errors;
   const sortStatus: DataTableSortStatus<Item> = { columnAccessor: sort.key, direction: sort.dir };
 
   return (
@@ -255,7 +249,7 @@ export function RunDetailPage() {
                 {site.label} filters: <b>{run.source.summary}</b>
               </>
             )}{' '}
-            · {runTotals.entries} rows → {runTotals.prints} prints · {run.requests} F2F requests
+            · {plural(runTotals.copies, 'copy', 'copies')} ({runTotals.entries} rows → {runTotals.prints} prints · {run.requests} F2F requests)
           </Text>
         </Stack>
         <Group gap="xs">
@@ -295,7 +289,7 @@ export function RunDetailPage() {
         <Grid.Col span={{ base: 12, sm: 6, xl: 3 }}>
           <Stat
             label="F2F buys"
-            value={t.buylistPrints.toLocaleString('en-CA')}
+            value={plural(t.buylistCopies, 'copy', 'copies')}
             color="teal"
             icon={<IconCash color="var(--mantine-color-teal-5)" />}
             active={filters.category === 'buylist'}
@@ -306,7 +300,7 @@ export function RunDetailPage() {
                 key="retail"
                 multiline
                 w={280}
-                label={`Total of F2F's own NM prices for these cards. "% of F2F" = your total ÷ that total${t.buylistNoRetail ? `; ${t.buylistNoRetail} cards without an F2F price are left out` : ''}.`}
+                label={`Total of F2F's own NM prices for these cards. "% of F2F" = your total ÷ that total${review.buylistNoRetail ? `; ${plural(review.buylistNoRetail, 'copy', 'copies')} without an F2F price ${review.buylistNoRetail === 1 ? 'is' : 'are'} left out` : ''}.`}
               >
                 <span>
                   F2F sells them for <b>{money(t.buylistRetail)}</b>
@@ -314,7 +308,6 @@ export function RunDetailPage() {
               </Tooltip>,
             ]}
           >
-            <Copies n={t.buylistCopies} />
             <CashCreditTable
               rows={[
                 { label: 'You get', cash: money(t.buylistCash), credit: money(t.buylistCredit), strong: true },
@@ -327,7 +320,7 @@ export function RunDetailPage() {
         <Grid.Col span={{ base: 12, sm: 6, xl: 3 }}>
           <Stat
             label="Bulk"
-            value={t.bulkPrints.toLocaleString('en-CA')}
+            value={plural(t.bulkCopies, 'copy', 'copies')}
             color="orange"
             icon={<IconBox color="var(--mantine-color-orange-5)" />}
             active={filters.category === 'bulk'}
@@ -346,7 +339,6 @@ export function RunDetailPage() {
               </Tooltip>,
             ]}
           >
-            <Copies n={t.bulkCopies} />
             <CashCreditTable
               rows={[
                 { label: 'You get', cash: money(t.bulkCash), credit: money(t.bulkCredit), strong: true },
@@ -359,7 +351,7 @@ export function RunDetailPage() {
         <Grid.Col span={{ base: 12, sm: 6, xl: 3 }}>
           <Stat
             label="Total: F2F buys + bulk"
-            value={(t.buylistPrints + t.bulkPrints).toLocaleString('en-CA')}
+            value={plural(t.buylistCopies + t.bulkCopies, 'copy', 'copies')}
             lines={[
               <Tooltip
                 key="retail"
@@ -374,7 +366,6 @@ export function RunDetailPage() {
               total.cash > 0 && `From F2F buys ${pct((t.buylistCash / total.cash) * 100)} · bulk ${pct((t.bulkCash / total.cash) * 100)} of what you get`,
             ].filter(Boolean)}
           >
-            <Copies n={t.buylistCopies + t.bulkCopies} />
             <CashCreditTable
               rows={[
                 { label: 'You get', cash: money(total.cash), credit: money(total.credit), strong: true },
@@ -387,19 +378,19 @@ export function RunDetailPage() {
         <Grid.Col span={{ base: 12, sm: 6, xl: 3 }}>
           <Stat
             label="Needs review"
-            value={`${reviewCount}`}
+            value={plural(reviewCount, 'copy', 'copies')}
             color={reviewCount ? 'red' : undefined}
             icon={<IconAlertTriangle color="var(--mantine-color-red-6)" />}
             active={filters.problems}
             action={filters.problems ? 'Show all cards again' : 'Show only cards that need review'}
             onClick={() => update({ ...filters, problems: !filters.problems, status: [] }, sort, 1)}
-            lines={[`${t.notFound} not found · ${t.loose} loose · ${t.errors} errors`, ...(t.priceCheck ? [`${t.priceCheck} to price-check on F2F`] : [])]}
+            lines={[`${review.notFound} not found · ${review.loose} loose · ${review.errors} with an error`, ...(review.priceCheck ? [`${review.priceCheck} to price-check on F2F`] : [])]}
           />
         </Grid.Col>
       </Grid>
       <Text size="xs" c="dimmed" mt={-8}>
         “% of F2F” = what you get ÷ what F2F sells those cards for. “Per card”: each print's own buy ÷ sell %, each print counting once whatever its
-        copies{noPrice > 0 ? `; ${noPrice.toLocaleString('en-CA')} ${noPrice === 1 ? 'print' : 'prints'} without an F2F price ${noPrice === 1 ? 'is' : 'are'} left out` : ''}.
+        copies{noPrice > 0 ? `; the cards without an F2F price (${plural(noPrice, 'copy', 'copies')}) are left out` : ''}.
       </Text>
 
       <FiltersBar
@@ -419,7 +410,7 @@ export function RunDetailPage() {
             decks={decks}
             decksMeta={decksMeta}
             collection={collectionMeta}
-            boards={boards}
+            deckCards={deckCards}
             summary={inDecks?.summary ?? null}
           />
         )}
@@ -427,7 +418,7 @@ export function RunDetailPage() {
 
       <Group justify="space-between">
         <Text size="sm" c="dimmed">
-          {view.length} prints ({viewTotals.copies} copies) in view · {money(viewTotals.cash)} cash · {money(viewTotals.credit)} credit
+          {plural(viewTotals.copies, 'copy', 'copies')} in view · {money(viewTotals.cash)} cash · {money(viewTotals.credit)} credit
           {run.bulkRates?.usedDefaults && (
             <Tooltip label="Some bulk lots were missing on F2F; built-in default rates were used for those.">
               <Text span c="yellow" ml={6}>

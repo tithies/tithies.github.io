@@ -1,5 +1,6 @@
-import { buildDeckTree, filterTree, folderCardCount, folderIdsByPath, folderState, folderValues, NO_FOLDER_LABEL, setIncluded, type DeckTreeNode } from '@/lib/decks/tree';
-import type { DeckRow } from '@/lib/decks/types';
+import { countedCards } from '@/lib/decks/BoardCheckboxes';
+import { buildDeckTree, filterTree, folderCardCount, folderCountedCount, folderIdsByPath, folderState, folderValues, NO_FOLDER_LABEL, setIncluded, type DeckTreeNode } from '@/lib/decks/tree';
+import type { DeckCard, DeckCardsRow, DeckRow } from '@/lib/decks/types';
 
 const deck = (id: string, name: string, folderPath: string, extra: Partial<DeckRow> = {}): DeckRow => ({
   id,
@@ -80,6 +81,26 @@ describe('Deck tree', () => {
     expect(folderCardCount(collection.deckIds, byId)).toBe(160);
     expect(folderCardCount(collection.children![0].deckIds, byId)).toBe(60);
     expect(folderCardCount(['c'], byId)).toBeUndefined();
+  });
+
+  it('counts each deck’s cards in the boards counted, and a folder’s over its decks read', () => {
+    const card = (board: string, qty: number) => ({ board, qty }) as DeckCard;
+    const rows = [
+      { deckId: 'a', cards: [card('commanders', 1), card('mainboard', 99), card('maybeboard', 12)] },
+      { deckId: 'b', cards: [card('mainboard', 60), card('sideboard', 15)] },
+    ] as DeckCardsRow[];
+    const counted = countedCards(rows, ['maybeboard', 'sideboard']);
+    expect([...counted]).toEqual([
+      ['a', 100],
+      ['b', 60],
+    ]);
+    expect([...countedCards(rows, [])]).toEqual([
+      ['a', 112],
+      ['b', 75],
+    ]);
+    // c's cards weren't read: it counts for nothing.
+    expect(folderCountedCount(['a', 'b', 'c'], counted)).toBe(160);
+    expect(folderCountedCount(['c'], counted)).toBeUndefined();
   });
 
   it('finds folder ids by path: the folder list first (folders of folders too), then decks', () => {

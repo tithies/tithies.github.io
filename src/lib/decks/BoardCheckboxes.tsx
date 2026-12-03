@@ -13,6 +13,12 @@ export function boardCopies(deckCards: readonly DeckCardsRow[]): Map<string, num
   return m;
 }
 
+/** Each deck's copies in the boards counted (not in `ignoredBoards`), by deck id, for the decks whose cards were read. */
+export function countedCards(deckCards: readonly DeckCardsRow[], ignoredBoards: readonly string[]): Map<string, number> {
+  const ignored = new Set(ignoredBoards);
+  return new Map(deckCards.map((row) => [row.deckId, row.cards.reduce((s, c) => s + (ignored.has(c.board) ? 0 : c.qty), 0)]));
+}
+
 /** The boards offered: the base ones, and any other a deck uses. */
 export const boardsShown = (boards: Map<string, number>): string[] => [...boards.keys()].filter((b) => BASE_BOARDS.includes(b) || (boards.get(b) ?? 0) > 0);
 

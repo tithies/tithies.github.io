@@ -15,8 +15,8 @@ const plural = (v: number, one: string, many = `${one}s`) => `${n(v)} ${v === 1 
 
 const printLabel = (i: ExportItem) => `${i.set.toUpperCase()} #${i.cn} · ${finishLabel(i.finish)}${isEnglish(i.lang) ? '' : ` · ${langBadge(i.lang)}`}`;
 
-/** "42 prints · 117 copies" */
-export const exportSummary = (list: Pick<ExportList, 'prints' | 'copies'>) => `${plural(list.prints, 'print')} · ${plural(list.copies, 'copy', 'copies')}`;
+/** "117 copies" */
+export const exportSummary = (list: Pick<ExportList, 'copies'>) => plural(list.copies, 'copy', 'copies');
 
 const PAGE_SIZES = [25, 50, 100];
 

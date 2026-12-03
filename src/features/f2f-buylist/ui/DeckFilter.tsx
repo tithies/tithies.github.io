@@ -6,7 +6,7 @@ import { DecksPanel } from '@/lib/decks/DecksPanel';
 import { cancelSync, useSyncState } from '@/lib/decks/hooks';
 import { StartError, useStartSync } from '@/lib/decks/StartSync';
 import { SyncProgress } from '@/lib/decks/SyncProgress';
-import type { CollectionMeta, DeckRow, DecksMeta } from '@/lib/decks/types';
+import type { CollectionMeta, DeckCardsRow, DeckRow, DecksMeta } from '@/lib/decks/types';
 import type { SiteProvider } from '@/lib/sites/provider';
 import { useInitialSync } from '@/lib/ui/InitialSync';
 import type { SellingDeckFilter } from '../deck-filter';
@@ -39,13 +39,13 @@ function SyncDecks({ accountKey, site }: { accountKey: AccountKey; site: SitePro
 }
 
 function SummaryLine({ summary, collection }: { summary: FreeCopiesSummary; collection: CollectionMeta | null | undefined }) {
-  const { hiddenPrints, reducedPrints, hiddenCopies, decksWithoutCards } = summary;
+  const { hiddenCopies, decksWithoutCards } = summary;
   return (
     <Stack gap={2}>
       <Text size="sm">
         {hiddenCopies === 0
           ? 'No copy of this run is used by the included decks.'
-          : `${plural(hiddenCopies, 'copy', 'copies')} in decks: ${plural(hiddenPrints, 'print')} left out, ${plural(reducedPrints, 'print')} with fewer copies (“of N” in the Qty column).`}
+          : `${plural(hiddenCopies, 'copy', 'copies')} of this run ${hiddenCopies === 1 ? 'is' : 'are'} used by the included decks: left out (a row that keeps some copies says “of N” in the Qty column).`}
       </Text>
       {decksWithoutCards > 0 && (
         <Text size="xs" c="yellow">
@@ -70,7 +70,7 @@ export function DeckFilter({
   decks,
   decksMeta,
   collection,
-  boards,
+  deckCards,
   summary,
 }: {
   accountKey: AccountKey;
@@ -80,8 +80,8 @@ export function DeckFilter({
   decks: DeckRow[] | undefined;
   decksMeta: DecksMeta | undefined;
   collection: CollectionMeta | null | undefined;
-  /** Copies per board (`boardCopies`). */
-  boards: Map<string, number>;
+  /** The cached decks' cards. */
+  deckCards: readonly DeckCardsRow[];
   /** null while the decks load. */
   summary: FreeCopiesSummary | null;
 }) {
@@ -124,7 +124,7 @@ export function DeckFilter({
               decks={decks ?? []}
               decksMeta={decksMeta}
               collection={collection}
-              boards={boards}
+              deckCards={deckCards}
               choices={config}
               onChange={update}
               title={

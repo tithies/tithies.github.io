@@ -144,7 +144,7 @@ export function Overlay() {
       if (accountKey('moxfield', readAs.userId) === keyRef.current) setSetup((s) => ({ known: true, running: s?.running ?? false, needed: needsInitialSync }));
       setPhase({
         kind: 'run',
-        progress: { runId, accountKey: runAccount, status: 'queued', phase: 'bulk_rates', done: 0, total: prints, buylistPrints: 0, buylistCash: 0, buylistCredit: 0 },
+        progress: { runId, accountKey: runAccount, status: 'queued', phase: 'bulk_rates', done: 0, total: prints, buylistCopies: 0, buylistCash: 0, buylistCredit: 0 },
       });
     } catch (e) {
       setPhase({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
@@ -193,7 +193,7 @@ export function Overlay() {
           <b>{label}</b> {p.done}/{p.total} prints{p.total ? ` · ${pct}%` : ''}
         </div>
         <div className="ti-line">
-          F2F buys <b>{p.buylistPrints}</b> · {money(p.buylistCash)} cash / {money(p.buylistCredit)} credit
+          F2F buys <b>{p.buylistCopies}</b> {p.buylistCopies === 1 ? 'copy' : 'copies'} · {money(p.buylistCash)} cash / {money(p.buylistCredit)} credit
         </div>
         {p.message && p.status !== 'completed' && <div className="ti-line ti-warn">{p.message}</div>}
       </>

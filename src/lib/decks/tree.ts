@@ -109,6 +109,16 @@ export function folderCardCount(deckIds: readonly string[], decks: ReadonlyMap<s
   return total;
 }
 
+/** Cards in a folder's decks in the boards counted (`counted`, by deck id), over the decks known there; undefined when none is. */
+export function folderCountedCount(deckIds: readonly string[], counted: ReadonlyMap<string, number>): number | undefined {
+  let total: number | undefined;
+  for (const id of deckIds) {
+    const n = counted.get(id);
+    if (n != null) total = (total ?? 0) + n;
+  }
+  return total;
+}
+
 export type CheckState = 'all' | 'some' | 'none';
 
 /** Checkbox state of a folder: decks are included unless excluded. */
