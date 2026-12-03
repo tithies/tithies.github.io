@@ -857,6 +857,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       {shown && pickingCard && rt.printIndex && (
         <ScanPrintPicker
           card={pickingCard}
+          cutout={urlOf(cutKey(shown.id, pickingCard), pickingCard.crop)}
           prints={rt.printIndex.prints}
           onClose={() => setPicking(null)}
           onPick={(p) => editCard(shown.id, pickingCard.n, (c) => ({ ...c, edit: { ...c.edit, print: p, finish: undefined } }))}

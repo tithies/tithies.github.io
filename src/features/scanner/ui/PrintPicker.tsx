@@ -8,17 +8,20 @@ const extra = (p: PrintInfo) => `${p.lang && p.lang !== 'en' ? ` · ${p.lang.toU
 
 /**
  * Search prints (back faces too): every print of the index, or only your owned prints of it. Words of the name, set
- * code, set name or number, in any order (print-search.ts).
+ * code, set name or number, in any order (print-search.ts). `onHover`: the print of the option under the pointer
+ * (null when the list closes), for a preview.
  */
 export function PrintPicker({
   prints,
   onPick,
+  onHover,
   placeholder = 'Another of your prints…',
   nothingFound = 'Not in your collection',
   w = 260,
 }: {
   prints: readonly PrintInfo[];
   onPick: (p: PrintInfo) => void;
+  onHover?: (p: PrintInfo | null) => void;
   placeholder?: string;
   nothingFound?: string;
   w?: number;
@@ -59,7 +62,7 @@ export function PrintPicker({
         const p = byKey.get(option.value);
         if (!p) return option.label;
         return (
-          <Stack gap={0}>
+          <Stack gap={0} onMouseEnter={() => onHover?.(p)}>
             <Text size="xs">{p.name}</Text>
             <Text size="xs" c="dimmed">
               {p.set.toUpperCase()} #{p.cn} · {p.setName}
@@ -72,6 +75,7 @@ export function PrintPicker({
         const p = v ? byKey.get(v) : undefined;
         if (p) onPick(p);
       }}
+      onDropdownClose={() => onHover?.(null)}
       comboboxProps={{ withinPortal: true }}
     />
   );
