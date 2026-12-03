@@ -247,7 +247,7 @@ export function nameConfidence(r: MethodResult): Confidence {
  * - 'sure': the name is sure (or its set code and number were read on the card), its print decided (the only
  *   print with that artwork, or read on the card: printDoubt), and its finish (finishDoubt);
  * - 'review': the name needs a look, the print is unsure (or not checked among several same-art prints), or the
- *   finish couldn't be read;
+ *   finish couldn't be read (which of them: reviewWhy);
  * - 'unknown': no good match.
  */
 export type CardStatus = 'user' | 'pending' | 'sure' | 'review' | 'unknown';
@@ -255,12 +255,31 @@ export type CardStatus = 'user' | 'pending' | 'sure' | 'review' | 'unknown';
 export function cardStatus(c: StoredCard, opts: { checking?: boolean } = {}): CardStatus {
   if (c.edit?.print || c.edit?.lang || c.edit?.finish) return 'user';
   if (opts.checking && needsCheck(c)) return 'pending';
-  // A name read on the card: sure from its set code and number; from the name line alone, to review.
-  const read = c.check?.name?.how;
-  const name = read ? (read === 'code' ? 'sure' : 'review') : nameConfidence(c.result);
+  const name = nameStatus(c);
   if (name !== 'sure') return name;
-  if (sameArtPrints(c).length >= 2 && !printDecided(c)) return 'review';
+  if (!printSure(c)) return 'review';
   return finishDoubt(c) ? 'review' : 'sure';
+}
+
+/** How sure the card's name is: a name read on the card is sure from its set code and number, to review from the name
+ * line alone; else the picture's match. */
+function nameStatus(c: StoredCard): Confidence {
+  const read = c.check?.name?.how;
+  return read ? (read === 'code' ? 'sure' : 'review') : nameConfidence(c.result);
+}
+
+/** The print needs no look: the only one with this artwork among the search's top 20, or decided and trusted. */
+const printSure = (c: StoredCard): boolean => sameArtPrints(c).length < 2 || printDecided(c);
+
+/**
+ * What makes a card to review (orange), so the page shows what to fix: 'name' (it may be another card), 'print', or
+ * 'finish' alone (its name and print are sure, its ★ or • couldn't be read: the Finish field is what to set, not the
+ * print, as with Gonti, Canny Acquisitor, the only OTC print of its art, 2026-12-03). Null when it isn't to review.
+ */
+export function reviewWhy(c: StoredCard): 'name' | 'print' | 'finish' | null {
+  if (cardStatus(c) !== 'review') return null;
+  if (nameStatus(c) !== 'sure') return 'name';
+  return printSure(c) ? 'finish' : 'print';
 }
 
 /**

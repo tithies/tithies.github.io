@@ -1,5 +1,5 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwins, finishDoubt, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwins, finishDoubt, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, reviewWhy, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
 import { scanCounts } from '@/features/scanner/scan-progress';
 import { CHECK_VERSION, needsCheck, nextJob, setMarksRecheck, shouldYield } from '@/features/scanner/scan-queue';
 import type { MarksRead } from '@/features/scanner/protocol';
@@ -238,6 +238,15 @@ describe('scanned cards as a list', () => {
     expect(finishDoubt(unread)).toBe('unread');
     expect(cardStatus(unread)).toBe('review');
     expect(cardFinish(unread)).toBe('nonFoil');
+    // Its finish alone is in doubt (Gonti, the only print of its art): the Finish field is what to fix, not the print.
+    expect(reviewWhy(unread)).toBe('finish');
+    expect(reviewWhy(modern(marks([0.01, 0.97, 0.02])))).toBeNull();
+    // The print in doubt too, or the name: those first.
+    const twoPrints = result([hit('m3c', '213', 0.86, { marks: 32 }), hit('tdc', '216', 0.83, { marks: 32 })]);
+    expect(reviewWhy(modern(marks([0.5, 0.4, 0.1]), true, { result: twoPrints }))).toBe('print');
+    expect(reviewWhy(modern(marks([0.5, 0.4, 0.1]), true, { result: result([hit('m3c', '213', 0.45, { marks: 32 })]) }))).toBe('name');
+    // Settled by the user: not to review any more.
+    expect(reviewWhy({ ...unread, edit: { finish: 'nonFoil' } })).toBeNull();
     // A ★ where the bottom line wasn't read (a finger over it) isn't trusted.
     expect(finishDoubt(modern(marks([0.01, 0.97, 0.02]), false))).toBe('unread');
     // The user's finish settles it.

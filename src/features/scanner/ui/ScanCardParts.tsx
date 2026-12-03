@@ -11,7 +11,7 @@ import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { finishLabel } from '@/lib/format';
 import { ScryfallText } from '@/lib/ui/ScryfallLink';
-import { cardFinish, cardLang, cardStatus, chosenPrint, doubtTwins, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, printDecided, printDoubt, readFinish, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, doubtTwins, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, printDoubt, readFinish, reviewWhy, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard } from '../scan-session';
 
@@ -138,7 +138,7 @@ export function statusWhy(c: StoredCard, status: CardStatus): string {
   if (status !== 'review') return STATUS_LABEL[status];
   if (nameDoubt(c)) return 'To review: not sure it’s this card';
   if (c.check?.name?.how === 'name line') return 'To review: its name was read on the card, check it';
-  if ((sameArtPrints(c).length < 2 || printDecided(c)) && finishDoubt(c)) return 'To review: its finish couldn’t be read';
+  if (reviewWhy(c) === 'finish') return 'To review: its finish couldn’t be read';
   return 'To review: its print isn’t sure';
 }
 
@@ -216,13 +216,14 @@ export function CardName({ c }: { c: StoredCard }) {
 
 /**
  * How the print was found, and "Pick print" (none when read-only). When the card is orange or red, the button is what
- * to do next: filled in the card's colour, larger, saying "Pick the right card" or "Pick the right print".
+ * to do next: filled in the card's colour, larger, saying "Pick the right card" or "Pick the right print"; not when
+ * only its finish is in doubt (the Finish field is what to do then: FinishSelect).
  */
 export function PrintHow({ c, checking, onPickPrint }: { c: StoredCard; checking: Checking; onPickPrint?: () => void }) {
   const how = printHow(c, checking);
   const same = sameArtPrints(c).length;
   const status = cardStatus(c, { checking: checking !== 'off' });
-  const ask = status === 'review' || status === 'unknown';
+  const ask = status === 'unknown' || (status === 'review' && reviewWhy(c) !== 'finish');
   // The card itself may be wrong (not only its print): its picture matched it only a little, or its name was read.
   const cardInDoubt = !!nameDoubt(c) || (!!c.check?.name && c.check.name.how !== 'code');
   const label = ask
@@ -325,7 +326,7 @@ function finishHow(c: StoredCard): string | undefined {
     case 'only finish':
       return 'Its print exists only in this finish';
     case 'unread':
-      return 'Unsure: check the finish. Its ★ (foil) or • (non-foil) on the bottom line couldn’t be read; set it here.';
+      return 'Unsure: check the finish. Its ★ (foil) or • (non-foil) on the bottom line couldn’t be read: pick the card’s finish here, even if it’s the one shown. The card then turns blue.';
     case 'default':
       return 'Its frame doesn’t show the finish: set it if the card is foil';
     default:
@@ -333,18 +334,21 @@ function finishHow(c: StoredCard): string | undefined {
   }
 }
 
-/** The card's finish, among those its print exists in (read-only without `onEdit`); "Unsure: check the finish" under it
- * when its foil mark couldn't be read. */
+/**
+ * The card's finish, among those its print exists in (read-only without `onEdit`). When its foil mark couldn't be
+ * read, it's what to do next, like "Pick the right print" for a print: bordered and tinted orange, with
+ * "Unsure: check the finish" under it, and picking the finish shown confirms it.
+ */
 export function FinishSelect({ c, onEdit, w = 110 }: { c: StoredCard; onEdit?: (change: CardChange) => void; w?: number }) {
   const finishes = finishesOf(chosenPrint(c));
   const how = finishHow(c);
   const unsure = !!finishDoubt(c);
   return (
     <Tooltip label={how} disabled={!how} multiline w={280} withinPortal>
-      <Stack gap={0}>
-        <FinishInput c={c} onEdit={onEdit} w={w} finishes={finishes} />
+      <Stack gap={2}>
+        <FinishInput c={c} onEdit={onEdit} w={w} finishes={finishes} unsure={unsure} />
         {unsure && (
-          <Text size="xs" c="orange">
+          <Text size="xs" c="orange" fw={600}>
             Unsure: check the finish
           </Text>
         )}
@@ -353,18 +357,32 @@ export function FinishSelect({ c, onEdit, w = 110 }: { c: StoredCard; onEdit?: (
   );
 }
 
-function FinishInput({ c, onEdit, w, finishes }: { c: StoredCard; onEdit?: (change: CardChange) => void; w: number; finishes: Finish[] }) {
+/** The finish field in doubt: as visible as the print's button then (a ring on the border: a 2 px border alone is drawn
+ * 1 pixel wide in a zoomed-out page). */
+const UNSURE_INPUT: CSSProperties = {
+  borderColor: 'var(--mantine-color-orange-6)',
+  boxShadow: '0 0 0 1px var(--mantine-color-orange-6)',
+  background: 'var(--mantine-color-orange-light)',
+  fontWeight: 600,
+};
+
+function FinishInput({ c, onEdit, w, finishes, unsure }: { c: StoredCard; onEdit?: (change: CardChange) => void; w: number; finishes: Finish[]; unsure: boolean }) {
+  const value = cardFinish(c);
   return (
     <Select
       size="xs"
       w={w}
       data={finishes.map((f) => ({ value: f, label: finishLabel(f) }))}
-      value={cardFinish(c)}
+      value={value}
       allowDeselect={false}
       readOnly={!onEdit}
       disabled={!!onEdit && finishes.length < 2}
       aria-label="Finish"
-      onChange={(v) => v && onEdit?.((x) => ({ ...x, edit: { ...x.edit, finish: v as Finish } }))}
+      leftSection={unsure && onEdit ? <IconHandClick size={14} color="var(--mantine-color-orange-6)" /> : undefined}
+      leftSectionWidth={unsure && onEdit ? 24 : undefined}
+      styles={unsure ? { input: UNSURE_INPUT } : undefined}
+      // Every pick, not only a change: in doubt, the finish shown may be the right one, and picking it settles it.
+      onOptionSubmit={(v) => (unsure || v !== value) && onEdit?.((x) => ({ ...x, edit: { ...x.edit, finish: v as Finish } }))}
       comboboxProps={{ withinPortal: true }}
     />
   );
