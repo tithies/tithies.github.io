@@ -384,11 +384,13 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         // cards to check, for the next job.
         if (!live() || e instanceof ScanStopped || e instanceof ClosedError) return;
         const msg = (e as Error).message;
+        // Plain words on the page, the details in the console.
+        console.error(`Scanner: ${next.kind === 'name' ? 'naming a photo’s cards' : 'checking cards'}`, e);
         if (next.kind === 'name') {
           const p = photos.find((x) => x.id === next.photoId)!;
           const failed: StoredPhoto = { ...p, status: 'failed', error: msg };
           if (await replaceSessionPhoto(failed)) show(failed);
-        } else setError(`Checking the cards: ${msg}`);
+        } else setError('Some cards’ print and language couldn’t be read: the Scanner tries again. If this message keeps coming back, reload the page.');
       } finally {
         if (live()) setJob(null);
       }
@@ -442,7 +444,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         setSelected(saved.n);
       }
     } catch (e) {
-      if (latest()) setError(`Naming the card: ${(e as Error).message}`);
+      console.error('Scanner: naming a card at new corners', e);
+      if (latest()) setError('The card couldn’t be named at these corners: move a corner to try again, or reload the page.');
     } finally {
       if (id) await engine.call({ type: 'releasePhoto', photoId: id }).catch(() => undefined);
       if (gen.current === my) setEditing((k) => k - 1);
@@ -785,7 +788,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               {shown.status === 'failed' && (
                 <Text span c="red" size="sm" fw={400}>
                   {' '}
-                  · couldn't be scanned: {shown.error}
+                  · couldn't be scanned: try again (↻ on its thumbnail), or use another photo
                 </Text>
               )}
             </Text>

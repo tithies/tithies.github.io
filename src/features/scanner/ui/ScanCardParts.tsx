@@ -11,16 +11,13 @@ import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { finishLabel, isShiny } from '@/lib/format';
 import { ScryfallText } from '@/lib/ui/ScryfallLink';
-import { cardFinish, cardLang, cardStatus, chosenPrint, doubtTwins, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, printDoubt, readFinish, reviewWhy, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
-import { needsCheck } from '../scan-queue';
+import { cardFinish, cardLang, cardStatus, chosenPrint, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, reviewWhy, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
 import type { StoredCard } from '../scan-session';
+import { finishHow, langHow, langLabel, nameDoubtDetail, nameReadDetail, printHow, type Checking } from './card-words';
+
+export { STATUS_LABEL, statusWhy, type Checking } from './card-words';
 
 export const STATUS_COLOR: Record<CardStatus, string> = { pending: 'violet', sure: 'green', review: 'orange', unknown: 'red', user: 'blue' };
-export const STATUS_LABEL: Record<CardStatus, string> = { pending: 'Being checked', sure: 'Sure', review: 'To review', unknown: 'Not recognized', user: 'Corrected by you' };
-
-/** The check on a photo's cards: running now, waiting for its turn, or off (nothing is read). */
-export type Checking = 'now' | 'waiting' | 'off';
-
 /** A change to a card (the user's correction). */
 export type CardChange = (c: StoredCard) => StoredCard;
 
@@ -67,112 +64,8 @@ export function Cutout({ c, src, w, zoom }: { c: StoredCard; src: string; w: num
 
 const LANGUAGES = Object.entries(LANGUAGE_LABELS).map(([value, label]) => ({ value, label }));
 
-/** Why a decided print still needs a look, for its row. */
-const DOUBT_DETAIL = {
-  picture: 'Chosen from the picture only: its bottom line couldn’t be read, and its prints look alike. It’s usually right: check the set symbol, the bottom line and any stamp.',
-  twin: 'A promo-stamped or The List version of this print looks the same in the photo, and its marks couldn’t be seen: check for a stamp in the art or the List’s icon at the bottom left.',
-  promo: 'Its bottom line was read, but a special promo of this print shows the same one: a store or event stamp, or a foil treatment (halo, surge…), which the scanner can’t tell apart. Check the art for a stamp, and the foil.',
-  small: 'The card is small in the photo, so its bottom line may be misread: check its set symbol and bottom line, or take a closer photo.',
-  marks: 'What the card shows (a stamp, The List’s icon, the ★) matches none of the prints with this art: check the print.',
-};
-
-/** What the marks decided, in plain words (print-check.ts byMarks). */
-const MARK_WORDS: Record<string, string> = {
-  'stamp seen': 'promo stamp seen',
-  'no stamp': 'no promo stamp',
-  'date seen': 'date stamp seen',
-  'no date': 'no date stamp',
-  'serial seen': 'serial number seen',
-  'no serial': 'no serial number',
-  'list seen': 'The List’s icon seen',
-  'no list': 'no List icon',
-  '★ read': '★ read (foil)',
-  '• read': '• read (non-foil)',
-  'shooting star seen': 'shooting star seen (foil)',
-};
-const marksText = (marks: string[] | undefined) => (marks?.length ? `Seen on the card: ${marks.map((m) => MARK_WORDS[m] ?? m).join(', ')}.` : undefined);
-const joinDetail = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' ') || undefined;
-
-/** How the card's print was found, and the text behind it. */
-export function printHow(c: StoredCard, checking: Checking): { text: string; color?: string; detail?: string } {
-  if (c.edit?.print) return { text: 'Picked by you', color: 'blue' };
-  const p = c.check?.print;
-  const read = p?.read?.text ? `Read: “${p.read.text.slice(-60)}”` : undefined;
-  const doubt = printDoubt(c);
-  if (doubt) {
-    const twins = doubtTwins(c);
-    const also = twins.length ? `It could also be: ${twins.map((h) => `${h.setName} #${h.cn}`).join(', ')}.` : undefined;
-    return { text: 'Unsure: check the print', color: 'orange', detail: joinDetail(DOUBT_DETAIL[doubt], also) };
-  }
-  if (p) {
-    switch (p.how) {
-      case 'only print':
-        return { text: 'Only print with this artwork' };
-      case 'read':
-        return { text: 'Read on the card', detail: read };
-      case 'read + checked':
-        return { text: 'Read, then compared', detail: joinDetail(read, marksText(p.marks)) };
-      case 'marked':
-        return { text: 'Told apart by its marks', detail: marksText(p.marks) };
-      case 'read + marked':
-        return { text: 'Read on the card, with its marks', detail: joinDetail(read, marksText(p.marks)) };
-      case 'marked + checked':
-        return { text: 'Its marks, then compared', detail: joinDetail(marksText(p.marks), p.margin !== undefined ? `Lead ${p.margin.toFixed(3)}` : undefined) };
-      case 'checked':
-      case 'checked: kept':
-        return { text: 'Compared with the prints', detail: joinDetail(marksText(p.marks), p.margin !== undefined ? `Lead ${p.margin.toFixed(3)}` : undefined) };
-      case 'unsure':
-        return { text: 'Unsure: pick the print', color: 'orange', detail: read };
-      default:
-        return { text: 'Best match', detail: read };
-    }
-  }
-  if (sameArtPrints(c).length < 2) return { text: 'Only print with this artwork' };
-  if (!needsCheck(c)) return { text: 'Best match' };
-  return checking === 'now' ? { text: 'Checking…', color: 'dimmed' } : checking === 'waiting' ? { text: 'Waiting for its check', color: 'dimmed' } : { text: 'Not checked', color: 'orange' };
-}
-
-/** Why a card has its colour, for its number's tooltip: what's wrong when it's orange or red. */
-export function statusWhy(c: StoredCard, status: CardStatus): string {
-  if (status === 'unknown') return 'Not recognized: probably not this card';
-  if (status !== 'review') return STATUS_LABEL[status];
-  if (nameDoubt(c)) return 'To review: not sure it’s this card';
-  if (c.check?.name?.how === 'name line') return 'To review: its name was read on the card, check it';
-  if (reviewWhy(c) === 'finish') return 'To review: its finish couldn’t be read';
-  return 'To review: its print isn’t sure';
-}
-
-/** The card's name in doubt: what the photo looks like, the other close cards, and what to do. */
-function doubtDetail(name: string | undefined, doubt: NonNullable<ReturnType<typeof nameDoubt>>): string {
-  const also = doubt.others.slice(0, 3).map((h) => h.name);
-  const close = also.length ? ` Also close: ${also.join(', ')}.` : '';
-  return doubt.level === 'unknown'
-    ? `Nothing matches this card well: the closest is ${name ?? '?'}.${close} Pick the right one in “Pick card or print”.`
-    : `The photo looks most like ${name ?? '?'}, but not clearly.${close} If it’s another card, pick it in “Pick card or print”.`;
-}
-
-/** What the check read to name the card, and what the picture alone matched. */
-function nameReadDetail(c: StoredCard): string {
-  const n = c.check?.name;
-  if (!n) return '';
-  const pictured = (c.result.more ?? c.result.candidates)[0]?.name;
-  const what = n.how === 'code' ? `Set code and number read: “${n.read.slice(-60)}”` : `Name read: “${n.read}” (check it)`;
-  return pictured ? `${what}. The picture alone matched ${pictured}.` : what;
-}
-
-function langHow(c: StoredCard): string | undefined {
-  if (c.edit?.lang) return 'Set by you';
-  const l = c.check?.language;
-  if (!l) return undefined;
-  if (l.how === 'nothing read') return 'Nothing readable: English by default';
-  if (l.how.startsWith('words')) return 'From the card’s words';
-  if (l.how.startsWith('script')) return 'From the card’s script';
-  if (l.how.startsWith('code')) return 'From the bottom line’s language code';
-  if (l.how === 'name') return 'From the card’s name';
-  return l.how;
-}
-
-const langLabel = (lang: string) => LANGUAGE_LABELS[lang] ?? lang.toUpperCase();
+/** A text with more to read on hover (its tooltip): dotted underline, like "In the photo". */
+const HINTED: CSSProperties = { textDecoration: 'underline dotted', textUnderlineOffset: 2, cursor: 'help' };
 
 /** The card it's taken for (name, set and number, and the print's language when not English), and what's in doubt about it. */
 export function CardName({ c }: { c: StoredCard }) {
@@ -192,16 +85,16 @@ export function CardName({ c }: { c: StoredCard }) {
         </ScryfallText>
       )}
       {doubt && (
-        <Tooltip label={doubtDetail(print?.name, doubt)} multiline w={340} withinPortal>
-          <Text size="xs" c={doubt.level === 'unknown' ? 'red' : 'orange'}>
+        <Tooltip label={nameDoubtDetail(print?.name, doubt)} multiline w={340} withinPortal>
+          <Text size="xs" c={doubt.level === 'unknown' ? 'red' : 'orange'} style={HINTED}>
             {doubt.level === 'unknown' ? 'Probably not this card' : 'Not sure it’s this card'}
           </Text>
         </Tooltip>
       )}
       {c.check?.name && !c.edit?.print && (
         <Tooltip label={nameReadDetail(c)} multiline w={320} withinPortal>
-          <Text size="xs" c={c.check.name.how === 'code' ? undefined : 'orange'}>
-            Name read on the card
+          <Text size="xs" c={c.check.name.how === 'code' ? undefined : 'orange'} style={HINTED}>
+            {c.check.name.how === 'code' ? 'Name read on the card' : 'Name read on the card: check it'}
           </Text>
         </Tooltip>
       )}
@@ -239,8 +132,8 @@ export function PrintHow({ c, checking, onPickPrint }: { c: StoredCard; checking
         : 'Pick print';
   return (
     <Stack gap={ask ? 4 : 2} align="flex-start">
-      <Tooltip label={how.detail} disabled={!how.detail} multiline w={320} withinPortal>
-        <Text size="xs" c={how.color}>
+      <Tooltip label={how.detail} disabled={!how.detail} multiline w={380} withinPortal>
+        <Text size="xs" c={how.color} style={how.detail ? HINTED : undefined}>
           {how.text}
         </Text>
       </Tooltip>
@@ -312,32 +205,10 @@ export function LangPrintNote({ c }: { c: StoredCard }) {
   return null;
 }
 
-/** How the card's finish was found (its marks, print-check.ts finishOf), for its tooltip. */
-function finishHow(c: StoredCard): string | undefined {
-  if (c.edit?.finish) return 'Set by you';
-  const r = readFinish(c);
-  switch (r?.how) {
-    case '★ read':
-      return '★ read on the card: foil';
-    case '• read':
-      return '• read on the card: non-foil';
-    case 'shooting star seen':
-      return 'Shooting star seen: foil';
-    case 'only finish':
-      return 'Its print exists only in this finish';
-    case 'unread':
-      return 'Unsure: check the finish. Its ★ (foil) or • (non-foil) on the bottom line couldn’t be read: pick the card’s finish here, even if it’s the one shown. The card then turns blue.';
-    case 'default':
-      return 'Its frame doesn’t show the finish: set it if the card is foil';
-    default:
-      return undefined;
-  }
-}
-
 /**
  * The card's finish, among those its print exists in (read-only without `onEdit`). When its foil mark couldn't be
  * read, it's what to do next, like "Pick the right print" for a print: bordered and tinted orange, with
- * "Unsure: check the finish" under it, and picking the finish shown confirms it.
+ * "Foil or not? Pick the finish" under it, and picking the finish shown confirms it.
  */
 export function FinishSelect({ c, onEdit, w = 110 }: { c: StoredCard; onEdit?: (change: CardChange) => void; w?: number }) {
   const finishes = finishesOf(chosenPrint(c));
@@ -349,7 +220,7 @@ export function FinishSelect({ c, onEdit, w = 110 }: { c: StoredCard; onEdit?: (
         <FinishInput c={c} onEdit={onEdit} w={w} finishes={finishes} unsure={unsure} />
         {unsure && (
           <Text size="xs" c="orange" fw={600}>
-            Unsure: check the finish
+            Foil or not? Pick the finish
           </Text>
         )}
       </Stack>

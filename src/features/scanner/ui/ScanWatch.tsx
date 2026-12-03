@@ -150,7 +150,7 @@ export function ScanWatch({ visible }: { visible: boolean }) {
             {shown.status === 'failed' && (
               <Text span c="red" size="sm" fw={400}>
                 {' '}
-                · couldn't be scanned: {shown.error}
+                · couldn't be scanned
               </Text>
             )}
           </Text>
