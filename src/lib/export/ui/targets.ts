@@ -2,7 +2,7 @@
 import type { AccountKey } from '@/lib/accounts/types';
 import type { DeckFolder, DeckSummary } from '@/lib/decks/types';
 import type { BinderVisibility, SiteBinder } from '@/lib/sites/types';
-import { pruneGrouping } from '../grouping';
+import { DEFAULT_GROUPING, pruneGrouping } from '../grouping';
 import { stateCovers } from '../plan';
 import type { ExportItem, ExportMode, ExportTarget, Grouping, TargetRead, TargetState } from '../types';
 
@@ -26,12 +26,14 @@ export interface TargetDraft {
   deckFolderId: string | null;
   deckId: string | null;
   deckPublicId: string | null;
-  /** Deck folder: a new one (its name, and the folder it goes in), or an existing one; how the cards are split into decks. */
+  /** Deck folder: a new one (its name, and the folder it goes in), or an existing one; how the cards are split into decks and named. */
   newFolder: boolean;
   folderName: string;
   parentFolderId: string | null;
   folderId: string | null;
   grouping: Grouping;
+  /** The account whose remembered levels and name format the grouping has taken (null: none yet). */
+  folderDefaultsFor: AccountKey | null;
 }
 
 /** "Tithies export 2026-11-24", then "… (2)", "… (3)" for the names other targets already use. */
@@ -49,9 +51,6 @@ export function defaultFolderName(date: string, taken: readonly string[]): strin
   if (!used.has(base.toLowerCase())) return base;
   for (let i = 2; ; i++) if (!used.has(`${base} ${i}`.toLowerCase())) return `${base} ${i}`;
 }
-
-/** Split by set first (each set can then be split its own way). */
-export const DEFAULT_GROUPING: Grouping = { '': 'set' };
 
 /** A new target: a new binder, on `accountKey`, named apart from the other targets' new binders, decks and folders. */
 export function newDraft(id: number, accountKey: AccountKey | null, others: readonly TargetDraft[], date: string): TargetDraft {
@@ -83,6 +82,7 @@ export function newDraft(id: number, accountKey: AccountKey | null, others: read
     parentFolderId: null,
     folderId: null,
     grouping: DEFAULT_GROUPING,
+    folderDefaultsFor: null,
   };
 }
 

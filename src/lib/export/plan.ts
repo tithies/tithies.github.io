@@ -6,8 +6,8 @@ import type { AccountKey } from '@/lib/accounts/types';
 import { langOf } from '@/lib/cards/languages';
 import { copyKey } from '@/lib/cards/prints';
 import type { CollectionEntry } from '@/lib/cards/types';
-import type { DeckSummary } from '@/lib/decks/types';
-import { folderDecks, groupingFields } from './grouping';
+import type { DeckFolder, DeckSummary } from '@/lib/decks/types';
+import { folderDecks, groupingFields, lastSegment, type FolderDeck } from './grouping';
 import {
   isDeckTarget,
   type DeckContent,
@@ -194,7 +194,7 @@ export function planExport(target: ExportTarget, rawItems: readonly ExportItem[]
     if (target.mode === 'replace') {
       toRemove = inBinder;
       if (inBinder.length) {
-        steps.push(`Delete the ${plural(copies(inBinder), 'copy', 'copies')} (${plural(inBinder.length, 'entry', 'entries')}) now in ${targetLabel}`);
+        steps.push(`Delete the ${plural(copies(inBinder), 'copy', 'copies')} now in ${targetLabel}`);
         warnings.push({
           level: 'danger',
           text: `Binder cards are collection cards on this site: if you confirm, the ${plural(copies(inBinder), 'copy', 'copies')} now in ${targetLabel} will be deleted from ${who}'s collection, not just taken out of the binder.`,
@@ -208,7 +208,7 @@ export function planExport(target: ExportTarget, rawItems: readonly ExportItem[]
       toRemove = state.entries;
       wholeCollection = true;
       if (state.entries.length) {
-        steps.push(`Delete ${who}'s whole collection: ${plural(before, 'copy', 'copies')} in ${plural(state.entries.length, 'entry', 'entries')}, binders' cards included`);
+        steps.push(`Delete ${who}'s whole collection: ${plural(before, 'copy', 'copies')}, binders' cards included`);
         warnings.push({
           level: 'danger',
           text: `If you confirm, every card of ${who}'s collection will be deleted (${plural(before, 'copy', 'copies')}), including the cards in binders. Only the cards of this export would be left.`,
@@ -222,7 +222,7 @@ export function planExport(target: ExportTarget, rawItems: readonly ExportItem[]
   const imports = csvImports + single;
   if (items.length) {
     steps.push(
-      `Add ${plural(add.copies, 'copy', 'copies')} (${plural(add.prints, 'print')}) to ${target.kind === 'collection' ? `${who}'s collection, not in a binder` : targetLabel}, Near Mint, each card in its language${csvImports > 1 ? `, in ${csvImports} imports` : ''}${single ? `; ${plural(single, 'print')} in another language than English one by one, to keep their exact print` : ''}`,
+      `Add ${plural(add.copies, 'copy', 'copies')} to ${target.kind === 'collection' ? `${who}'s collection, not in a binder` : targetLabel}, Near Mint, each card in its language${csvImports > 1 ? `, in ${csvImports} imports` : ''}${single ? `; the ${plural(copies(items.filter(ctx.limits.oneByOne!)), 'copy', 'copies')} in another language than English one by one, to keep their exact print` : ''}`,
     );
   } else {
     blocked ??= 'Nothing to export.';
@@ -279,6 +279,33 @@ export function planExport(target: ExportTarget, rawItems: readonly ExportItem[]
 
 const n = (v: number) => v.toLocaleString('en-CA');
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/'));
+
+/**
+ * The folders inside `top` that a folder export's decks go in (parents first), each one the
+ * account has already (`find`, by path, any case) or one to make, and each deck's folder (its full
+ * path; unset: `top` itself). A folder's path builds on its parent's own (its case kept).
+ */
+function placeDecks(top: string, list: readonly FolderDeck[], find: (path: string) => DeckFolder | null) {
+  const by = new Map<string, { id: string | null; path: string; create: boolean }>();
+  const placed = list.map((d) => {
+    let at = top;
+    for (const seg of d.folder) {
+      const want = `${at}/${seg}`;
+      let f = by.get(want.toLowerCase());
+      if (!f) {
+        const found = find(want);
+        f = found ? { id: found.id, path: found.path, create: false } : { id: null, path: want, create: true };
+        by.set(want.toLowerCase(), f);
+      }
+      at = f.path;
+    }
+    return { ...d, ...(at !== top ? { at } : {}) };
+  });
+  // Parents first (the order they were met in, otherwise).
+  const folders = [...by.values()].sort((a, b) => a.path.split('/').length - b.path.split('/').length);
+  return { folders, placed };
+}
 /** Copies in a deck as the deck list says (every board; the mainboard count includes the commanders). */
 const listedSize = (d: DeckSummary) => d.mainboardCount + d.sideboardCount + d.maybeboardCount;
 const contentSize = (c: DeckContent) => c.cards.reduce((s, x) => s + x.qty, 0);
@@ -324,7 +351,9 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
   const folders = state.folders ?? [];
   let targetLabel = '';
   let folder: ExportPlan['folder'];
-  let groups: { name: string; items: ExportItem[]; existing: DeckSummary | null }[] = [];
+  let groups: { name: string; items: ExportItem[]; existing: DeckSummary | null; folder?: string }[] = [];
+  /** Folder exports: the folders inside the target folder the decks go in. */
+  let subfolders: NonNullable<ExportPlan['folders']> = [];
   /** What the run must find unchanged (see the digest below). */
   let facts: unknown = null;
   const isFolder = target.kind === 'newFolder' || target.kind === 'folder';
@@ -368,7 +397,10 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
       const exists = folders.some((f) => sameName(f.path, path));
       if (exists) blocked ??= `${who} already has a folder “${path}”: pick it as an existing folder instead.`;
       folder = { id: null, path, create: true };
-      groups = folderDecks(items, target.grouping, path).map((g) => ({ ...g, existing: null }));
+      // A new folder: every folder inside it is new too.
+      const { folders: inside, placed } = placeDecks(path, folderDecks(items, target.grouping, path), () => null);
+      subfolders = inside;
+      groups = placed.map((g) => ({ name: g.name, items: g.items, existing: null, ...(g.at ? { folder: g.at } : {}) }));
       facts = [parent?.path ?? null, exists];
       steps.push(`Create the folder “${path}” on ${who}`);
       break;
@@ -379,15 +411,19 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
       if (!f) blocked ??= `This folder isn't on ${who} any more: read the account again.`;
       if (f) {
         folder = { id: f.id, path: f.path, create: false };
-        // Its own decks only (not those of the folders in it), the same one every time for a name.
-        const inFolder = decks.filter((d) => d.folderId === f.id).sort((a, b) => a.id.localeCompare(b.id));
-        groups = folderDecks(items, target.grouping, f.path).map((g) => {
-          const same = inFolder.filter((d) => sameName(d.name, g.name));
-          if (same.length > 1) warnings.push({ level: 'info', text: `The folder has ${same.length} decks named “${g.name}”: the cards go into the first one.` });
-          return { ...g, existing: same[0] ?? null };
+        // The folders inside it it already has are used; a deck of a group's name in its folder gets the group's cards.
+        const { folders: inside, placed } = placeDecks(f.path, folderDecks(items, target.grouping, f.path), (path) => folders.find((x) => sameName(x.path, path)) ?? null);
+        subfolders = inside;
+        groups = placed.map((g) => {
+          const home = g.at ? (inside.find((x) => x.path === g.at)?.id ?? null) : f.id;
+          // That folder's own decks only (not those of the folders in it), the same one every time for a name.
+          const same = home ? decks.filter((d) => d.folderId === home && sameName(d.name, g.name)).sort((a, b) => a.id.localeCompare(b.id)) : [];
+          const label = g.at ? `The folder “${g.at}”` : 'The folder';
+          if (same.length > 1) warnings.push({ level: 'info', text: `${label} has ${same.length} decks named “${g.name}”: the cards go into the first one.` });
+          return { name: g.name, items: g.items, existing: same[0] ?? null, ...(g.at ? { folder: g.at } : {}) };
         });
       }
-      facts = [f?.path ?? null, groups.map((g) => (g.existing ? [g.existing.id, g.existing.lastUpdatedAt] : null))];
+      facts = [f?.path ?? null, subfolders.map((x) => x.id), groups.map((g) => (g.existing ? [g.existing.id, g.existing.lastUpdatedAt] : null))];
       break;
     }
   }
@@ -396,10 +432,20 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
     blocked ??= "Tithies needs each card's set, rarity and color identity (read from Scryfall) to split the cards into decks: wait for them, or try again.";
   }
   if (groups.length > MAX_FOLDER_DECKS) blocked ??= `That would make ${n(groups.length)} decks: at most ${MAX_FOLDER_DECKS} in one export. Split the cards into fewer groups.`;
-  // The names a folder export makes up (its groups' labels) must fit too.
+  const made = subfolders.filter((f) => f.create);
+  if (made.length > MAX_FOLDER_DECKS) blocked ??= `That would make ${n(made.length)} folders: at most ${MAX_FOLDER_DECKS} in one export. Make folders of fewer levels.`;
+  // The folders made inside must be ones the site takes (their names, and their paths' length).
+  for (const f of made) {
+    const problem = lim?.newFolder?.(parentOf(f.path), lastSegment(f.path));
+    if (problem) {
+      blocked ??= `The folder “${lastSegment(f.path)}” in “${parentOf(f.path)}”: ${problem}`;
+      break;
+    }
+  }
+  // The names a folder export makes up (from its name formats) must fit too.
   const len = lim?.nameLength;
   const badName = isFolder && len ? groups.find((g) => g.name.trim().length < len.min || g.name.trim().length > len.max) : undefined;
-  if (badName) blocked ??= `The deck “${badName.name}” would have a name of ${badName.name.trim().length} characters: a deck name has ${len!.min} to ${len!.max}. Split that group another way.`;
+  if (badName) blocked ??= `The deck “${badName.name}” would have a name of ${badName.name.trim().length} characters: a deck name has ${len!.min} to ${len!.max}. Split that group another way, or change its name format.`;
 
   const deckPlans: DeckPlan[] = groups.map((g) => {
     const dItems = mergeForDeck(g.items, oneByOne);
@@ -412,7 +458,16 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
     else if (after > maxCards) over = `“${g.name}” would have ${n(after)} cards${g.existing ? ` (${n(now)} now)` : ''}: a deck shows at most ${n(maxCards)}.`;
     const big = dItems.find((i) => oneByOne(i) && i.qty > maxAdd);
     if (!over && big) over = `“${g.name}”: ${big.name} has ${n(big.qty)} copies in another language than English, and Tithies adds at most ${n(maxAdd)} of those at once.`;
-    return { name: g.name, existing: g.existing ? { id: g.existing.id, publicId: g.existing.publicId } : null, items: dItems, copies: c, before: now, after, ...(over ? { over } : {}) };
+    return {
+      name: g.name,
+      ...(g.folder ? { folder: g.folder } : {}),
+      existing: g.existing ? { id: g.existing.id, publicId: g.existing.publicId } : null,
+      items: dItems,
+      copies: c,
+      before: now,
+      after,
+      ...(over ? { over } : {}),
+    };
   });
   const overs = deckPlans.filter((d) => d.over);
   if (overs.length) {
@@ -425,21 +480,27 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
   const visibility = target.kind === 'deck' ? '' : `${target.visibility} `;
   const created = deckPlans.filter((d) => !d.existing);
   const into = deckPlans.filter((d) => d.existing);
-  const what = (d: DeckPlan) => `${plural(d.copies, 'copy', 'copies')} (${plural(d.items.length, 'print')})`;
+  const what = (d: DeckPlan) => plural(d.copies, 'copy', 'copies');
+  if (made.length && made.length <= 6) for (const f of made) steps.push(`Create the folder “${f.path}”`);
+  else if (made.length) {
+    steps.push(`Create ${plural(made.length, 'folder')} inside “${folder?.path ?? ''}”: ${made.slice(0, 3).map((f) => `“${f.path.slice((folder?.path.length ?? -1) + 1)}”`).join(', ')}… (see Decks below)`);
+  }
+  const where = subfolders.length ? 'its folder' : 'the folder';
   if (deckPlans.length <= 6) {
     for (const d of deckPlans) {
-      if (!d.existing) steps.push(`Create the ${visibility}deck “${d.name}”${folder ? ` in the folder “${folder.path}”` : ''}, with ${what(d)} in its mainboard`);
-      else steps.push(`Add ${what(d)} to the mainboard of “${d.name}”${isFolder ? ' (already in the folder)' : ''} (its cards stay)`);
+      const at = d.folder ?? folder?.path;
+      if (!d.existing) steps.push(`Create the ${visibility}deck “${d.name}”${at ? ` in the folder “${at}”` : ''}, with ${what(d)} in its mainboard`);
+      else steps.push(`Add ${what(d)} to the mainboard of “${d.name}”${isFolder ? ` (already in ${where})` : ''} (its cards stay)`);
     }
   } else {
-    if (created.length) steps.push(`Create ${plural(created.length, `${visibility}deck`)} in the folder, ${plural(copies(created.flatMap((d) => d.items)), 'copy', 'copies')} in all (see Decks below)`);
-    if (into.length) steps.push(`Add ${plural(copies(into.flatMap((d) => d.items)), 'copy', 'copies')} to the mainboard of the ${plural(into.length, 'deck')} already in the folder with the same name`);
+    if (created.length) steps.push(`Create ${plural(created.length, `${visibility}deck`)} in the folder${subfolders.length ? 's' : ''}, ${plural(copies(created.flatMap((d) => d.items)), 'copy', 'copies')} in all (see Decks below)`);
+    if (into.length) steps.push(`Add ${plural(copies(into.flatMap((d) => d.items)), 'copy', 'copies')} to the mainboard of the ${plural(into.length, 'deck')} already in ${where} with the same name`);
   }
-  const single = deckPlans.reduce((s, d) => s + d.items.filter(oneByOne).length, 0);
+  const single = deckPlans.reduce((s, d) => s + copies(d.items.filter(oneByOne)), 0);
   const otherLanguage = items.some((i) => langOf(i) !== deckPrintLang(i, oneByOne));
   if (items.length) {
     steps.push(
-      `Each card goes in as its exact print and finish${single ? `; ${plural(single, 'print')} in another language than English one by one, to keep their exact print` : ''}${
+      `Each card goes in as its exact print and finish${single ? `; the ${plural(single, 'copy', 'copies')} in another language than English one by one, to keep their exact print` : ''}${
         otherLanguage ? '. A deck has no Language field: a copy whose Language differs from its print goes in as its print' : ''
       }`,
     );
@@ -453,8 +514,8 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
     });
   }
 
-  // Writes: the folder, then per deck its creation (with the first import text) or its imports, and one per card added by id.
-  let writes = folder?.create ? 1 : 0;
+  // Writes: the folder and the folders inside, then per deck its creation (with the first import text) or its imports, and one per card added by id.
+  let writes = (folder?.create ? 1 : 0) + made.length;
   let versionReads = 0;
   for (const d of deckPlans) {
     const text = chunks(d.items.filter((i) => !oneByOne(i)).length, lim?.importLines ?? 1000);
@@ -480,6 +541,7 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
     remove: { entries: [], copies: 0, wholeCollection: false },
     decks: deckPlans,
     ...(folder ? { folder } : {}),
+    ...(subfolders.length ? { folders: subfolders } : {}),
     before: deckPlans.reduce((s, d) => s + d.before, 0),
     after: deckPlans.reduce((s, d) => s + d.after, 0),
     steps,

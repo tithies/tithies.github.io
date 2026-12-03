@@ -94,6 +94,7 @@ export const PREFERENCE_LABELS: Record<string, string> = {
 const ACCOUNT_PREFERENCE_PREFIXES: Record<string, string> = {
   'collectionComparison:': 'Comparator options of one account: decks and folders left out, boards, what to show',
   'sellingDeckFilter:': 'Selling runs “Cards in decks” filter of one account: on or off, decks and folders left out, boards',
+  'exportFolder:': 'Deck folder exports to one account: what each level splits the cards by, and how the decks are named',
   'deckMismatchConfig:': 'Mismatches page options of one account, from an older version',
 };
 

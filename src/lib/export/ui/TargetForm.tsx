@@ -1,14 +1,15 @@
 import { ActionIcon, Alert, Button, Group, Loader, Paper, Radio, SegmentedControl, Select, Stack, Text, TextInput, Tooltip, useMatches } from '@mantine/core';
 import { IconAlertTriangle, IconInfoCircle, IconRefresh, IconX } from '@tabler/icons-react';
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { accountLabel, type AccountKey, type AccountRow } from '@/lib/accounts/types';
 import type { DeckFolder, DeckSummary } from '@/lib/decks/types';
 import type { SiteProvider } from '@/lib/sites/provider';
 import type { BinderVisibility, SiteBinder } from '@/lib/sites/types';
 import { SiteIcon } from '@/lib/ui/SiteIcon';
 import type { BatchIssue } from '../batch';
-import { lastSegment } from '../grouping';
-import type { ExportMode, ReadProgress, TargetRead } from '../types';
+import { useExportFolderDefaults } from '../folder-defaults';
+import { deckSlot, lastSegment } from '../grouping';
+import type { ExportMode, Grouping, ReadProgress, TargetRead } from '../types';
 import { PercentBar } from './ExportProgress';
 import { GroupingEditor } from './GroupingEditor';
 import type { TargetDraft } from './targets';
@@ -107,12 +108,28 @@ function FolderChoice({ p }: { p: TargetFormProps }) {
   const pathProblem = d.newFolder && d.folderName.trim() ? (p.newFolderProblem?.(parent?.path ?? null, d.folderName) ?? null) : null;
   // A folder with no room left for another one inside (its path at the site's limit) can't be picked.
   const parentOptions = folderOptions(folders ?? []).map((o) => ({ ...o, disabled: !!p.newFolderProblem?.(o.label, 'x') }));
-  // The decks already in an existing folder, by name: a group of that name adds to it.
+  // The decks already in an existing folder and the folders inside it, by folder and name: a group of that name there adds to it.
   const existing = useMemo(() => {
     const m = new Map<string, number>();
-    if (!d.newFolder && folder) for (const x of decks ?? []) if (x.folderId === folder.id) m.set(x.name.trim().toLowerCase(), x.mainboardCount + x.sideboardCount + x.maybeboardCount);
+    if (d.newFolder || !folder) return m;
+    const top = `${folder.path.toLowerCase()}/`;
+    for (const x of decks ?? []) {
+      const at = x.folderId === folder.id ? '' : x.folderPath && x.folderPath.toLowerCase().startsWith(top) ? x.folderPath.slice(top.length) : null;
+      if (at !== null) m.set(deckSlot(at ? at.split('/') : [], x.name), x.mainboardCount + x.sideboardCount + x.maybeboardCount);
+    }
     return m;
   }, [d.newFolder, folder, decks]);
+  // The levels, folders and name formats last used for this account: taken once per account, saved on each change.
+  const { defaults, remember } = useExportFolderDefaults(d.accountKey);
+  useEffect(() => {
+    if (!defaults || !d.accountKey || d.folderDefaultsFor === d.accountKey) return;
+    p.onChange({ grouping: { ...d.grouping, ...defaults }, folderDefaultsFor: d.accountKey });
+  }, [defaults, d.accountKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const changeGrouping = (grouping: Grouping) => {
+    p.onChange({ grouping });
+    const kept = (g: Grouping) => JSON.stringify([g.levels, g.folders, g.name, g.folderNames]);
+    if (kept(grouping) !== kept(d.grouping)) remember({ levels: grouping.levels, folders: grouping.folders, name: grouping.name, folderNames: grouping.folderNames });
+  };
   return (
     <Stack gap="xs">
       <Radio.Group value={d.newFolder ? 'new' : 'existing'} onChange={(v) => p.onChange({ newFolder: v === 'new' })}>
@@ -180,7 +197,7 @@ function FolderChoice({ p }: { p: TargetFormProps }) {
         <GroupingEditor
           items={facts.items}
           grouping={d.grouping}
-          onChange={(grouping) => p.onChange({ grouping })}
+          onChange={changeGrouping}
           folderName={path || lastSegment(d.folderName) || 'Folder'}
           maxCards={p.maxDeckCards}
           existing={existing}

@@ -7,6 +7,8 @@ export const ACCOUNT_STORAGE_PREFIXES = {
   collectionComparison: 'local:collectionComparison:',
   /** Selling runs: the "Cards in decks" filter's options. */
   sellingDeckFilter: 'local:sellingDeckFilter:',
+  /** Exports to a deck folder: the levels it splits by and the decks' name format. */
+  exportFolder: 'local:exportFolder:',
   /** The Mismatches options, from before the Comparator (moved by migrateStorage); still removed by Forget in case one is left. */
   legacyDeckMismatchConfig: 'local:deckMismatchConfig:',
 } as const;

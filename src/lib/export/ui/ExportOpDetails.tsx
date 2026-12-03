@@ -103,9 +103,10 @@ export function ExportOpDetails({ op }: { op: ChangeOp }) {
               </Anchor>,
             ]
           : []),
+        ...(d.folders?.length ? [`${plural(d.folders.length, 'folder')} inside it, ${n(d.folders.filter((f) => f.created).length)} made by this export`] : []),
         ...decks.slice(0, d.folder ? 3 : 5).map((x) => (
           <Anchor key={x.publicId} href={site.deckUrl(x.publicId)} target="_blank" size="xs">
-            Open the deck “{x.name}”{x.created ? ' (new)' : ''}
+            Open the deck “{x.folder && d.folder ? `${x.folder.slice(d.folder.path.length + 1)} / ` : ''}{x.name}”{x.created ? ' (new)' : ''}
           </Anchor>
         )),
         ...(decks.length > (d.folder ? 3 : 5) ? [`…and ${n(decks.length - (d.folder ? 3 : 5))} more decks`] : []),
@@ -133,13 +134,13 @@ export function ExportOpDetails({ op }: { op: ChangeOp }) {
         <Stat
           label="Added"
           value={plural(d.add.copies, 'copy', 'copies')}
-          lines={[plural(d.add.prints, 'print'), toDecks ? (decks.length > 1 ? `In the mainboard of ${plural(decks.length, 'deck')}` : 'In the mainboard') : 'Near Mint, each in its language']}
+          lines={[toDecks ? (decks.length > 1 ? `In the mainboard of ${plural(decks.length, 'deck')}` : 'In the mainboard') : 'Near Mint, each in its language']}
         />
         <Stat
           label="Deleted first"
           value={d.removed.length ? plural(d.removed.reduce((s, r) => s + r.qty, 0), 'copy', 'copies') : 'Nothing'}
           color={d.removed.length ? 'red' : undefined}
-          lines={[d.wholeCollection ? 'The whole collection' : d.removed.length ? plural(d.removed.length, 'entry', 'entries') : 'Nothing was deleted']}
+          lines={[d.wholeCollection ? 'The whole collection' : d.removed.length ? 'Deleted before the cards were added' : 'Nothing was deleted']}
         />
       </SimpleGrid>
 
@@ -195,7 +196,7 @@ export function ExportOpDetails({ op }: { op: ChangeOp }) {
         <Paper withBorder p="xs" radius="sm">
           <Group justify="space-between">
             <Text size="sm">
-              The {plural(d.removed.length, 'entry', 'entries')} deleted are kept here: import this file on {site.label} to put them back (condition and language
+              The {plural(d.removed.reduce((s, r) => s + r.qty, 0), 'copy', 'copies')} deleted are kept here: import this file on {site.label} to put them back (condition and language
               kept; choose the binder when importing).
             </Text>
             <Button
@@ -210,7 +211,7 @@ export function ExportOpDetails({ op }: { op: ChangeOp }) {
         </Paper>
       )}
       <Group gap={6}>
-        <Badge variant="default">{plural(d.items.length, 'print')} exported</Badge>
+        <Badge variant="default">{plural(d.add.copies, 'copy', 'copies')} exported</Badge>
         <Button
           size="compact-xs"
           variant="subtle"

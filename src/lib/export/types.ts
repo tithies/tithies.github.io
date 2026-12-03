@@ -12,12 +12,30 @@ import type { BinderVisibility, SiteBinder } from '@/lib/sites/types';
 /** What a deck folder export splits the cards by. */
 export type GroupKey = 'set' | 'rarity' | 'color';
 
+/** How one group is split: by a key, or not ('none': it is one deck). */
+export type SplitChoice = GroupKey | 'none';
+
 /**
- * How a deck folder export splits the cards, group by group: a group's path → what it is split by
- * ('' is every card; "set:fin", then "set:fin/rarity:rare"…). A group with no entry isn't split:
- * it is one deck. Each group can be split its own way.
+ * How a deck folder export splits the cards into decks, and names them. Groups have paths: '' is
+ * every card, then "set:fin", then "set:fin/rarity:rare"…
  */
-export type Grouping = Record<string, GroupKey>;
+export interface Grouping {
+  /** What each level splits by, from the top: level 1 splits every card, level 2 each of its groups… (a key once at most). */
+  levels: GroupKey[];
+  /**
+   * Per level (same index): each of its groups is a folder (in the folder of the group it is in),
+   * holding the decks and folders it is split into. A group that isn't split stays a deck.
+   */
+  folders: boolean[];
+  /** Per level (same index): how its folders are named, a format like `name` ('' or '{groups}': the groups since the folder it is in). */
+  folderNames: string[];
+  /** Fine-tuning: a group split another way than its level (path → choice). */
+  splits: Record<string, SplitChoice>;
+  /** How the decks are named: a format with identifiers ("{code} - {set}"); '{groups}' is the groups' names. */
+  name: string;
+  /** Fine-tuning: another format for the decks of a group, and of the groups in it (path → format). */
+  names: Record<string, string>;
+}
 
 /** What a deck folder export groups a print by (filled in by the dialog, from Scryfall). */
 export interface ItemGroup {
@@ -144,6 +162,8 @@ export interface RemovedEntry {
 /** One deck a deck export writes into. */
 export interface DeckPlan {
   name: string;
+  /** Folder exports: the full path of the folder in the target folder it goes in (unset: the target folder itself). */
+  folder?: string;
   /** The deck, when it exists already (an existing deck target, or a deck of the folder with the group's name). */
   existing: { id: string; publicId: string } | null;
   /** The cards it gets (merged by print: a deck has no Language field). */
@@ -173,6 +193,8 @@ export interface ExportPlan {
   /** Deck targets: each deck written into, and the folder (created or used). */
   decks?: DeckPlan[];
   folder?: { id: string | null; path: string; create: boolean };
+  /** Folder exports: the folders inside the target folder its decks go in (full paths, parents first), made or already there. */
+  folders?: { id: string | null; path: string; create: boolean }[];
   /** Copies in the target (binder, or whole collection) now, and expected after. */
   before: number;
   after: number;
@@ -240,7 +262,10 @@ export interface ExportDetails {
   binder?: SiteBinder;
   /** Deck targets: the folder created or used, and each deck written (created or added to). */
   folder?: { id: string; path: string };
-  decks?: { name: string; publicId: string; created: boolean }[];
+  /** The folders inside it the decks went in (created, or already there). */
+  folders?: { id: string; path: string; created: boolean }[];
+  /** `folder`: the full path of the folder inside the target folder it is in. */
+  decks?: { name: string; publicId: string; created: boolean; folder?: string }[];
   /** What the site said each import did (copies it says it imported, its row errors). */
   imported?: { count: number; errors: string[]; failed: number };
   verify?: ExportVerification;

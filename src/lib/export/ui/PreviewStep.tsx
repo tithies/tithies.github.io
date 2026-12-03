@@ -25,8 +25,8 @@ export interface PreviewTarget {
   after?: string;
 }
 
-/** The decks a deck export writes into: new ones, the ones it adds to, those too big. */
-function DecksTable({ decks }: { decks: DeckPlan[] }) {
+/** The decks a deck export writes into: new ones, the ones it adds to, those too big; in a folder inside `top`, that folder first. */
+function DecksTable({ decks, top }: { decks: DeckPlan[]; top: string }) {
   return (
     <ScrollArea.Autosize mah={260}>
       <Table fz="xs" verticalSpacing={2} striped>
@@ -40,8 +40,15 @@ function DecksTable({ decks }: { decks: DeckPlan[] }) {
         </Table.Thead>
         <Table.Tbody>
           {decks.map((d) => (
-            <Table.Tr key={d.name}>
-              <Table.Td c={d.over ? 'red' : undefined}>{d.name}</Table.Td>
+            <Table.Tr key={`${d.folder ?? ''}\n${d.name}`}>
+              <Table.Td c={d.over ? 'red' : undefined}>
+                {d.folder && (
+                  <Text span size="xs" c="dimmed">
+                    {d.folder.slice(top.length + 1)} /{' '}
+                  </Text>
+                )}
+                {d.name}
+              </Table.Td>
               <Table.Td ta="right" className="ti-num">
                 {n(d.copies)}
               </Table.Td>
@@ -98,11 +105,19 @@ export function PreviewStep({ site, plan, name }: { site: SiteProvider; plan: Ex
           label="Would be deleted"
           value={removeCount ? plural(plan.remove.copies, 'copy', 'copies') : 'Nothing'}
           color={removeCount ? 'red' : undefined}
-          lines={[removeCount ? plural(removeCount, 'entry', 'entries') : 'Nothing would be deleted']}
+          lines={[removeCount ? 'Deleted before the cards are added' : 'Nothing would be deleted']}
         />
-        <Stat label="Would be added" value={plural(plan.add.copies, 'copy', 'copies')} color="teal" lines={[plural(plan.add.prints, 'print'), ...(decks ? ['In the mainboard'] : [])]} />
+        <Stat label="Would be added" value={plural(plan.add.copies, 'copy', 'copies')} color="teal" lines={decks ? ['In the mainboard'] : []} />
         {decks && decks.length > 1 ? (
-          <Stat label="Decks" value={`${n(created)} new`} lines={[`${plural(decks.length - created, 'deck')} already there`, `Copies in them: ${n(plan.before)} → ${n(plan.after)}`]} />
+          <Stat
+            label="Decks"
+            value={`${n(created)} new`}
+            lines={[
+              `${plural(decks.length - created, 'deck')} already there`,
+              ...(plan.folders?.length ? [`In ${plural(plan.folders.length, 'folder')} inside, ${n(plan.folders.filter((f) => f.create).length)} new`] : []),
+              `Copies in them: ${n(plan.before)} → ${n(plan.after)}`,
+            ]}
+          />
         ) : (
           <Stat label={`In ${plan.targetLabel}`} value={`${n(plan.before)} → ${n(plan.after)}`} lines={['Copies now → after the export']} />
         )}
@@ -123,19 +138,19 @@ export function PreviewStep({ site, plan, name }: { site: SiteProvider; plan: Ex
       </Stack>
       <Tabs defaultValue={removeCount ? 'removed' : decks && decks.length > 1 ? 'decks' : 'added'} keepMounted={false}>
         <Tabs.List>
-          <Tabs.Tab value="added">To add ({n(plan.items.length)})</Tabs.Tab>
+          <Tabs.Tab value="added">To add ({plural(plan.add.copies, 'copy', 'copies')})</Tabs.Tab>
           {decks && decks.length > 1 && (
             <Tabs.Tab value="decks" color={decks.some((d) => d.over) ? 'red' : undefined}>
               Decks ({n(decks.length)})
             </Tabs.Tab>
           )}
           <Tabs.Tab value="removed" disabled={!removeCount} color="red">
-            To delete ({n(removeCount)})
+            To delete ({plural(plan.remove.copies, 'copy', 'copies')})
           </Tabs.Tab>
         </Tabs.List>
         {decks && decks.length > 1 && (
           <Tabs.Panel value="decks" pt="xs">
-            <DecksTable decks={decks} />
+            <DecksTable decks={decks} top={plan.folder?.path ?? ''} />
           </Tabs.Panel>
         )}
         <Tabs.Panel value="added" pt="xs">

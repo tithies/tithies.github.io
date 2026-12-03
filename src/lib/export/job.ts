@@ -101,7 +101,7 @@ const plural = (v: number, one: string, many = `${one}s`) => `${n(v)} ${v === 1 
 
 /** The change log's one-line title of an export. */
 export function exportTitle(target: ExportTarget, add: { prints: number; copies: number }, targetLabel: string): string {
-  const what = `${plural(add.copies, 'copy', 'copies')} (${plural(add.prints, 'print')})`;
+  const what = plural(add.copies, 'copy', 'copies');
   if ((target.kind === 'binder' || target.kind === 'collection') && target.mode === 'replace') return `Replace ${targetLabel} with ${what}`;
   return `Export ${what} to ${targetLabel}`;
 }
@@ -722,6 +722,21 @@ export class ExportJob {
           folderId = res.folder.id;
           details.folder = { id: res.folder.id, path: res.folder.path || p.folder.path };
         } else if (p.folder?.id) details.folder = { id: p.folder.id, path: p.folder.path };
+        // The folders inside it (parents first): made, or already there; by path, any case.
+        const folderIds = new Map<string, string>();
+        if (p.folders?.length) details.folders = [];
+        for (const f of p.folders ?? []) {
+          let id = f.id;
+          if (f.create) {
+            const res = await write(decks.createFolder(f.path), `Creating the folder “${f.path}”`);
+            if (!res.folder) throw new Error(`${label} didn't say which folder it created.`);
+            id = res.folder.id;
+          }
+          if (!id) throw new Error(`The folder “${f.path}” has no id.`);
+          folderIds.set(f.path.toLowerCase(), id);
+          details.folders!.push({ id, path: f.path, created: f.create });
+          await save({});
+        }
         details.decks = [];
         const visibility = target.kind === 'deck' ? 'private' : target.visibility;
         const all = p.decks ?? [];
@@ -735,13 +750,15 @@ export class ExportJob {
             const c = state.deckCards?.[d.existing.publicId];
             handle = { id: c?.id ?? d.existing.id, publicId: d.existing.publicId, version: c?.version ?? null };
             written.push({ plan: d, publicId: d.existing.publicId, before: c?.cards ?? [] });
-            details.decks.push({ name: d.name, publicId: d.existing.publicId, created: false });
+            details.decks.push({ name: d.name, publicId: d.existing.publicId, created: false, ...(d.folder ? { folder: d.folder } : {}) });
           } else {
-            const res = await write(decks.createDeck(d.name, visibility, folderId, parts[0] ?? []), `Creating the deck “${d.name}”${of}`);
+            const into = d.folder ? folderIds.get(d.folder.toLowerCase()) : folderId;
+            if (d.folder && !into) throw new Error(`The folder “${d.folder}” wasn't made, so the deck “${d.name}” wasn't either.`);
+            const res = await write(decks.createDeck(d.name, visibility, into ?? null, parts[0] ?? []), `Creating the deck “${d.name}”${of}`);
             if (!res.deck?.publicId) throw new Error(`${label} didn't say which deck it created.`);
             handle = { id: res.deck.id ?? null, publicId: res.deck.publicId, version: res.deck.version ?? null };
             written.push({ plan: d, publicId: res.deck.publicId, before: [] });
-            details.decks.push({ name: d.name, publicId: res.deck.publicId, created: true });
+            details.decks.push({ name: d.name, publicId: res.deck.publicId, created: true, ...(d.folder ? { folder: d.folder } : {}) });
             parts = parts.slice(1);
           }
           await save({});

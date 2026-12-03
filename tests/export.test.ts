@@ -7,7 +7,7 @@ import type { CollectionEntry, Finish } from '@/lib/cards/types';
 import { batchIssues, runOrder } from '@/lib/export/batch';
 import { ExportJob, type StartExportRequest, type StartExportsRequest } from '@/lib/export/job';
 import { afterRead, beforeRead, mergeItems, planExport, previewRead, stateCovers, type PlanContext } from '@/lib/export/plan';
-import type { ExportDetails, ExportItem, ExportTarget, TargetState } from '@/lib/export/types';
+import type { ExportDetails, ExportItem, ExportTarget, GroupKey, Grouping, TargetState } from '@/lib/export/types';
 import { verifyExport } from '@/lib/export/verify';
 import { SiteLock } from '@/lib/sites/lock';
 import { moxfieldSite } from '@/lib/sites/moxfield/provider';
@@ -79,7 +79,7 @@ describe('Export plan', () => {
     const fr = { ...item('Suspend', 'mh2', '68', 1), cardId: '1MR1a', lang: 'fr', printLang: 'fr' };
     const p = planExport({ accountKey: A_KEY, kind: 'newBinder', name: 'x', visibility: 'private' }, [...exportList, fr], state(), ctx({ limits: { ...moxfieldExporter.limits } }));
     expect(p.writes).toBe(1 + 1 + 1); // the binder, one CSV import, the French print
-    expect(p.steps.join('\n')).toMatch(/1 print in another language than English one by one, to keep their exact print/);
+    expect(p.steps.join('\n')).toMatch(/the 1 copy in another language than English one by one, to keep their exact print/);
     // Without a card id it can only go through the CSV.
     expect(moxfieldExporter.importItems([{ ...fr, cardId: '' }], null).map((w) => w.op)).toEqual(['importCsv']);
   });
@@ -536,7 +536,7 @@ describe('Export job', () => {
     mox.entries = [entry('Island', 'dsk', '279', 10)];
     const { op, details, calls } = await exportWith(job, acc.key as never, { accountKey: acc.key, kind: 'newBinder', name: 'To buy', visibility: 'private' }, TO_EXPORT);
     expect(op).toMatchObject({ status: 'done', calls: 2, unknownCalls: 0 });
-    expect(op.title).toBe('Export 3 copies (2 prints) to the new binder “To buy”');
+    expect(op.title).toBe('Export 3 copies to the new binder “To buy”');
     expect(mox.writes.map((w) => w.op)).toEqual(['createBinder', 'importCsv']);
     expect(mox.writes[1]).toMatchObject({ binderId: 'nb1' });
     expect(calls.map((c) => [c.method, c.outcome])).toEqual([
@@ -995,6 +995,15 @@ const LIMITS = { ...moxfieldExporter.limits, pageSize: 5000 };
 const gitem = (name: string, set: string, cn: string, qty: number, group: NonNullable<ExportItem['group']>): ExportItem => ({ ...item(name, set, cn, qty), group });
 const FF = (rarity: string, colors = 'R') => ({ set: 'fin', setName: 'Final Fantasy', rarity, colors });
 const BLB = { set: 'blb', setName: 'Bloomburrow', rarity: 'rare', colors: 'W' };
+/** A deck folder grouping: levels, fine-tuned splits, name format. */
+const groups = (levels: GroupKey[], splits: Grouping['splits'] = {}, name = '{groups}', names: Grouping['names'] = {}, folders: boolean[] = [], folderNames: string[] = []): Grouping => ({
+  levels,
+  folders,
+  folderNames,
+  splits,
+  name,
+  names,
+});
 const GROUPED = [gitem('Cloud', 'fin', '1', 2, FF('mythic')), gitem('Tifa', 'fin', '2', 3, FF('rare')), gitem('Aerith', 'fic', '3', 1, FF('rare', 'WG')), gitem('Mabel', 'blb', '4', 4, BLB)];
 
 describe('Deck export plan', () => {
@@ -1035,7 +1044,7 @@ describe('Deck export plan', () => {
     expect(p.decks).toEqual([expect.objectContaining({ name: 'Spare', existing: null, copies: 3, before: 0, after: 3 })]);
     expect(p.folder).toEqual({ id: 'fo1', path: 'Collection', create: false });
     expect(p.writes).toBe(1);
-    expect(p.steps[0]).toBe('Create the private deck “Spare” in the folder “Collection”, with 3 copies (2 prints) in its mainboard');
+    expect(p.steps[0]).toBe('Create the private deck “Spare” in the folder “Collection”, with 3 copies in its mainboard');
     const big = planExport(NEW_DECK, [item('Island', 'dsk', '279', 1001)], dstate(), dctx());
     expect(big.blocked).toMatch(/would have 1,001 cards: a deck shows at most 1,000/);
     // A deck of that name in that folder already: a second one would be made.
@@ -1056,7 +1065,7 @@ describe('Deck export plan', () => {
     expect(p.blocked).toBeUndefined();
     expect(p.remove).toEqual({ entries: [], copies: 0, wholeCollection: false });
     expect(p.decks![0]).toMatchObject({ before: 14, after: 16 });
-    expect(p.steps[0]).toBe('Add 2 copies (1 print) to the mainboard of “Spare” (its cards stay)');
+    expect(p.steps[0]).toBe('Add 2 copies to the mainboard of “Spare” (its cards stay)');
     // The digest changes when the deck does.
     expect(planExport(t, [item('Sol Ring', 'c21', '263', 2)], dstate([summary({ lastUpdatedAt: 't2' })], { pd1: cards }), dctx()).digest).not.toBe(p.digest);
     expect(planExport(t, [item('Sol Ring', 'c21', '263', 990)], state, dctx()).blocked).toMatch(/1,004 cards \(14 now\)/);
@@ -1065,7 +1074,7 @@ describe('Deck export plan', () => {
   });
 
   it('a deck folder: one deck per group; in an existing folder, a group whose deck is there adds to it', () => {
-    const grouping = { '': 'set', 'set:fin': 'rarity' } as const;
+    const grouping = groups(['set'], { 'set:fin': 'rarity' });
     const nf: ExportTarget = { accountKey: A_KEY, kind: 'newFolder', name: 'By set', parentFolderId: 'fo1', visibility: 'unlisted', grouping };
     const p = planExport(nf, GROUPED, dstate(), dctx());
     expect(p.blocked).toBeUndefined();
@@ -1077,6 +1086,20 @@ describe('Deck export plan', () => {
     ]);
     expect(p.writes).toBe(4);
     expect(p.steps[0]).toBe('Create the folder “Collection/By set” on alice');
+    // Levels split every group; the name format names the decks, a group's own format its decks; the same name is one deck.
+    const named = (g: Grouping) => planExport({ ...nf, grouping: g }, GROUPED, dstate(), dctx());
+    const levels = named(groups(['set', 'rarity'], {}, '{code} {set} ({rarity})', { 'set:blb': 'Mabel deck' }));
+    expect(levels.decks!.map((d) => [d.name, d.copies])).toEqual([
+      ['Mabel deck', 4],
+      ['FIN Final Fantasy (Rare)', 4],
+      ['FIN Final Fantasy (Mythic)', 2],
+    ]);
+    expect(named(groups(['set', 'rarity'], {}, '{rarity}')).decks!.map((d) => [d.name, d.copies])).toEqual([
+      ['Rare', 8],
+      ['Mythic', 2],
+    ]);
+    // The format is part of what the run must find unchanged.
+    expect(named(groups(['set'], {}, '{set}')).digest).not.toBe(named(groups(['set'])).digest);
 
     const f: ExportTarget = { accountKey: A_KEY, kind: 'folder', folderId: 'fo1', visibility: 'private', grouping };
     const there = summary({ id: 'd7', publicId: 'pd7', name: 'final fantasy - rare', folderId: 'fo1', folderPath: 'Collection', mainboardCount: 996 });
@@ -1093,8 +1116,57 @@ describe('Deck export plan', () => {
     expect(r.blocked).toMatch(/^“Final Fantasy - Rare” would have 1,001 cards \(997 now\): a deck shows at most 1,000\. Split them into more groups/);
   });
 
+  it('a deck folder with folders inside: each made once, parents first; in an existing folder, those there are used', () => {
+    const inside = groups(['set', 'rarity'], {}, '{groups}', {}, [true]);
+    const nf: ExportTarget = { accountKey: A_KEY, kind: 'newFolder', name: 'By set', parentFolderId: 'fo1', visibility: 'unlisted', grouping: inside };
+    const p = planExport(nf, GROUPED, dstate(), dctx());
+    expect(p.blocked).toBeUndefined();
+    expect(p.folders).toEqual([
+      { id: null, path: 'Collection/By set/Bloomburrow', create: true },
+      { id: null, path: 'Collection/By set/Final Fantasy', create: true },
+    ]);
+    expect(p.decks!.map((d) => [d.folder, d.name, d.copies])).toEqual([
+      ['Collection/By set/Bloomburrow', 'Rare', 4],
+      ['Collection/By set/Final Fantasy', 'Rare', 4],
+      ['Collection/By set/Final Fantasy', 'Mythic', 2],
+    ]);
+    // The folder, the two inside it, the three decks.
+    expect(p.writes).toBe(6);
+    expect(p.steps.slice(0, 4)).toEqual([
+      'Create the folder “Collection/By set” on alice',
+      'Create the folder “Collection/By set/Bloomburrow”',
+      'Create the folder “Collection/By set/Final Fantasy”',
+      'Create the unlisted deck “Rare” in the folder “Collection/By set/Bloomburrow”, with 4 copies in its mainboard',
+    ]);
+
+    // An existing folder with “final fantasy” inside, holding a “rare” deck; a “Rare” deck of the folder itself isn't used.
+    const sub: DeckFolder = { id: 'fo2', path: 'Collection/final fantasy' };
+    const there = summary({ id: 'd7', publicId: 'pd7', name: 'rare', folderId: 'fo2', folderPath: sub.path, mainboardCount: 10 });
+    const top = summary({ id: 'd8', publicId: 'pd8', name: 'Rare', folderId: 'fo1', folderPath: 'Collection' });
+    const f: ExportTarget = { accountKey: A_KEY, kind: 'folder', folderId: 'fo1', visibility: 'private', grouping: inside };
+    const q = planExport(f, GROUPED, { ...dstate([there, top]), folders: [FOLDER, sub] }, dctx());
+    expect(q.blocked).toBeUndefined();
+    expect(q.folders).toEqual([
+      { id: null, path: 'Collection/Bloomburrow', create: true },
+      { id: 'fo2', path: 'Collection/final fantasy', create: false },
+    ]);
+    expect(q.decks!.map((d) => [d.folder, d.name, d.existing?.id ?? null, d.after])).toEqual([
+      ['Collection/Bloomburrow', 'Rare', null, 4],
+      ['Collection/final fantasy', 'Rare', 'd7', 14],
+      ['Collection/final fantasy', 'Mythic', null, 2],
+    ]);
+    expect(q.writes).toBe(4);
+    // A folder made inside since the preview changes what the run must find.
+    expect(planExport(f, GROUPED, { ...dstate([there, top]), folders: [FOLDER, sub, { id: 'fo3', path: 'Collection/Bloomburrow' }] }, dctx()).digest).not.toBe(q.digest);
+    // A folder inside whose path would be too long: refused, saying which.
+    const deep: DeckFolder = { id: 'fo9', path: 'a'.repeat(490) };
+    expect(planExport({ ...nf, name: 'abc', parentFolderId: 'fo9' }, GROUPED, { ...dstate(), folders: [FOLDER, deep] }, dctx()).blocked).toMatch(
+      /^The folder “Bloomburrow” in “a+\/abc”: .*at most 500 characters/,
+    );
+  });
+
   it('refuses a folder Moxfield would not take, or cards without their groups', () => {
-    const nf: ExportTarget = { accountKey: A_KEY, kind: 'newFolder', name: 'Final Fantasy: Rares', parentFolderId: null, visibility: 'private', grouping: { '': 'set' } };
+    const nf: ExportTarget = { accountKey: A_KEY, kind: 'newFolder', name: 'Final Fantasy: Rares', parentFolderId: null, visibility: 'private', grouping: groups(['set']) };
     expect(planExport(nf, GROUPED, dstate(), dctx()).blocked).toMatch(/letters, numbers, spaces and hyphens/);
     expect(planExport({ ...nf, name: 'collection' }, GROUPED, dstate(), dctx()).blocked).toMatch(/already has a folder “collection”/);
     // In a folder too deep: the full path, parents and "/" included, has at most 500 characters.
@@ -1106,8 +1178,10 @@ describe('Deck export plan', () => {
     expect(planExport({ ...nf, name: 'Spares' }, [item('Opt', 'xln', '65', 1)], dstate(), dctx()).blocked).toMatch(/set, rarity and color identity/);
     // A name made of the groups' labels must fit as well.
     const long = [gitem('Odd', 'zzz', '1', 1, { set: 'zzz', setName: 'L'.repeat(95), rarity: 'uncommon', colors: 'R' })];
-    expect(planExport({ ...nf, name: 'Spares', grouping: { '': 'set' } }, long, dstate(), dctx()).blocked).toBeUndefined();
-    expect(planExport({ ...nf, name: 'Spares', grouping: { '': 'set', 'set:zzz': 'rarity' } }, long, dstate(), dctx()).blocked).toMatch(/name of 106 characters: a deck name has 2 to 100\. Split that group another way/);
+    expect(planExport({ ...nf, name: 'Spares', grouping: groups(['set']) }, long, dstate(), dctx()).blocked).toBeUndefined();
+    expect(planExport({ ...nf, name: 'Spares', grouping: groups(['set'], { 'set:zzz': 'rarity' }) }, long, dstate(), dctx()).blocked).toMatch(/name of 106 characters: a deck name has 2 to 100\. Split that group another way, or change its name format/);
+    // Or a name format that makes it shorter.
+    expect(planExport({ ...nf, name: 'Spares', grouping: groups(['set'], { 'set:zzz': 'rarity' }, '{code} - {rarity}') }, long, dstate(), dctx()).decks!.map((d) => d.name)).toEqual(['ZZZ - Uncommon']);
     const many = Array.from({ length: 101 }, (_, i) => gitem(`C${i}`, `s${i}`, '1', 1, { set: `s${i}`, setName: `Set ${i}`, rarity: 'rare', colors: 'R' }));
     expect(planExport({ ...nf, name: 'Spares' }, many, dstate(), dctx()).blocked).toMatch(/101 decks: at most 100/);
   });
@@ -1187,7 +1261,7 @@ describe('Deck export job', () => {
 
   it('a new folder: one deck per group, each split its own way, all checked', async () => {
     const { acc, mox, job } = await setup();
-    const t: ExportTarget = { accountKey: acc.key, kind: 'newFolder', name: 'By set', parentFolderId: null, visibility: 'private', grouping: { '': 'set', 'set:fin': 'rarity' } };
+    const t: ExportTarget = { accountKey: acc.key, kind: 'newFolder', name: 'By set', parentFolderId: null, visibility: 'private', grouping: groups(['set'], { 'set:fin': 'rarity' }) };
     const { op, details } = await exportWith(job, acc.key as never, t, GROUPED);
     expect(op.status).toBe('done');
     expect(mox.writes.map((w) => w.op)).toEqual(['createDeckFolder', 'createDeck', 'createDeck', 'createDeck']);
@@ -1201,11 +1275,32 @@ describe('Deck export job', () => {
     expect(details.verify).toMatchObject({ ok: true, scope: 'decks', expectedCopies: 10 });
   });
 
+  it('a new folder with folders inside: each made, then each deck in its own', async () => {
+    const { acc, mox, job } = await setup();
+    const t: ExportTarget = { accountKey: acc.key, kind: 'newFolder', name: 'By set', parentFolderId: null, visibility: 'private', grouping: groups(['set', 'rarity'], {}, '{groups}', {}, [true], ['{code}']) };
+    const { op, details } = await exportWith(job, acc.key as never, t, GROUPED);
+    expect(op.status).toBe('done');
+    expect(mox.writes.map((w) => w.op)).toEqual(['createDeckFolder', 'createDeckFolder', 'createDeckFolder', 'createDeck', 'createDeck', 'createDeck']);
+    expect(mox.folders.map((f) => f.path)).toEqual(['By set', 'By set/BLB', 'By set/FIN']);
+    const at = (id?: string | null) => mox.folders.find((f) => f.id === id)?.path;
+    expect(mox.decks.map((d) => [at(d.folderId), d.name, mainboard(d)])).toEqual([
+      ['By set/BLB', 'Rare', ['4 Mabel blb nonFoil']],
+      ['By set/FIN', 'Rare', ['1 Aerith fic nonFoil', '3 Tifa fin nonFoil']],
+      ['By set/FIN', 'Mythic', ['2 Cloud fin nonFoil']],
+    ]);
+    expect(details.folders).toEqual([
+      { id: mox.folders[1].id, path: 'By set/BLB', created: true },
+      { id: mox.folders[2].id, path: 'By set/FIN', created: true },
+    ]);
+    expect(details.decks!.map((d) => d.folder)).toEqual(['By set/BLB', 'By set/FIN', 'By set/FIN']);
+    expect(details.verify).toMatchObject({ ok: true, scope: 'decks', expectedCopies: 10 });
+  });
+
   it('an existing folder: the group whose deck is there gets its cards, the others new decks', async () => {
     const { acc, mox, job } = await setup();
     mox.folders = [{ id: 'fo1', path: 'Collection' }];
     mox.decks = [{ id: 'dk1', publicId: 'pubdeck1', name: 'Bloomburrow', folderId: 'fo1', version: 2, lastUpdatedAt: 't0', cards: [deckCard('Mabel', 'blb', '4', 1)] }];
-    const t: ExportTarget = { accountKey: acc.key, kind: 'folder', folderId: 'fo1', visibility: 'private', grouping: { '': 'set' } };
+    const t: ExportTarget = { accountKey: acc.key, kind: 'folder', folderId: 'fo1', visibility: 'private', grouping: groups(['set']) };
     const { op, details } = await exportWith(job, acc.key as never, t, GROUPED);
     expect(op.status).toBe('done');
     expect(mox.writes.map((w) => w.op)).toEqual(['importDeck', 'createDeck']);
@@ -1237,7 +1332,12 @@ describe('Deck export job', () => {
   it('checks the new kinds of targets it is sent', async () => {
     const { acc, job } = await setup();
     const send = (target: unknown) => job.startMany({ items: TO_DECK, sourceAccountKey: null, source: 'x', exports: [{ target: target as ExportTarget, digest: 'd' }] });
-    expect(await send({ accountKey: acc.key, kind: 'newFolder', name: 'x', parentFolderId: null, visibility: 'private', grouping: { '': 'name' } })).toMatchObject({ ok: false, code: 'bad_request' });
+    const folder = (grouping: unknown) => send({ accountKey: acc.key, kind: 'newFolder', name: 'x', parentFolderId: null, visibility: 'private', grouping });
+    expect(await folder({ levels: ['name'], splits: {}, name: '', names: {} })).toMatchObject({ ok: false, code: 'bad_request' });
+    // A grouping from before the levels.
+    expect(await folder({ '': 'set' })).toMatchObject({ ok: false, code: 'bad_request' });
+    expect(await folder({ ...groups(['set']), name: 'x'.repeat(201) })).toMatchObject({ ok: false, code: 'bad_request' });
+    expect(await folder({ ...groups(['set']), folders: 'yes' })).toMatchObject({ ok: false, code: 'bad_request' });
     expect(await send({ accountKey: acc.key, kind: 'deck', deckId: '../x', publicId: 'p' })).toMatchObject({ ok: false, code: 'bad_request' });
     expect(await send({ accountKey: acc.key, kind: 'newDeck', name: ' ', visibility: 'private', folderId: null })).toMatchObject({ ok: false, code: 'bad_request' });
     // Decks aren't collection cards: a collection replace goes with a deck target on the same account.
