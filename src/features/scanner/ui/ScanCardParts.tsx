@@ -13,7 +13,7 @@ import { finishLabel, isShiny } from '@/lib/format';
 import { ScryfallText } from '@/lib/ui/ScryfallLink';
 import { cardFinish, cardLang, cardStatus, chosenPrint, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, reviewWhy, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
 import type { StoredCard } from '../scan-session';
-import { finishHow, langHow, langLabel, nameDoubtDetail, nameReadDetail, printHow, type Checking } from './card-words';
+import { finishHow, langLabel, nameDoubtDetail, nameReadDetail, printHow, type Checking } from './card-words';
 
 export { STATUS_LABEL, statusWhy, type Checking } from './card-words';
 
@@ -137,41 +137,38 @@ export function PrintHow({ c, checking, onPickPrint }: { c: StoredCard; checking
           {how.text}
         </Text>
       </Tooltip>
+      {/* No tooltip on the button: the text above says why and what to do (the user's wish, 2026-12-03). */}
       {onPickPrint && (
-        <Tooltip label="The one it's taken for is outlined: pick it if it's right. The card then turns blue." disabled={!ask} multiline w={280} withinPortal>
-          <Button
-            size={ask ? 'xs' : 'compact-xs'}
-            variant={ask ? 'filled' : 'light'}
-            color={ask ? STATUS_COLOR[status] : undefined}
-            leftSection={ask ? <IconHandClick size={16} /> : undefined}
-            onClick={onPickPrint}
-          >
-            {label}
-          </Button>
-        </Tooltip>
+        <Button
+          size={ask ? 'xs' : 'compact-xs'}
+          variant={ask ? 'filled' : 'light'}
+          color={ask ? STATUS_COLOR[status] : undefined}
+          leftSection={ask ? <IconHandClick size={16} /> : undefined}
+          onClick={onPickPrint}
+        >
+          {label}
+        </Button>
       )}
     </Stack>
   );
 }
 
-/** The card's language (read-only without `onEdit`). */
+/** The card's language (read-only without `onEdit`). No tooltip on the field: it covered the list of languages when
+ * open (the user's point, 2026-12-03, on the Finish field). */
 export function LanguageSelect({ c, onEdit, w = 150 }: { c: StoredCard; onEdit?: (change: CardChange) => void; w?: number }) {
-  const how = langHow(c);
   return (
-    <Tooltip label={how} disabled={!how} withinPortal>
-      <Select
-        size="xs"
-        w={w}
-        data={LANGUAGES}
-        value={cardLang(c)}
-        allowDeselect={false}
-        searchable={!!onEdit}
-        readOnly={!onEdit}
-        aria-label="Language"
-        onChange={(v) => v && onEdit?.((x) => ({ ...x, edit: { ...x.edit, lang: v } }))}
-        comboboxProps={{ withinPortal: true }}
-      />
-    </Tooltip>
+    <Select
+      size="xs"
+      w={w}
+      data={LANGUAGES}
+      value={cardLang(c)}
+      allowDeselect={false}
+      searchable={!!onEdit}
+      readOnly={!onEdit}
+      aria-label="Language"
+      onChange={(v) => v && onEdit?.((x) => ({ ...x, edit: { ...x.edit, lang: v } }))}
+      comboboxProps={{ withinPortal: true }}
+    />
   );
 }
 
@@ -208,23 +205,25 @@ export function LangPrintNote({ c }: { c: StoredCard }) {
 /**
  * The card's finish, among those its print exists in (read-only without `onEdit`). When its foil mark couldn't be
  * read, it's what to do next, like "Pick the right print" for a print: bordered and tinted orange, with
- * "Foil or not? Pick the finish" under it, and picking the finish shown confirms it.
+ * "Foil or not? Pick the finish" above it (why on hover), and picking the finish shown confirms it.
  */
 export function FinishSelect({ c, onEdit, w = 110 }: { c: StoredCard; onEdit?: (change: CardChange) => void; w?: number }) {
   const finishes = finishesOf(chosenPrint(c));
   const how = finishHow(c);
   const unsure = !!finishDoubt(c);
+  // The why on the orange text above the field, like the print's (the user's wish, 2026-12-03): a tooltip on the field
+  // covered its list of finishes when open.
   return (
-    <Tooltip label={how} disabled={!how} multiline w={280} withinPortal>
-      <Stack gap={2}>
-        <FinishInput c={c} onEdit={onEdit} w={w} finishes={finishes} unsure={unsure} />
-        {unsure && (
-          <Text size="xs" c="orange" fw={600}>
+    <Stack gap={2}>
+      {unsure && (
+        <Tooltip label={how} disabled={!how} multiline w={280} withinPortal>
+          <Text size="xs" c="orange" fw={600} style={HINTED}>
             Foil or not? Pick the finish
           </Text>
-        )}
-      </Stack>
-    </Tooltip>
+        </Tooltip>
+      )}
+      <FinishInput c={c} onEdit={onEdit} w={w} finishes={finishes} unsure={unsure} />
+    </Stack>
   );
 }
 

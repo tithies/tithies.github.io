@@ -81,7 +81,7 @@ export function readBottom(lines: readonly TextLineRead[]): BottomRead {
 const oneOff = (a: string, b: string) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A set code at a word's start in the bottom line's text (letters and digits only). */
-const codeIn = (code: string, text: string) => new RegExp(`(?<![A-Z0-9])${escape(code)}`).test(text);
+export const codeIn = (code: string, text: string) => new RegExp(`(?<![A-Z0-9])${escape(code)}`).test(text);
 
 /** The bottom line shows this print's number and its set code (at a word's start). */
 export function shows(p: Pick<CardMatch, 'set' | 'cn'>, bottom: BottomRead): boolean {

@@ -91,7 +91,7 @@ export function ScanCardPanel({ c, src, checking, renaming, onEdit, onDelete, on
           </Group>
         )}
         <PrintHow c={c} checking={checking} onPickPrint={onPickPrint} />
-        <Group gap={8} wrap="nowrap">
+        <Group gap={8} wrap="nowrap" align="flex-end">
           <LanguageSelect c={c} onEdit={onEdit} w={(PIC_W - 8) / 2} />
           <FinishSelect c={c} onEdit={onEdit} w={(PIC_W - 8) / 2} />
         </Group>

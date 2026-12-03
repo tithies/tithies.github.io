@@ -7,7 +7,7 @@
  */
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { CardMatch } from '../pipeline';
-import { MARK, printed } from '../print-check';
+import { codeIn, MARK, printed, printedCodes } from '../print-check';
 import { chosenPrint, doubtTwins, finishesOf, nameDoubt, printDoubt, readFinish, reviewWhy, sameArtPrints, type CardStatus, type PrintDoubt } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard } from '../scan-session';
@@ -133,7 +133,7 @@ const MARK_WORDS: Record<string, string> = {
 const marksText = (marks: string[] | undefined) => (marks?.length ? `On the card: ${marks.map((m) => MARK_WORDS[m] ?? m).join(', ')}.` : undefined);
 const joinDetail = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' ') || undefined;
 
-const TO_CONFIRM = 'If it’s right, pick it to confirm it.';
+const TO_CONFIRM = 'If it’s right, pick it to confirm it: the card then turns blue.';
 
 /** A print doubt in words: the short text for the row (what to do), the reason for the number's tooltip, and the
  * detail (what it's taken for, the other prints and what to check). */
@@ -198,11 +198,24 @@ export function doubtWords(c: StoredCard, doubt: PrintDoubt | 'unsure' | 'no pic
   }
 }
 
+/** What the bottom line showed of the print taken, its set code and number ("Read on its bottom line: ECL #121."),
+ * not the raw text read (flavour text and the artist's name came along). */
+function lineWords(c: StoredCard): string | undefined {
+  const r = c.check?.print?.read;
+  const pick = chosenPrint(c) as CardMatch | undefined;
+  if (!r?.numbers.length || !pick) return undefined;
+  const text = r.text.replace(/[^A-Z0-9]/g, ' ');
+  const code = printedCodes(pick).find((x) => codeIn(x, text));
+  const num = printed(pick)[1];
+  const shown = [code, r.numbers.includes(num) ? `#${num}` : undefined].filter(Boolean);
+  return shown.length ? `Read on its bottom line: ${shown.join(' ')}.` : undefined;
+}
+
 /** How the card's print was found, and the text behind it (its tooltip). */
 export function printHow(c: StoredCard, checking: Checking): { text: string; color?: string; detail?: string } {
   if (c.edit?.print) return { text: 'Picked by you', color: 'blue' };
   const p = c.check?.print;
-  const read = p?.read?.numbers.length ? `Read on its bottom line: “${p.read.text.slice(-60)}”` : undefined;
+  const read = lineWords(c);
   const doubt = printDoubt(c);
   if (doubt) {
     const w = doubtWords(c, doubt);
@@ -274,19 +287,6 @@ export function nameReadDetail(c: StoredCard): string {
   const pictured = (c.result.more ?? c.result.candidates)[0]?.name;
   if (n.how === 'code') return `Its set code and number, read on the card (“${n.read.slice(-60)}”), name it ${name}${pictured ? `; the picture alone looked more like ${pictured}` : ''}.`;
   return `The name on the card reads “${n.read}”, so it’s taken for ${name}${pictured ? `, though its picture looked more like ${pictured}` : ''}. Check the name; if it’s ${pictured ?? 'another card'}, pick it.`;
-}
-
-/** How the card's language was found, for its tooltip. */
-export function langHow(c: StoredCard): string | undefined {
-  if (c.edit?.lang) return 'Set by you';
-  const l = c.check?.language;
-  if (!l) return undefined;
-  if (l.how === 'nothing read') return 'Nothing readable: English by default';
-  if (l.how.startsWith('words')) return 'From the card’s words';
-  if (l.how.startsWith('script')) return 'From the card’s script';
-  if (l.how.startsWith('code')) return 'From the bottom line’s language code';
-  if (l.how === 'name') return 'From the card’s name';
-  return l.how;
 }
 
 export const langLabel = (lang: string) => LANGUAGE_LABELS[lang] ?? lang.toUpperCase();

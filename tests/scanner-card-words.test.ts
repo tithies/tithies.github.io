@@ -46,7 +46,7 @@ describe('what a scanned card says about its print', () => {
     const how = printHow(c, 'off');
     expect(how.text).toBe('Bottom line unreadable: check the print');
     expect(how.detail).toBe(
-      'Its bottom line couldn’t be read (blurred, in shadow, covered or too small), so it was matched by its picture: it looks most like JMP #228 (Jumpstart). But WAR #90 (War of the Spark) has the same art and looks almost the same. Check the set symbol (right of the type line) and the set code at the bottom left. If it’s right, pick it to confirm it.',
+      'Its bottom line couldn’t be read (blurred, in shadow, covered or too small), so it was matched by its picture: it looks most like JMP #228 (Jumpstart). But WAR #90 (War of the Spark) has the same art and looks almost the same. Check the set symbol (right of the type line) and the set code at the bottom left. If it’s right, pick it to confirm it: the card then turns blue.',
     );
     expect(how.detail).not.toContain('JACE');
     expect(statusWhy(c, 'review')).toBe('To review: its print isn’t sure (its bottom line couldn’t be read, and its prints look alike)');
@@ -81,6 +81,16 @@ describe('what a scanned card says about its print', () => {
     // Both the set and The List's icon to check: one phrase, no doubled "and".
     expect(how.detail).toContain('Check the set symbol (right of the type line), and the set code and The List’s icon at the bottom left.');
     expect(how.detail).toContain('type its name and number in the picker’s search');
+  });
+
+  it('says what the bottom line showed of a sure print, not the raw text read', () => {
+    // Taster of Wares, read with the end of its rules text and the artist's name (the user's photo, 2026-12-03).
+    const hits = [hit('Taster of Wares', 'ecl', '121', 'Lorwyn Eclipsed', 0.8), hit('Taster of Wares', 'pecl', '121p', 'Lorwyn Eclipsed Promos', 0.79, { marks: 33 })];
+    const c = card(hits, { pick: 0, how: 'read + marked', kept: [0], marks: ['no stamp'], read: { numbers: ['121'], text: 'NT TO CAST THAT SPELL. R 0121 ECL · EN EDGAR SÁNCHEZ HIDALGO' } });
+    expect(printHow(c, 'off')).toEqual({ text: 'Read on the card, with its marks', detail: 'Read on its bottom line: ECL #121. On the card: no promo stamp.' });
+    // Its set code misread ("M2I"): the number alone.
+    const m21 = [hit('Eliminate', 'm21', '97', 'Core Set 2021', 0.8), hit('Eliminate', 'mid', '97', 'Innistrad: Midnight Hunt', 0.79, { art: 1 })];
+    expect(printHow(card(m21, { pick: 0, how: 'read', read: { numbers: ['97'], text: '097/274 U M2I EN CHAIS COLD' } }), 'off').detail).toBe('Read on its bottom line: #97.');
   });
 
   it('tells what sets a print apart from the one taken', () => {
