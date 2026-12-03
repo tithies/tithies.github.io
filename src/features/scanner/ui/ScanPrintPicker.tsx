@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { scryfallImage } from '@/lib/f2f/links';
-import { isShiny } from '@/lib/format';
+import { finishLabel, isShiny } from '@/lib/format';
 import { FinishText, FoilSheen } from '@/lib/ui/Foil';
 import { ScryfallIcon } from '@/lib/ui/ScryfallLink';
 import type { IndexPrint } from '../index-file';
@@ -42,13 +42,15 @@ const finishWith = (card: StoredCard, p: PrintInfo): Finish => cardFinish({ ...c
 /**
  * A print to pick: its picture (shining when the print exists only in foil or etched), and its set and number (or
  * `caption`, e.g. another card's name), with a link to its Scryfall page at the caption's right (outside the button:
- * opening it doesn't pick the print); under it, its foil and etched finishes as buttons, to pick it in that finish.
+ * opening it doesn't pick the print); under it, when it comes in foil or etched, each of its finishes as a button
+ * (non-foil too: the picture picks it in the finish read on the card, so a ★ read on it made the picture foil and
+ * left no way to pick it non-foil, 2026-12-03), to pick it in that finish.
  * Pointing at it or at a finish (or reaching them with the keyboard) shows it large on the left (`onHover`), leaving
  * it shows the chosen one (`onLeave`). `currentFinish`: the card's finish when this is its print.
  */
 function Thumb({ p, current, currentFinish, onPick, onHover, onLeave, caption }: { p: CardMatch; current: boolean; currentFinish: Finish | null; onPick: (finish?: Finish) => void; onHover: (finish?: Finish) => void; onLeave: () => void; caption?: string }) {
   const finishes = finishesKnown(p);
-  const shiny = finishes.filter(isShiny);
+  const buttons = finishes.some(isShiny) ? finishes : [];
   // Only foil (or etched): that's how it comes, so its picture shines.
   const only = finishes.length && !finishes.includes('nonFoil') ? finishes[0] : null;
   return (
@@ -70,15 +72,17 @@ function Thumb({ p, current, currentFinish, onPick, onHover, onLeave, caption }:
           <ScryfallIcon print={p} size="xs" />
         </Box>
       </Box>
-      {shiny.length > 0 && (
-        <Group gap={4} justify="center" mt={4}>
-          {shiny.map((f) => (
+      {buttons.length > 0 && (
+        // Narrow, so "Non-foil" and "✦ Foil" fit side by side under the picture.
+        <Group gap={3} justify="center" mt={4}>
+          {buttons.map((f) => (
             <Button
               key={f}
               size="compact-xs"
               radius="xl"
+              px={5}
               variant={current && currentFinish === f ? 'light' : 'default'}
-              aria-label={`Pick ${p.set.toUpperCase()} #${p.cn} ${f === 'etched' ? 'etched' : 'foil'}`}
+              aria-label={`Pick ${p.set.toUpperCase()} #${p.cn} ${finishLabel(f).toLowerCase()}`}
               onMouseEnter={() => onHover(f)}
               onMouseLeave={() => onHover()}
               onFocus={() => onHover(f)}
