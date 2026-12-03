@@ -259,6 +259,9 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const [renaming, setRenaming] = useState<ReadonlySet<string>>(new Set());
   /** Their new outlines (photo id:number), drawn at once while they're named again. */
   const [moved, setMoved] = useState<ReadonlyMap<string, Quad>>(new Map());
+  /** Each card's last outline being named (photo id:number → its token, from outlineSeq): an older one is dropped. */
+  const latestOutline = useRef(new Map<string, number>());
+  const outlineSeq = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const urlOf = useBlobUrls(photos);
   const { account } = useCurrentAccount();
@@ -402,12 +405,20 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
 
   const shown = photos?.find((p) => p.id === shownId) ?? null;
 
-  /** A card at corners the user gave (a moved outline, or a missed card): named and checked again at full resolution. */
+  /**
+   * A card at corners the user gave (a moved outline, or a missed card): named and checked again at full resolution.
+   * Moved again before that's done, only the last outline counts: an older one is dropped (its check skipped, nothing
+   * saved), and the card stays drawn where it was last dropped (it used to jump back when the older one finished).
+   */
   const outline = async (p: StoredPhoto, quad: Quad, n: number | null) => {
     const engine = rt.engine;
     if (!engine || !rt.namer) return;
     const my = gen.current;
     const key = `${p.id}:${n}`;
+    const token = ++outlineSeq.current;
+    if (n !== null) latestOutline.current.set(key, token);
+    // Still the card's last outline (a missed card being added has no other).
+    const latest = () => gen.current === my && (n === null || latestOutline.current.get(key) === token);
     setEditing((k) => k + 1);
     if (n !== null) {
       setRenaming((s) => new Set(s).add(key));
@@ -420,10 +431,10 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       const result = named.byMethod[CHECKED_METHOD];
       const crop = await cropBlob(named.crop);
       named.crop.close();
-      if (!result) return;
+      if (!result || !latest()) return;
       let check: StoredCard['check'];
       if (checkOpts && rt.textModels?.available && result.more) check = withoutLines((await checkCard(engine, checkOpts.models, id, quad, result, checkOpts)).check);
-      if (gen.current !== my) return;
+      if (!latest()) return;
       const old = n === null ? undefined : p.cards.find((c) => c.n === n);
       const saved = await putSessionCard(p.id, { n: n ?? 0, quad, heightPx: named.heightPx, source: old?.source ?? 'user', crop, result, ...(check ? { check } : {}) });
       if (saved) {
@@ -431,11 +442,13 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         setSelected(saved.n);
       }
     } catch (e) {
-      if (gen.current === my) setError(`Naming the card: ${(e as Error).message}`);
+      if (latest()) setError(`Naming the card: ${(e as Error).message}`);
     } finally {
       if (id) await engine.call({ type: 'releasePhoto', photoId: id }).catch(() => undefined);
-      if (gen.current === my) {
-        setEditing((k) => k - 1);
+      if (gen.current === my) setEditing((k) => k - 1);
+      // Its ring and its drawn outline are the last outline's: an older one leaves them.
+      if (latest()) {
+        if (n !== null) latestOutline.current.delete(key);
         setRenaming((s) => {
           const next = new Set(s);
           next.delete(key);
@@ -533,6 +546,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setSelected(null);
     setRenaming(new Set());
     setMoved(new Map());
+    latestOutline.current.clear();
     setEditing(0);
     await clearScannerSession();
   };
