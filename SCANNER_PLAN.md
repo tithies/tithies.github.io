@@ -31,6 +31,14 @@ The milestones, with the decisions that still hold (details and numbers in `SCAN
   - *Decided while measuring:* a mark counts only when a print left carries it; The List's icon absent, and the ★ or •, only when the bottom line itself was read (covered corners read as "no icon", a finger as a ★); the shooting star only when seen.
   - *Fixed after release* (2026-12-02): the page read the corner wrong (an OpenCV.js trap, `SCANNER_DEV.md` section 6); the cards read with it are read again once.
 - **PRM** (2026-12-02, the user's question): the code Wizards prints on many promos counts as a promo set's printed code (47 promo sets print it, from a survey of Scryfall's scans). No labelled card's decision changed; it breaks ties between look-alikes with the same number.
+- **Close-ups** (2026-12-02 to 04, the user's Ranger Class filling the frame): v2 drew odd shapes on cards filling the photo.
+  - *Tried and dropped:* a zoomed-out second look (it worked, but the user preferred the model learning it); v3, trained on generated close-ups only, drew their outlines 8 % too big and wasn't published.
+  - *v4:* 31 real close-ups of the user's (`photos/closeups`, labelled with their collection), and the checkpoint chosen on corner precision too. On unseen close-ups, corners 8.0 → 3.9 % off; extra shapes 32 → 7; prints right test 239 → 242, train 320 → 321; sure and wrong 1 → 0.
+- **The year on the bottom line** (2026-12-03 to 04, the user's Fog in M12, M13, M14): the year a card prints tells same-art reprints apart.
+  - Each print's year comes from a survey of Scryfall's scans (the trainer's `years.json`); it counts only with each digit read surely (0.8: the copyright's last digit is misread on 3 % of cards).
+  - Suffer the Past and Caves of Koilos fixed, a few more sure, none wrong. Fog itself is read only where the reader gets "2012" surely.
+- **The search's own lead** (2026-12-04, the user's idea): same-art prints with really different frames score far apart in the search (the CMM old-frame Forests, DMR's retro Wild Growth), so a lead of 0.15 on a card of 400 px or more makes the print sure. 11 cards turn sure, none wrong.
+- **Bigger text models** (2026-12-04, part B1): PaddlePaddle's larger PP-OCRv5 models read the bottom line no better than the small ones (243–246 numbers against 251 of 359) and 2–3 times slower: not used.
 
 ---
 
@@ -39,13 +47,17 @@ The milestones, with the decisions that still hold (details and numbers in `SCAN
 ### 1. Prints and finishes the check still misses
 
 Each changes results: measured in the trainer (`verify prints`) with the user's go. On every labelled photo, 80 same-art cards of 337 are still to review (test 30, train 50), 59 of them right; the misses are listed in `SCANNER_DEV.md` section 1.
-- **The marks, next:**
-  - **covered corners:** train with fingers and other cards over the corner (`pairs.photo_of` has them), so the model says "can't see" rather than "no icon": today such a reading is ignored only by the rules;
-  - **the shooting star** read on 6 of 12 real foils (Funeral Charm missed with the star clearly there): real retro foils in the training, or more of their scans;
-  - **other stamps** (store, event, "Love your LGS") and foil treatments (halo, surge, galaxy) of the same collector line aren't told apart.
+- **The marks retraining** (decided 2026-12-03, after the detector):
+  - **covered corners:** train with fingers and other cards over the corner, so the model says "can't see" rather than "no icon"; then the rule that a ★ counts only when the text reader read the line's number or code can go (Abundant Harvest's ★ read at 0.99 was thrown away: its tiny line read "u11 … TAJP"). The user prefers the model doing it over rule patches;
+  - **dull shooting stars:** read on 6 of 12 real foils, only when the photo caught the foil shining (Funeral Charm's star is plain at 566–1401 px); and false ones (the CMM Forests' art has a streak across the sky);
+  - **the • and ★ on borderless frames** (Finale of Devastation's "CMM • EN" read 0.46–0.97 depending on a few pixels of outline), and false ★ (Codsworth, Slaying Mantis, Herald's Horn on a loose outline);
+  - **finish labels on the training photos:** made from the user's Moxfield collection (a short list for them where they own both finishes);
+  - **other stamps** (store, event, "Love your LGS": Ranger Class's in-store PAFR #202a) and foil treatments (halo, surge, galaxy) of the same collector line.
+- **Old-frame cards** (no ★ or •): their finish shows only by the shooting star on foils; until the model reads it surely, they stay orange when it isn't seen (the user's choice, 2026-12-03).
 - **The finish's orange:** 13–18 % of cards turn orange because their ★ or • isn't read (fingers, overlaps, small cards). The user kept it; if it's too many in practice, they may prefer them not orange.
-- **The copyright year:** "© 2024" on the bottom line's right part (not read today) tells M3C from C21 (Suffer the Past). Needs each set's release year on the page and in the trainer.
-- **Better bottom-line reading:** the bottom band from the full-resolution photo, and a slightly larger outline when nothing is read (Path of Ancestry reads "C 0423" from its labelled corners, nothing from the detector's).
+- **Better bottom-line reading:** the pretrained text models can't read the tiniest lines (Fog's "172/249" on the 2003 frame's pebbled border). Measured options:
+  - a second, enlarged read of the bottom band where the first found nothing: +13 numbers and +7 years of 359 cards, no wrong number; needs an engine step;
+  - B2, a reader trained on collector lines (Scryfall's bands "photographed", labels from the clean scans): its own plan, if wanted.
 - **A print read beyond the 20 closest:** Path of Ancestry's print (CMM #423) isn't among them (lands have dozens of same-art prints); a set code and number read could take any print of that name.
 - **Small cards** (under about 450 px): their bottom line is misread or unreadable and the pictures are too close; they show orange.
 
@@ -71,7 +83,7 @@ About 1.1 s a card in all, several at once: the GPU's text reading (finding 0.33
 ### 4. Measurements and models
 
 - **Real foreign photos:** the languages were measured on Scryfall's foreign pictures "photographed" in generated scenes; photos of the user's foreign cards (8 French, 4 Japanese, 1 German), labelled as usual, would check them on real ones.
-- **v3 detector and recognizer,** only if new labelled photos show weak spots worth training on (today's: mostly covered cards). v2's weights are in `models/v2`, so `--from v2` works.
+- **The detector, next:** close-ups are still looser than ordinary photos (3.9 % against 1.6 %): more real close-ups would help; covered cards remain the main weak spot. `--from v4` fine-tunes it.
 
 ### 5. Ideas, not planned
 
