@@ -1,5 +1,5 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwins, finishDoubt, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, reviewWhy, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
+import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwins, finishDoubt, searchLead, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, reviewWhy, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
 import { scanCounts } from '@/features/scanner/scan-progress';
 import { CHECK_NO_YEARS, CHECK_VERSION, needsCheck, nextJob, setMarksRecheck, shouldYield } from '@/features/scanner/scan-queue';
 import type { MarksRead } from '@/features/scanner/protocol';
@@ -222,6 +222,25 @@ describe('scanned cards as a list', () => {
     expect(printDoubt(card(1, { result: frames, ...check({ pick: 2, how: 'marked + checked', margin: 0.2, kept: [0, 2], marks: ['no list'] }) }))).toBe('picture');
     // A mark contradicting every print left (it was ignored).
     expect(printDoubt(card(1, { result: promo, ...check({ pick: 0, how: 'read + checked', margin: 0.5, kept: [0, 1], conflict: true }) }))).toBe('marks');
+  });
+
+  it('trusts the search’s own lead when the other same-art prints look clearly different', () => {
+    const check = (print: NonNullable<NonNullable<StoredCard['check']>['print']>) => ({ check: { print, ms: 1, times: {} } });
+    // The CMM Forest (old frame), its bottom line covered by another card: the search puts it far ahead of the
+    // Commander prints with the same art (modern frames); the picture check agrees, by less than 0.40.
+    const forest = result([hit('cmm', '451', 0.894), hit('c16', '350', 0.703), hit('c17', '308', 0.688), hit('cm2', '310', 0.653), hit('g17', '5', 0.636)]);
+    const kept = (v: Partial<StoredCard> = {}) => card(1, { result: forest, heightPx: 746, ...check({ pick: 0, how: 'checked: kept', margin: 0.227, kept: [0, 1, 2, 3, 4] }), ...v });
+    expect(searchLead(kept())).toBeCloseTo(0.191, 3);
+    expect(printDoubt(kept())).toBe(null);
+    // A small card, or a lead under 0.15 (same-frame twins score within a few hundredths): the picture alone, orange.
+    expect(printDoubt(kept({ heightPx: 333 }))).toBe('picture');
+    const close = result([hit('m13', '172', 0.945), hit('m14', '171', 0.94), hit('m12', '173', 0.935)]);
+    expect(printDoubt(card(1, { result: close, heightPx: 750, ...check({ pick: 0, how: 'checked: kept', margin: 0.2, kept: [0, 1, 2] }) }))).toBe('picture');
+    // Wild Growth: the year left DMR's two prints, the retro one far ahead of the modern one.
+    const growth = result([hit('dmr', '352', 0.882), hit('7ed', '282', 0.815), hit('dmr', '184', 0.707)]);
+    expect(printDoubt(card(1, { result: growth, heightPx: 749, ...check({ pick: 0, how: 'checked: kept', margin: 0.342, kept: [0, 2] }) }))).toBe(null);
+    // The picture check chose another print than the search ('checked'): the lead doesn't count.
+    expect(printDoubt(card(1, { result: forest, heightPx: 746, ...check({ pick: 1, how: 'checked', margin: 0.2, kept: [0, 1, 2, 3, 4] }) }))).toBe('picture');
   });
 
   it('says why: a special promo with the same bottom line, not a bottom line unread', () => {

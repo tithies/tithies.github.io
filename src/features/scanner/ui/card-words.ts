@@ -8,7 +8,7 @@
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { CardMatch } from '../pipeline';
 import { codeIn, MARK, printed, printedCodes } from '../print-check';
-import { chosenPrint, doubtTwins, finishesOf, nameDoubt, printDoubt, readFinish, reviewWhy, sameArtPrints, type CardStatus, type PrintDoubt } from '../scan-export';
+import { chosenPrint, doubtTwins, finishesOf, nameDoubt, printDoubt, readFinish, reviewWhy, sameArtPrints, searchLead, type CardStatus, type PrintDoubt } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard } from '../scan-session';
 
@@ -211,6 +211,12 @@ function lineWords(c: StoredCard): string | undefined {
   return shown.length ? `Read on its bottom line: ${shown.join(' ')}.` : undefined;
 }
 
+/** A print sure by the search's own lead (scan-export.ts searchLead): the other prints with its art look different. */
+function looksWords(c: StoredCard): string | undefined {
+  const lead = searchLead(c);
+  return lead === null ? undefined : `The other prints with this art look clearly different (another frame or border): this one matches the photo far better (${lead.toFixed(2)} ahead).`;
+}
+
 /** How the card's print was found, and the text behind it (its tooltip). */
 export function printHow(c: StoredCard, checking: Checking): { text: string; color?: string; detail?: string } {
   if (c.edit?.print) return { text: 'Picked by you', color: 'blue' };
@@ -238,10 +244,12 @@ export function printHow(c: StoredCard, checking: Checking): { text: string; col
       case 'read + year':
         return { text: 'Read on the card, with its year', detail: joinDetail(read, p.read?.year ? `Its year (${p.read.year}) tells it from the other prints with that number.` : undefined) };
       case 'marked + checked':
-        return { text: 'Its marks, then compared', detail: joinDetail(marksText(p.marks), p.margin !== undefined ? `Its picture is clearly the closest (lead ${p.margin.toFixed(2)}).` : undefined) };
+        return { text: 'Its marks, then compared', detail: joinDetail(marksText(p.marks), looksWords(c) ?? (p.margin !== undefined ? `Its picture is clearly the closest (lead ${p.margin.toFixed(2)}).` : undefined)) };
       case 'checked':
       case 'checked: kept':
-        return { text: 'Compared with the prints', detail: joinDetail(marksText(p.marks), p.margin !== undefined ? `Its picture is clearly the closest (lead ${p.margin.toFixed(2)}).` : undefined) };
+        return looksWords(c)
+          ? { text: 'Clearly this print', detail: joinDetail(marksText(p.marks), looksWords(c)) }
+          : { text: 'Compared with the prints', detail: joinDetail(marksText(p.marks), p.margin !== undefined ? `Its picture is clearly the closest (lead ${p.margin.toFixed(2)}).` : undefined) };
       case 'unsure':
       case 'no pictures': {
         // Not decided: to review when other prints share the art (else 'only print' above).

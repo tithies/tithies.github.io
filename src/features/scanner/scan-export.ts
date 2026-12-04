@@ -192,14 +192,40 @@ export function printDoubt(c: StoredCard): PrintDoubt | null {
   if (d.conflict) return 'marks';
   const twins = twinsLeft(c, d);
   const twin = (): PrintDoubt => (twins.every((h) => marksOf(h) & (MARK.other | MARK.treatment)) ? 'promo' : 'twin');
-  if (ALONE.includes(d.how) && (d.margin ?? 0) < ALONE_LEAD) return twins.length && lineShown(c, d) ? twin() : 'picture';
+  const looks = searchLead(c) !== null;
+  if (ALONE.includes(d.how) && (d.margin ?? 0) < ALONE_LEAD && !(d.how === 'checked: kept' && looks && !twins.length)) return twins.length && lineShown(c, d) ? twin() : 'picture';
   if ((d.how === 'read + checked' || d.how === 'marked + checked') && twins.length) return twin();
-  if (d.how === 'marked + checked' && (d.margin ?? 0) < ALONE_LEAD) return 'picture';
+  if (d.how === 'marked + checked' && (d.margin ?? 0) < ALONE_LEAD && !looks) return 'picture';
   if ((d.how === 'read' || d.how === 'read + marked' || d.how === 'year' || d.how === 'read + year') && c.heightPx < MIN_READ_PX) return 'small';
   return null;
 }
 
 export type PrintDoubt = 'picture' | 'twin' | 'promo' | 'small' | 'marks';
+
+/**
+ * The search's own lead (2026-12-04, the user's idea): same-art prints whose frames really differ (CMM's old-frame
+ * Forests against Commander's modern ones, DMR's retro Wild Growth against its modern one) score far apart, while
+ * same-frame twins score within a few hundredths. From this lead over the closest other print left, on a card of
+ * MIN_READ_PX or more, the picture check agreeing, the print is sure: on every labelled photo (223 cards) the search's
+ * pick was never wrong there (the biggest wrong lead 0.149 on a 333 px card, then 0.023), and 11 cards orange for the
+ * picture alone turn sure. The trainer's verify.SEARCH_LEAD.
+ */
+export const SEARCH_LEAD = 0.15;
+
+/** The search's lead of the print the picture check kept over the closest other print left, when it's SEARCH_LEAD or
+ * more on a card big enough; else null. */
+export function searchLead(c: StoredCard): number | null {
+  const d = c.check?.print;
+  if (!d || (d.how !== 'checked: kept' && d.how !== 'marked + checked') || c.heightPx < MIN_READ_PX) return null;
+  const more = c.result.more ?? c.result.candidates;
+  const pool = d.kept ?? sameArtPrints(c);
+  const pick = more[d.pick];
+  if (!pick || !pool.includes(d.pick)) return null;
+  const others = pool.filter((i) => i !== d.pick && more[i]).map((i) => more[i].score);
+  if (!others.length) return null;
+  const lead = pick.score - Math.max(...others);
+  return lead >= SEARCH_LEAD ? lead : null;
+}
 
 const marksOf = (h: CardMatch) => (h as CardMatch & { marks?: number }).marks ?? 0;
 
