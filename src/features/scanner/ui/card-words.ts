@@ -233,6 +233,10 @@ export function printHow(c: StoredCard, checking: Checking): { text: string; col
         return { text: 'Told apart by its marks', detail: marksText(p.marks) };
       case 'read + marked':
         return { text: 'Read on the card, with its marks', detail: joinDetail(read, marksText(p.marks)) };
+      case 'year':
+        return { text: 'Read on the card: its year', detail: p.read?.year ? `Its bottom line shows ${p.read.year}: of the prints with this art, only this one is from that year.` : undefined };
+      case 'read + year':
+        return { text: 'Read on the card, with its year', detail: joinDetail(read, p.read?.year ? `Its year (${p.read.year}) tells it from the other prints with that number.` : undefined) };
       case 'marked + checked':
         return { text: 'Its marks, then compared', detail: joinDetail(marksText(p.marks), p.margin !== undefined ? `Its picture is clearly the closest (lead ${p.margin.toFixed(2)}).` : undefined) };
       case 'checked':

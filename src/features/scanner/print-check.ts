@@ -55,9 +55,31 @@ export function printedCodes(p: Pick<CardMatch, 'set' | 'cn'>): string[] {
 export interface BottomRead {
   numbers: Set<string>;
   text: string;
+  /** The year it shows (printedYear), if read. */
+  year?: number;
 }
 
-/** The numbers and text of the bottom line's left part (where the collector number and set code are). */
+/** The first year that counts: 1993 starts the range most cards print ("1993–2012"), and read alone it's usually that
+ * range with its end misread (the trainer's years.FIRST_YEAR). */
+export const FIRST_YEAR = 1994;
+
+/** The year the bottom line shows ("™ & © 1993–2012 Wizards of the Coast": 2012), read anywhere on the bottom band (the
+ * modern frame prints it on the right): the last year read, FIRST_YEAR to this year; an O, Q or D next to a digit is a
+ * 0 ('2O12'). The trainer's years.printed_year. */
+export function printedYear(lines: readonly TextLineRead[], last = new Date().getFullYear()): number | undefined {
+  let best: number | undefined;
+  for (const l of lines) {
+    if (l.y < 0.86 || l.conf < 0.5) continue;
+    const t = l.text.toUpperCase().replace(/(?<=[0-9])[OQD]|[OQD](?=[0-9])/g, '0');
+    for (const m of t.matchAll(/(?<![0-9])(19\d\d|20\d\d)(?![0-9])/g)) {
+      const y = Number(m[1]);
+      if (y >= FIRST_YEAR && y <= last && (best === undefined || y > best)) best = y;
+    }
+  }
+  return best;
+}
+
+/** The numbers and text of the bottom line's left part (where the collector number and set code are), and its year. */
 export function readBottom(lines: readonly TextLineRead[]): BottomRead {
   const numbers = new Set<string>();
   const text: string[] = [];
@@ -75,7 +97,8 @@ export function readBottom(lines: readonly TextLineRead[]): BottomRead {
       numbers.add(m[2]);
     }
   }
-  return { numbers, text: text.join(' ') };
+  const year = printedYear(lines);
+  return { numbers, text: text.join(' '), ...(year ? { year } : {}) };
 }
 
 const oneOff = (a: string, b: string) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1;
@@ -132,14 +155,16 @@ export type PrintHow =
   | 'no pictures'
   | 'marked'
   | 'read + marked'
-  | 'marked + checked';
+  | 'marked + checked'
+  | 'year'
+  | 'read + year';
 
 export interface PrintDecision {
   /** Index into the hits of the print chosen. */
   pick: number;
   how: PrintHow;
-  /** The numbers and text read on the bottom line. */
-  read?: { numbers: string[]; text: string };
+  /** The numbers, text and year read on the bottom line. */
+  read?: { numbers: string[]; text: string; year?: number };
   margin?: number;
   /** The prints left after the read and the marks (indices into the hits): "twin" counts only those. */
   kept?: number[];
@@ -161,8 +186,10 @@ export const ABSENT = { stamp: 0.1, date: 0.1, serial: 0.1, list: 0.1, shoot: 0.
 /** The ★ or the • read on the bottom line. */
 export const LINE_SURE = 0.9;
 
-type Hit = CardMatch & { finishes?: number; marks?: number };
+type Hit = CardMatch & { finishes?: number; marks?: number; year?: number };
 const marksOf = (h: CardMatch) => (h as Hit).marks ?? 0;
+/** The year the print shows (the prints file's year column: 0 or none, unknown). */
+export const yearOf = (h: CardMatch) => (h as Hit).year ?? 0;
 export type Finish = 'nonfoil' | 'foil' | 'etched';
 const FINISH_BIT: Record<Finish, number> = { nonfoil: 1, foil: 2, etched: 4 };
 /** A print's finishes from the index's bits; none known: all three. */
@@ -274,6 +301,14 @@ export interface BeforeVisual {
   conflict?: boolean;
 }
 
+/** The prints of `base` (indices into hits) the year read leaves: those with that year or none known; null when no
+ * print shows it or it rules none out (the trainer's check_print). */
+export function keptByYear(base: readonly number[], hits: readonly CardMatch[], year: number): number[] | null {
+  if (!base.some((i) => yearOf(hits[i]) === year)) return null;
+  const kept = base.filter((i) => yearOf(hits[i]) === year || !yearOf(hits[i]));
+  return kept.length < base.length ? kept : null;
+}
+
 /** The pool the visual check compares (indices into hits), after the bottom line's read and the marks (when read, on
  * a front face); or a decision already. */
 export function beforeVisual(hits: readonly CardMatch[], lines: readonly TextLineRead[] | null, marks?: MarksRead | null): BeforeVisual {
@@ -285,10 +320,16 @@ export function beforeVisual(hits: readonly CardMatch[], lines: readonly TextLin
   let seen = { bottomRead: false, lineSeen: false };
   if (lines) {
     const bottom = readBottom(lines);
-    read = { numbers: [...bottom.numbers].sort(), text: bottom.text };
+    read = { numbers: [...bottom.numbers].sort(), text: bottom.text, ...(bottom.year ? { year: bottom.year } : {}) };
     const agree = ocrAgrees(cands.map((i) => hits[i]), bottom).map((k) => cands[k]);
     if (agree.length === 1) return { decided: { pick: agree[0], how: 'read', read }, pool: [], narrowed: true, read };
-    if (agree.length > 1) {
+    // The year read keeps the prints that show it (and those whose year isn't known), when it rules some out.
+    const byYear = bottom.year ? keptByYear(agree.length ? agree : cands, hits, bottom.year) : null;
+    if (byYear?.length === 1) return { decided: { pick: byYear[0], how: agree.length ? 'read + year' : 'year', read }, pool: [], narrowed: true, read };
+    if (byYear) {
+      pool = byYear;
+      narrowed = true;
+    } else if (agree.length > 1) {
       pool = agree;
       narrowed = true;
     }

@@ -80,12 +80,14 @@ export interface IndexPrint extends PrintInfo {
   art: number;
   finishes: number;
   marks?: number;
+  /** The year its bottom line shows (0: unknown; absent from files published before 2026-12-04). */
+  year?: number;
 }
 
 interface PrintsFile {
   sets: Record<string, string>;
   columns: string[];
-  rows: [string, number, string, string, string, string, number, number, string?, number?][];
+  rows: [string, number, string, string, string, string, number, number, string?, number?, number?][];
 }
 
 /** The prints file's rows, in the index's order. */
@@ -93,8 +95,9 @@ export function parsePrints(json: string): IndexPrint[] {
   const f = JSON.parse(json) as PrintsFile;
   const want = ['scryfallId', 'face', 'name', 'set', 'cn', 'lang', 'art', 'finishes'];
   if (want.some((c, i) => f.columns?.[i] !== c)) throw new Error('Unexpected prints file columns');
-  // The marks column (2026-12): files published before it have none, and their prints' marks stay unknown.
+  // The marks and year columns (2026-12): files published before them have none, and those stay unknown.
   const mk = f.columns.indexOf('marks');
+  const yr = f.columns.indexOf('year');
   return f.rows.map(([scryfallId, face, name, set, cn, lang, art, finishes, ...rest]) => ({
     scryfallId,
     name,
@@ -106,6 +109,7 @@ export function parsePrints(json: string): IndexPrint[] {
     art,
     finishes,
     ...(mk >= 0 && typeof rest[mk - 8] === 'number' ? { marks: rest[mk - 8] as number } : {}),
+    ...(yr >= 0 && typeof rest[yr - 8] === 'number' ? { year: rest[yr - 8] as number } : {}),
   }));
 }
 

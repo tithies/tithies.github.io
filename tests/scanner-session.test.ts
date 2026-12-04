@@ -1,7 +1,7 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
 import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwins, finishDoubt, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, reviewWhy, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
 import { scanCounts } from '@/features/scanner/scan-progress';
-import { CHECK_VERSION, needsCheck, nextJob, setMarksRecheck, shouldYield } from '@/features/scanner/scan-queue';
+import { CHECK_NO_YEARS, CHECK_VERSION, needsCheck, nextJob, setMarksRecheck, shouldYield } from '@/features/scanner/scan-queue';
 import type { MarksRead } from '@/features/scanner/protocol';
 import { addSessionPhotos, clearScannerSession, deleteSessionCard, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
@@ -116,6 +116,24 @@ describe('scanner job order', () => {
       // It counts as read once read again (the progress moves), and shows as being checked meanwhile.
       expect(scanCounts(photos, true)).toMatchObject({ checked: 3, toCheck: 1 });
       expect(cardStatus(before, { checking: true })).toBe('pending');
+    } finally {
+      setMarksRecheck(false);
+    }
+  });
+
+  it('reads the cards checked before the prints had years again once, when they have', () => {
+    const marked = card(1, { check: { ms: 1, times: {}, v: CHECK_NO_YEARS, marks: null } });
+    const dated = card(2, { check: { ms: 1, times: {}, v: CHECK_VERSION, marks: null } });
+    const sent = card(3, { check: { ms: 1, times: {}, v: CHECK_NO_YEARS, marks: null }, sentAt: 5 });
+    try {
+      // The prints file has no years yet: a check without them stays.
+      setMarksRecheck(true, false);
+      expect([marked, dated, sent].map(needsCheck)).toEqual([false, false, false]);
+      setMarksRecheck(true, true);
+      expect([marked, dated, sent].map(needsCheck)).toEqual([true, false, false]);
+      // Without the marks model, no check is read again.
+      setMarksRecheck(false, true);
+      expect([marked, dated, sent].map(needsCheck)).toEqual([false, false, false]);
     } finally {
       setMarksRecheck(false);
     }

@@ -11,6 +11,7 @@ import { siteOf } from '@/lib/sites/registry';
 import type { Quad } from '../geometry';
 import type { LabelCard } from '../labels';
 import { checkPhotos, disposePhoto, loadPhoto, nameQuads, scanPhoto, ScanStopped, type CardMatch } from '../pipeline';
+import type { IndexPrint } from '../index-file';
 import { ClosedError } from '../protocol';
 import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
 import { cardStatus, chosenPrint, langPrintOf, langPrintWanted, moxfieldIdsToFind, toExportItems, withLangPrint } from '../scan-export';
@@ -210,6 +211,13 @@ function ScannerSetup({ rt, error }: { rt: ScannerRuntime; error: string | null 
  * language are checked (scan-queue.ts). The session is kept in IndexedDB until "Clear scan" (scan-session.ts). The
  * dashboard keeps this page running behind its other pages until its work is done (`visible`, `onIdleAway`).
  */
+/** A print field (marks, year) by id and face, or undefined when the prints file has none (published before it). */
+function printField(prints: readonly IndexPrint[] | undefined, field: 'marks' | 'year'): ((h: CardMatch) => number | undefined) | undefined {
+  if (!prints?.some((p) => p[field] !== undefined)) return undefined;
+  const byKey = new Map(prints.map((p) => [`${p.scryfallId}${p.back ? '~back' : ''}`, p[field]]));
+  return (h: CardMatch) => byKey.get(`${h.scryfallId}${h.back ? '~back' : ''}`);
+}
+
 export function ScanPage({ visible = true, onIdleAway }: ScanPageProps) {
   const mine = useSingleTab(SCANNER_LOCK);
   useIdleAway(visible, mine === false, onIdleAway);
@@ -312,16 +320,13 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
 
   // Every card's print and language are read (without the OCR files, an older install, nothing is).
   const checkable = !!rt.textModels?.available;
-  // With the marks model installed, cards checked before it are read again once (scan-queue.ts needsCheck).
-  setMarksRecheck(checkable && !!rt.textModels?.hasMarks);
-  // Each print's marks by id and face, for the cards of a scan made before the prints file had them.
-  const marksOf = useMemo(() => {
-    const prints = rt.printIndex?.prints;
-    if (!prints?.some((p) => p.marks !== undefined)) return undefined;
-    const byKey = new Map(prints.map((p) => [`${p.scryfallId}${p.back ? '~back' : ''}`, p.marks]));
-    return (h: CardMatch) => byKey.get(`${h.scryfallId}${h.back ? '~back' : ''}`);
-  }, [rt.printIndex]);
-  const checkOpts = useMemo(() => (rt.textModels ? { models: rt.textModels, prints: true, language: true, marksOf } : null), [rt.textModels, marksOf]);
+  // Each print's marks and year by id and face, for the cards of a scan made before the prints file had them.
+  const marksOf = useMemo(() => printField(rt.printIndex?.prints, 'marks'), [rt.printIndex]);
+  const yearOf = useMemo(() => printField(rt.printIndex?.prints, 'year'), [rt.printIndex]);
+  // With the marks model installed, cards checked before it are read again once, and before the prints' years too
+  // (scan-queue.ts needsCheck).
+  setMarksRecheck(checkable && !!rt.textModels?.hasMarks, !!yearOf);
+  const checkOpts = useMemo(() => (rt.textModels ? { models: rt.textModels, prints: true, language: true, marksOf, yearOf } : null), [rt.textModels, marksOf, yearOf]);
 
   // The work, one job at a time: every photo named first, then the checks.
   useEffect(() => {

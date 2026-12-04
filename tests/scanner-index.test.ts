@@ -70,6 +70,15 @@ describe('every-print index files', () => {
     const [p] = parsePrints(JSON.stringify(old));
     expect(p.finishes).toBe(3);
     expect('marks' in p).toBe(false);
+    expect('year' in p).toBe(false);
+  });
+
+  it('reads each print\'s year (0: unknown)', () => {
+    const f = { sets: { tst: 'Test Set' }, columns: ['scryfallId', 'face', 'name', 'set', 'cn', 'lang', 'art', 'finishes', 'img', 'marks', 'year'],
+      rows: [['x', 0, 'X', 'tst', '1', 'en', 0, 3, '17', 32, 2012], ['y', 0, 'Y', 'tst', '2', 'en', 1, 1, '17', 0, 0]] };
+    const [a, b] = parsePrints(JSON.stringify(f));
+    expect(a).toMatchObject({ marks: 32, year: 2012 });
+    expect(b.year).toBe(0);
   });
 });
 

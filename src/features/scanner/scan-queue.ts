@@ -9,13 +9,16 @@ import type { StoredCard, StoredPhoto } from './scan-session';
 export type ScanJob = { kind: 'name'; photoId: string } | { kind: 'check'; photos: { photoId: string; cards: number[] }[] };
 
 /** A check made with the marks model at hand reads the marks (scanner-check.ts writes it as `check.v`). 3: the marks'
- * corner read right (engine/marks.ts, 2026-12-02): cards read with version 2 are read again once. */
-export const CHECK_VERSION = 3;
+ * corner read right (engine/marks.ts, 2026-12-02): cards read with version 2 are read again once. 4: the year read on
+ * the bottom line, with the prints' years at hand (2026-12-04); a check without them is a 3. */
+export const CHECK_VERSION = 4;
+export const CHECK_NO_YEARS = 3;
 
-let marksRecheck = false;
-/** The marks model is installed (the Scanner page says so as it opens): checks made before it are read again once. */
-export function setMarksRecheck(on: boolean) {
-  marksRecheck = on;
+let recheck = { marks: false, years: false };
+/** The marks model is installed (the Scanner page says so as it opens): checks made before it are read again once;
+ * and with `years` (the open index has the prints' years), checks made before those too. */
+export function setMarksRecheck(on: boolean, years = false) {
+  recheck = { marks: on, years: on && years };
 }
 
 /** The user corrected the card (cardStatus's 'user'): its check stays as it is. */
@@ -29,7 +32,7 @@ const corrected = (c: StoredCard) => !!(c.edit?.print || c.edit?.lang || c.edit?
 export const needsCheck = (c: StoredCard): boolean => {
   if (!c.result.more) return false;
   if (!c.check) return true;
-  return marksRecheck && (c.check.v ?? 0) < CHECK_VERSION && !c.sentAt && !corrected(c);
+  return recheck.marks && (c.check.v ?? 0) < (recheck.years ? CHECK_VERSION : CHECK_NO_YEARS) && !c.sentAt && !corrected(c);
 };
 
 /** The next job: the oldest photo to name, else (checks on) every photo with cards to check, oldest first, else nothing. */

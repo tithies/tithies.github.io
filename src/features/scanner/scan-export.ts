@@ -154,7 +154,7 @@ export function pickerPrints(c: StoredCard, prints: readonly PrintInfo[]): { sam
   return { sameArt, others };
 }
 
-const DECIDED: PrintHow[] = ['only print', 'read', 'read + checked', 'checked', 'checked: kept', 'marked', 'read + marked', 'marked + checked'];
+const DECIDED: PrintHow[] = ['only print', 'read', 'read + checked', 'checked', 'checked: kept', 'marked', 'read + marked', 'marked + checked', 'year', 'read + year'];
 
 /**
  * The picture alone makes a print sure only from a big lead (the user's choice, 2026-11-30): between same-art prints it
@@ -195,7 +195,7 @@ export function printDoubt(c: StoredCard): PrintDoubt | null {
   if (ALONE.includes(d.how) && (d.margin ?? 0) < ALONE_LEAD) return twins.length && lineShown(c, d) ? twin() : 'picture';
   if ((d.how === 'read + checked' || d.how === 'marked + checked') && twins.length) return twin();
   if (d.how === 'marked + checked' && (d.margin ?? 0) < ALONE_LEAD) return 'picture';
-  if ((d.how === 'read' || d.how === 'read + marked') && c.heightPx < MIN_READ_PX) return 'small';
+  if ((d.how === 'read' || d.how === 'read + marked' || d.how === 'year' || d.how === 'read + year') && c.heightPx < MIN_READ_PX) return 'small';
   return null;
 }
 

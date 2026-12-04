@@ -14,7 +14,7 @@ import { checkName, nameFirst, nameSure, type NameDecision } from './name-check'
 import { afterVisual, beforeVisual, bottomSeen, candidates, finishOf, marksMatter, MAX_PICTURES, printedCodes, type Finish, type FinishHow, type PrintDecision } from './print-check';
 import type { MarksRead, TextLineRead, TextModelName } from './protocol';
 import { ensureFile, hasMarks, hasOcr, MARKS_ROLE, type Installed, type OcrRole } from './published';
-import { CHECK_VERSION } from './scan-queue';
+import { CHECK_NO_YEARS, CHECK_VERSION } from './scan-queue';
 
 /** The method whose results the check reorders (it writes CHECK_METHOD, models.ts). */
 export const CHECKED_METHOD = 'dino-pad-cls';
@@ -162,6 +162,7 @@ export class TextModels {
 
 /** A hit with its print's marks (undefined: unknown, left out). */
 const withMarks = (h: CardMatch, marks: number | undefined): CardMatch => (marks === undefined ? h : ({ ...h, marks } as CardMatch));
+const withYear = (h: CardMatch, year: number | undefined): CardMatch => (year === undefined ? h : ({ ...h, year } as CardMatch));
 
 /** The card's corners the right way up for the cut-out (the search matched it turned when `turned`). */
 const upright = (quad: Quad, turned: boolean): Quad => (turned ? [quad[2], quad[3], quad[0], quad[1]] : quad);
@@ -179,13 +180,17 @@ export async function checkCard(
   photoId: string,
   quad: Quad,
   result: MethodResult,
-  opts: { prints: boolean; language: boolean; marksOf?: (h: CardMatch) => number | undefined },
+  opts: { prints: boolean; language: boolean; marksOf?: (h: CardMatch) => number | undefined; yearOf?: (h: CardMatch) => number | undefined },
 ): Promise<{ result: MethodResult; check: CardCheck }> {
   const t0 = performance.now();
-  // Hits stored before the prints file had marks get them from the open index (a scan made before 2026-12).
+  // Hits stored before the prints file had marks or years get them from the open index (a scan made before 2026-12).
   const stored = result.more ?? result.candidates;
-  const fill = (h: CardMatch) => ((h as CardMatch & { marks?: number }).marks === undefined && opts.marksOf ? withMarks(h, opts.marksOf(h)) : h);
-  const hits = opts.marksOf ? stored.map(fill) : stored;
+  const fill = (h: CardMatch) => {
+    const x = h as CardMatch & { marks?: number; year?: number };
+    const m = x.marks === undefined && opts.marksOf ? withMarks(h, opts.marksOf(h)) : h;
+    return x.year === undefined && opts.yearOf ? withYear(m, opts.yearOf(h)) : m;
+  };
+  const hits = opts.marksOf || opts.yearOf ? stored.map(fill) : stored;
   const detailId = `d${nextDetail++}`;
   const check: CardCheck = { ms: 0, times: {} };
   let t = performance.now();
@@ -201,7 +206,8 @@ export async function checkCard(
     // The marks first (a small model, on the cut-out): the print and the finish use them.
     let marks: MarksRead | null = null;
     if (models.hasMarks) {
-      check.v = CHECK_VERSION;
+      // 4 when the prints' years were at hand (the year read), else 3: read again once they are.
+      check.v = opts.yearOf ? CHECK_VERSION : CHECK_NO_YEARS;
       if (!marksMatter(hits, nameSure(hits))) {
         // A sure name, the only print with its artwork, its finish not in doubt: the same decisions without them.
         check.marksSkipped = true;

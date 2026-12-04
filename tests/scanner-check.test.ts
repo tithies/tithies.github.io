@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { bottomCode, boxesWhere, languageOf, linesOf, nearCode, scriptOf, similarity, stageFirst, type OtherReading, type TextState } from '@/features/scanner/language';
 import type { CardMatch } from '@/features/scanner/pipeline';
 import { checkName, nameByCode, nameByLine, nameFirst, nameSure } from '@/features/scanner/name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, codeRead, digits, finishOf, marksMatter, ocrAgrees, printed, printedCodes, readBottom, shows } from '@/features/scanner/print-check';
+import { afterVisual, beforeVisual, bottomSeen, candidates, codeRead, digits, finishOf, keptByYear, marksMatter, ocrAgrees, printed, printedCodes, printedYear, readBottom, shows } from '@/features/scanner/print-check';
 import type { MarksRead, TextBoxGeo } from '@/features/scanner/protocol';
 
 // Written by the trainer from real readings: python -m trainer verify fixture --out tests/fixtures/scanner-check.
@@ -236,5 +236,50 @@ describe('the promos’ PRM code', () => {
     expect(shows(hit('pw21', '1'), bottom)).toBe(true);
     expect(shows(hit('xyz', '1'), bottom)).toBe(false);
     expect(codeRead([hit('pw21', '1')], bottom)).toBe(true);
+  });
+});
+
+describe('the year on the bottom line', () => {
+  const line = (text: string, x = 0.2) => ({ y: 0.95, x, h: 0.02, text, conf: 0.9 });
+  const hit = (set: string, cn: string, year: number, score = 0.9): CardMatch =>
+    ({ scryfallId: `${set}-${cn}`, name: 'Fog', set, setName: set, cn, lang: 'en', art: 7, score, year }) as CardMatch;
+
+  it('reads the year a card prints, the last of a range, anywhere on the bottom band', () => {
+    expect(printedYear([line('TM & © 1993-2012 Wizards of the Coast LLC 172/249')], 2026)).toBe(2012);
+    expect(printedYear([line('2012Wands of dhe Ch L1C 13224')], 2026)).toBe(2012);
+    expect(printedYear([line('™ & © 2O24 Wizards of the Coast', 0.6)], 2026)).toBe(2024);
+    // 1993 alone is a range's start with its end misread; the text box above the band doesn't count; nor the future.
+    expect(printedYear([line('1993-2O1')], 2026)).toBe(undefined);
+    expect(printedYear([{ ...line('2012'), y: 0.8 }], 2026)).toBe(undefined);
+    expect(printedYear([line('2031')], 2026)).toBe(undefined);
+    expect(readBottom([line('© 2016 Wizards', 0.6)]).year).toBe(2016);
+  });
+
+  it('keeps the prints with the year read, and those whose year is unknown', () => {
+    const fog = [hit('m13', '172', 2012), hit('m14', '171', 2013), hit('m12', '173', 2011), hit('ema', '167', 2016), hit('plst', 'EMA-167', 2016)];
+    expect(keptByYear([0, 1, 2, 3, 4], fog, 2012)).toEqual([0]);
+    expect(keptByYear([0, 1, 2, 3, 4], fog, 2016)).toEqual([3, 4]);
+    // No print shows it, or all do: nothing ruled out.
+    expect(keptByYear([0, 1, 2], fog, 2020)).toBe(null);
+    expect(keptByYear([3, 4], fog, 2016)).toBe(null);
+    expect(keptByYear([0, 1], [hit('m13', '172', 2012), hit('xyz', '1', 0)], 2012)).toBe(null);
+    expect(keptByYear([0, 1, 2], [hit('m13', '172', 2012), hit('xyz', '1', 0), hit('m14', '171', 2013)], 2012)).toEqual([0, 1]);
+  });
+
+  it('decides the print by its year, after the number', () => {
+    const fog = [hit('m14', '171', 2013, 0.946), hit('m13', '172', 2012, 0.945), hit('m12', '173', 2011, 0.94)];
+    // Fog's number misread, its year read: M13.
+    const b = beforeVisual(fog, [line('2012Wands of dhe Ch L1C 13224')]);
+    expect(b.decided).toEqual({ pick: 1, how: 'year', read: { numbers: [], text: '2012WANDS OF DHE CH L1C 13224', year: 2012 } });
+    // Suffer the Past: the same number in C21 and M3C; "© 2024" tells them apart.
+    const stp = [hit('c21', '155', 2021), hit('m3c', '155', 2024)];
+    expect(beforeVisual(stp, [line('155/320'), line('© 2024 Wizards of the Coast', 0.6)]).decided?.how).toBe('read + year');
+    expect(beforeVisual(stp, [line('155/320'), line('© 2024 Wizards of the Coast', 0.6)]).decided?.pick).toBe(1);
+    // Older stored hits without years: nothing changes.
+    const old = fog.map((h) => {
+      const { year: _y, ...rest } = h as CardMatch & { year?: number };
+      return rest as CardMatch;
+    });
+    expect(beforeVisual(old, [line('2012Wands of dhe Ch')]).decided).toBe(undefined);
   });
 });
