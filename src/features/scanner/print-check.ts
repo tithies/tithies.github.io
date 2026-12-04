@@ -63,6 +63,11 @@ export interface BottomRead {
  * range with its end misread (the trainer's years.FIRST_YEAR). */
 export const FIRST_YEAR = 1994;
 
+/** Each of a year's four digits must be read at least this sure (when the line has its characters' confidences): the
+ * copyright's tiny digits had their last digit misread on 6 of 220 years read, every one with a digit under 0.8, while
+ * 180 of the 214 right ones had all four at 0.8 or more (the trainer's years.YEAR_DIGIT_CONF, 2026-12-04). */
+export const YEAR_DIGIT_CONF = 0.8;
+
 /** The year the bottom line shows ("™ & © 1993–2012 Wizards of the Coast": 2012), read anywhere on the bottom band (the
  * modern frame prints it on the right): the last year read, FIRST_YEAR to this year; an O, Q or D next to a digit is a
  * 0 ('2O12'). The trainer's years.printed_year. */
@@ -71,9 +76,12 @@ export function printedYear(lines: readonly TextLineRead[], last = new Date().ge
   for (const l of lines) {
     if (l.y < 0.86 || l.conf < 0.5) continue;
     const t = l.text.toUpperCase().replace(/(?<=[0-9])[OQD]|[OQD](?=[0-9])/g, '0');
+    const chars = l.chars && l.chars.length === t.length ? l.chars : null;
     for (const m of t.matchAll(/(?<![0-9])(19\d\d|20\d\d)(?![0-9])/g)) {
       const y = Number(m[1]);
-      if (y >= FIRST_YEAR && y <= last && (best === undefined || y > best)) best = y;
+      if (y < FIRST_YEAR || y > last) continue;
+      if (chars && Math.min(...chars.slice(m.index!, m.index! + 4)) < YEAR_DIGIT_CONF) continue;
+      if (best === undefined || y > best) best = y;
     }
   }
   return best;

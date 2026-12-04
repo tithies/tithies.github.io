@@ -80,6 +80,8 @@ export interface TextBoxGeo {
 export interface TextLineRead extends TextBoxGeo {
   text: string;
   conf: number;
+  /** Each character's confidence (absent when they don't match the text one for one). */
+  chars?: number[];
 }
 
 /** The marks model's reading of a card (engine/marks.ts): each mark's probability, and the bottom line's mark as

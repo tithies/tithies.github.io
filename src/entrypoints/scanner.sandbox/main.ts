@@ -211,7 +211,7 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
       const crops = d.crops;
       const boxes = d.boxes;
       const reads = await recognize(c, req.model, req.lines.map((i) => (crops[i] ??= cropBox(c, d.card, boxes[i].pts))));
-      const lines = req.lines.map((i, k) => ({ ...boxGeo(d.boxes![i].pts), text: reads[k].text, conf: reads[k].conf }));
+      const lines = req.lines.map((i, k) => ({ ...boxGeo(d.boxes![i].pts), text: reads[k].text, conf: reads[k].conf, ...(reads[k].chars.length === reads[k].text.length ? { chars: reads[k].chars } : {}) }));
       return { result: { lines, ms: performance.now() - t0 } };
     }
     case 'checkPrint': {

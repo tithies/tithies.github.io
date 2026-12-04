@@ -12,7 +12,7 @@ import type { MarksRead, TextBoxGeo } from '@/features/scanner/protocol';
 interface Case {
   boxes: TextBoxGeo[];
   first: number[];
-  latin: Record<string, { text: string; conf: number }>;
+  latin: Record<string, { text: string; conf: number; chars?: number[] }>;
   sets: string[];
   name: string | null;
   other: OtherReading | null;
@@ -44,7 +44,7 @@ const cases = (JSON.parse(readFileSync(`${__dirname}/fixtures/scanner-check/case
 interface NameCase {
   boxes: TextBoxGeo[];
   first: number[];
-  latin: Record<string, { text: string; conf: number }>;
+  latin: Record<string, { text: string; conf: number; chars?: number[] }>;
   hits: CardMatch[];
   name: { pick: number; how: string; read: string } | null;
 }
@@ -253,6 +253,15 @@ describe('the year on the bottom line', () => {
     expect(printedYear([{ ...line('2012'), y: 0.8 }], 2026)).toBe(undefined);
     expect(printedYear([line('2031')], 2026)).toBe(undefined);
     expect(readBottom([line('© 2016 Wizards', 0.6)]).year).toBe(2016);
+    // Each digit read surely: Rampaging Brontodon's 2023 read as 2021 with its last digit at 0.497.
+    const conf = (text: string, digits: number[]) => {
+      const at = text.search(/\d{4}/);
+      return { ...line(text, 0.6), chars: [...text].map((_, i) => (i >= at && i < at + 4 ? digits[i - at] : 0.99)) };
+    };
+    expect(printedYear([conf('&  2021 Wizards', [0.963, 0.994, 0.984, 0.497])], 2026)).toBe(undefined);
+    expect(printedYear([conf('&  2023 Wizards', [0.963, 0.994, 0.984, 0.91])], 2026)).toBe(2023);
+    // Without the characters' confidences (they didn't match the text one for one), the year counts.
+    expect(printedYear([line('&  2021 Wizards', 0.6)], 2026)).toBe(2021);
   });
 
   it('keeps the prints with the year read, and those whose year is unknown', () => {

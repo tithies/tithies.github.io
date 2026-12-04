@@ -200,12 +200,13 @@ export function cropBox(cv: CV, card: Mat, pts: [number, number][]): Mat {
   }
 }
 
-/** Reads line crops (RGBA) with a recognizer: [text, conf] each. */
-export async function recognize(cv: CV, name: TextModel, crops: Mat[], batch = BATCH): Promise<{ text: string; conf: number }[]> {
+/** Reads line crops (RGBA) with a recognizer: the text, its mean confidence, and each character's (the year's digits
+ * count only when read surely: print-check.ts printedYear). */
+export async function recognize(cv: CV, name: TextModel, crops: Mat[], batch = BATCH): Promise<{ text: string; conf: number; chars: number[] }[]> {
   const chars = dictionaries.get(name);
   if (!chars) throw new Error(`The ${name} recognizer is not loaded`);
   const sess = session(name);
-  const out: { text: string; conf: number }[] = new Array(crops.length);
+  const out: { text: string; conf: number; chars: number[] }[] = new Array(crops.length);
   const ratio = (m: Mat) => m.cols / Math.max(1, m.rows);
   // Stable: equal ratios keep their order (as Python's sorted).
   const order = crops.map((_, i) => i).sort((a, b) => ratio(crops[a]) - ratio(crops[b]) || a - b);
@@ -246,7 +247,7 @@ export async function recognize(cv: CV, name: TextModel, crops: Mat[], batch = B
         }
         prev = best;
       }
-      out[i] = { text, conf: confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : 0 };
+      out[i] = { text, conf: confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : 0, chars: confs.map((v) => Math.round(v * 1e4) / 1e4) };
     });
   }
   return out;
