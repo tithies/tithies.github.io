@@ -447,22 +447,24 @@ body .mantine-Menu-item:where(:hover, :focus, [data-menu-active]):where(:not(:di
 .ti-foil[data-tint='off']::before {
   display: none;
 }
-/* The light (its band is 32 % to 68 % of the layer) travels only while it's over the card: from
-   −70 % (just off its left edge) to +70 % (just off its right edge) in 0.9 s, at an even speed (the
-   speed it crossed the card at before), then 0.75 s without it: a cycle of 1.65 s. */
+/* The light crosses the whole card, like the etched lines: it comes in from fully off its left edge
+   and goes fully off its right edge, then 0.75 s without it. Its band leans (105°), so its top runs
+   ahead of its bottom: on a card's picture (1.4 times as tall as wide) the band reaches from 6.5 %
+   to 93.5 % of the layer, so it travels from −95 % to +95 %. That takes 1.25 s at an even speed
+   (about the speed it had before), a cycle of 2 s. */
 .ti-foil::after {
   background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.75) 50%, transparent 68%);
   mix-blend-mode: screen;
-  transform: translateX(-70%);
-  animation: ti-foil-shine 1.65s linear infinite;
+  transform: translateX(-95%);
+  animation: ti-foil-shine 2s linear infinite;
 }
 @keyframes ti-foil-shine {
   0% {
-    transform: translateX(-70%);
+    transform: translateX(-95%);
   }
-  55%,
+  62.5%,
   100% {
-    transform: translateX(70%);
+    transform: translateX(95%);
   }
 }
 /* Etched: two thin silvery lines running down the card (like its etching), on the same rhythm: they
