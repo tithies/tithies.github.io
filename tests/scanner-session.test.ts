@@ -1,9 +1,9 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
 import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwins, finishDoubt, searchLead, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, reviewWhy, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
 import { scanCounts } from '@/features/scanner/scan-progress';
-import { CHECK_NO_YEARS, CHECK_VERSION, needsCheck, nextJob, setMarksRecheck, shouldYield } from '@/features/scanner/scan-queue';
+import { CHECK_NO_YEARS, CHECK_VERSION, needsCheck, needsRefind, nextJob, setMarksRecheck, shouldYield } from '@/features/scanner/scan-queue';
 import type { MarksRead } from '@/features/scanner/protocol';
-import { addSessionPhotos, clearScannerSession, deleteSessionCard, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
+import { addSessionPhotos, clearScannerSession, deleteSessionCard, keptAsIs, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, refindSessionPhoto, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
 
 const quad = [
@@ -91,6 +91,46 @@ describe('scanner job order', () => {
     expect(nextJob(two, { check: true })).toEqual({ kind: 'check', photos: [{ photoId: 'a', cards: [3] }, { photoId: 'b', cards: [1, 2] }] });
     expect(nextJob(named, { check: false })).toBeNull();
     expect(shouldYield(named)).toBe(false);
+  });
+
+  it('finds the cards of photos found with an older detector again once, after naming and before the checks', () => {
+    const checked = card(1, { check: { ms: 1, times: {} } });
+    const old = photo('a', 1, { status: 'named', cards: [checked] });
+    const now = photo('b', 2, { status: 'named', cards: [card(1)], detector: 'v4' });
+    expect(nextJob([old, now], { check: true, detector: 'v4' })).toEqual({ kind: 'refind', photoId: 'a' });
+    // Waiting photos are named first; without a known detector nothing is found again.
+    expect(nextJob([old, photo('c', 3, { status: 'queued' })], { check: true, detector: 'v4' })).toEqual({ kind: 'name', photoId: 'c' });
+    expect(nextJob([old, now], { check: true })).toEqual({ kind: 'check', photos: [{ photoId: 'b', cards: [1] }] });
+    // A photo whose cards are all the user's (corrected, moved, drawn or sent): nothing to find again.
+    const theirs = photo('d', 4, { status: 'named', cards: [card(1, { edit: { outline: true } }), card(2, { sentAt: 5 }), card(3, { source: 'user' }), card(4, { edit: { finish: 'foil' } })] });
+    expect(needsRefind(theirs, 'v4')).toBe(false);
+    expect(needsRefind(old, 'v4')).toBe(true);
+    expect(needsRefind({ ...old, detector: 'v4' }, 'v4')).toBe(false);
+  });
+
+  it('marks a card whose corners the user moved as theirs', async () => {
+    await saveSessionPhoto(photo('m', 1, { status: 'named', cards: [card(1, { edit: { lang: 'fr' } })] }));
+    const moved = await putSessionCard('m', { n: 1, quad, heightPx: 900, source: 'model', crop: new Blob(['c']), result: card(1).result }, { outline: true });
+    expect(moved?.photo.cards[0].edit).toEqual({ lang: 'fr', outline: true });
+    expect(cardStatus(moved!.photo.cards[0])).toBe('user');
+    const named = await putSessionCard('m', { n: 1, quad, heightPx: 900, source: 'model', crop: new Blob(['c']), result: card(1).result });
+    expect(named?.photo.cards[0].edit).toEqual({ lang: 'fr', outline: true });
+  });
+
+  it('gives the refound outlines only to cards still as they were, and marks the photo', async () => {
+    const q2 = [{ x: 1, y: 1 }, { x: 101, y: 1 }, { x: 101, y: 141 }, { x: 1, y: 141 }] as StoredCard['quad'];
+    const p = photo('r', 1, { status: 'named', cards: [card(1, { check: { ms: 1, times: {} } }), card(2, { edit: { outline: true } }), card(3)] });
+    await saveSessionPhoto(p);
+    const refound = { quad: q2, heightPx: 140, crop: new Blob(['n'], { type: 'image/webp' }), result: card(1).result };
+    // Card 3 moved meanwhile (its outline isn't the one found again from).
+    await updateSessionCard('r', 3, (c) => ({ ...c, quad: q2 }));
+    const saved = await refindSessionPhoto('r', 'v4', new Map([[1, { from: quad, card: refound }], [2, { from: quad, card: refound }], [3, { from: quad, card: refound }]]));
+    expect(saved?.detector).toBe('v4');
+    expect(saved?.cards[0]).toMatchObject({ quad: q2, heightPx: 140 });
+    expect(saved?.cards[0].check).toBeUndefined();
+    expect(saved?.cards[1].quad).toEqual(quad);
+    expect(keptAsIs(saved!.cards[1])).toBe(true);
+    expect(saved?.cards[2].heightPx).toBe(900);
   });
 
   it('checks only cards not checked yet that have the index top 20', () => {

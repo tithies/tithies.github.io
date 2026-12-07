@@ -10,8 +10,9 @@ import { scannerDb } from './store';
 export const SCANNER_LOCK = 'tithies-scanner-page';
 
 export interface ScanActivity {
-  /** Finding and naming the cards of photos, or reading the cards' prints and languages. */
-  phase: 'starting' | 'name' | 'check';
+  /** Finding and naming the cards of photos, finding them again with a newer detector, or reading the cards' prints
+   * and languages. */
+  phase: 'starting' | 'name' | 'refind' | 'check';
   /** Since the work last started, the whole run (scan-progress.ts, in cards read): done, of total. */
   done: number;
   total: number;
@@ -45,5 +46,6 @@ export async function scannerTabOpen(): Promise<boolean> {
 export function scanActivityText(a: ScanActivity): string {
   if (a.phase === 'starting') return 'Getting the Scanner ready…';
   const photo = a.photo ? ` · photo ${a.photo.at} of ${a.photo.of}` : '';
+  if (a.phase === 'refind') return `Improving the outlines${photo}`;
   return a.phase === 'name' ? `Finding the cards${photo}` : `Reading prints and languages${photo}${a.card ? ` · card ${a.card.at} of ${a.card.of}` : ''}`;
 }

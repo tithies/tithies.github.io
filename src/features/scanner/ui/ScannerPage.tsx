@@ -52,6 +52,9 @@ type ModelSource = 'published' | 'dropped';
 /** What cards are named against: the every-print index, or only the current account's prints of it. */
 type MatchAgainst = 'every' | 'mine';
 const sourceLabel = (s: ModelSource, v?: string) => (s === 'published' ? `published ${v ?? ''}`.trim() : 'dropped files');
+/** A published file's own version, from its path ("v4/card-detector.onnx"): the manifest's version is the index's, and
+ * a newer detector can be published alone (2026-12-04: v4's detector with v2's recognizer and index). */
+const fileVersion = (path: string | undefined, fallback?: string) => /^(v\d+)\//.exec(path ?? '')?.[1] ?? fallback;
 
 /**
  * The Scanner's developer page (dashboard.html#/collection/scanner/dev, not in the menu; the user's page is ScanPage).
@@ -308,11 +311,11 @@ export function ScannerPage() {
     const bytes = pub ? await readFile(pub.manifest.files.detector) : source === 'published' ? null : await cachedDetector();
     if (!bytes) return setDetector(null);
     const r = await engine.call({ type: 'loadDetector', bytes }, [bytes]);
-    setDetector({ ...r, from: pub ? `published ${pub.manifest.version}` : 'dropped file' });
+    setDetector({ ...r, from: pub ? `published ${fileVersion(pub.manifest.files.detector.path, pub.manifest.version)}` : 'dropped file' });
   };
 
   const loadModel = (which: ModelSource = modelSource) =>
-    run(`Loading the recognition model (${sourceLabel(which, installedRef.current?.manifest.version)})…`, async () => {
+    run(`Loading the recognition model (${sourceLabel(which, fileVersion(installedRef.current?.manifest.files.recognizer.path, installedRef.current?.manifest.version))})…`, async () => {
       const engine = engineRef.current!;
       let bytes: ArrayBuffer;
       let sha: string;
@@ -469,7 +472,7 @@ export function ScannerPage() {
   const resultsJson = useMemo(
     () =>
       JSON.stringify(
-        { engine: info, backend, models: sourceLabel(modelSource, installed?.manifest.version), against: matchAgainst, references: namer?.size ?? 0, method, photos: scanned.map(photoToJson) },
+        { engine: info, backend, models: sourceLabel(modelSource, fileVersion(installed?.manifest.files.recognizer.path, installed?.manifest.version)), detector: detector?.from, against: matchAgainst, references: namer?.size ?? 0, method, photos: scanned.map(photoToJson) },
         null,
         1,
       ),
@@ -712,7 +715,7 @@ export function ScannerPage() {
               {info ? `OpenCV ${info.opencv} · onnxruntime ${info.ort} · WebGPU ${info.webgpu ? 'available' : 'not available'}` : engineError ? 'Not started' : 'Starting…'}
             </Text>
             <Text size="sm">
-              Recognition: tuned model ({sourceLabel(modelSource, installed?.manifest.version)}): {backend ? `running on ${backend === 'webgpu' ? 'WebGPU' : 'the CPU'}` : 'not started'}
+              Recognition: tuned model ({sourceLabel(modelSource, fileVersion(installed?.manifest.files.recognizer.path, installed?.manifest.version))}): {backend ? `running on ${backend === 'webgpu' ? 'WebGPU' : 'the CPU'}` : 'not started'}
             </Text>
             <SegmentedControl
               size="xs"

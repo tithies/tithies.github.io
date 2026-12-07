@@ -4,9 +4,17 @@
  * order they were added, in one job: a photo's last visual checks run while the next photo's cards are read
  * (pipeline.ts checkPhotos). A check job stops between two cards when a new photo waits to be named.
  */
-import type { StoredCard, StoredPhoto } from './scan-session';
+import { keptAsIs, type StoredCard, type StoredPhoto } from './scan-session';
 
-export type ScanJob = { kind: 'name'; photoId: string } | { kind: 'check'; photos: { photoId: string; cards: number[] }[] };
+export type ScanJob = { kind: 'name'; photoId: string } | { kind: 'refind'; photoId: string } | { kind: 'check'; photos: { photoId: string; cards: number[] }[] };
+
+/**
+ * A photo whose cards were found with another detector than `detector` (the installed one; none recorded before
+ * 2026-12-07), and with a card the user hasn't made theirs: its cards are found again once (the user's choice,
+ * 2026-12-07: automatic), each such card taking the new outline when it names the same card at least as well.
+ */
+export const needsRefind = (p: StoredPhoto, detector: string | undefined): boolean =>
+  !!detector && p.status === 'named' && p.detector !== detector && p.cards.some((c) => !keptAsIs(c));
 
 /** A check made with the marks model at hand reads the marks (scanner-check.ts writes it as `check.v`). 3: the marks'
  * corner read right (engine/marks.ts, 2026-12-02): cards read with version 2 are read again once. 4: the year read on
@@ -35,11 +43,14 @@ export const needsCheck = (c: StoredCard): boolean => {
   return recheck.marks && (c.check.v ?? 0) < (recheck.years ? CHECK_VERSION : CHECK_NO_YEARS) && !c.sentAt && !corrected(c);
 };
 
-/** The next job: the oldest photo to name, else (checks on) every photo with cards to check, oldest first, else nothing. */
-export function nextJob(photos: readonly StoredPhoto[], opts: { check: boolean }): ScanJob | null {
+/** The next job: the oldest photo to name, else the oldest found with an older detector (`detector`: the installed
+ * one's SHA-256), else (checks on) every photo with cards to check, oldest first, else nothing. */
+export function nextJob(photos: readonly StoredPhoto[], opts: { check: boolean; detector?: string }): ScanJob | null {
   const byAge = [...photos].sort((a, b) => a.addedAt - b.addedAt);
   const toName = byAge.find((p) => p.status === 'queued');
   if (toName) return { kind: 'name', photoId: toName.id };
+  const toRefind = byAge.find((p) => needsRefind(p, opts.detector));
+  if (toRefind) return { kind: 'refind', photoId: toRefind.id };
   if (!opts.check) return null;
   const toCheck = byAge.flatMap((p) => {
     const cards = p.status === 'named' ? p.cards.filter(needsCheck).map((c) => c.n) : [];

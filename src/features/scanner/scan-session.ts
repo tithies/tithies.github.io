@@ -15,6 +15,9 @@ import { scannerDb } from './store';
 export interface CardEdit {
   /** The print picked by the user (an every-print index row: its finishes and artwork come along). */
   print?: CardMatch;
+  /** The user moved its corners (or drew it): its outline is theirs, a newer detector's doesn't replace it. Not kept
+   * before 2026-12-07. */
+  outline?: true;
   /** Scryfall language code. */
   lang?: string;
   finish?: Finish;
@@ -73,6 +76,9 @@ export interface StoredPhoto {
   cards: StoredCard[];
   /** The highest card number it has had: a deleted card's number isn't given again (absent before 2026-12-01). */
   lastN?: number;
+  /** The detector its cards were found with (its file's SHA-256; absent before 2026-12-07): a newer one finds them
+   * again once (scan-queue.ts needsRefind). */
+  detector?: string;
 }
 
 /** The session's photos, oldest first. */
@@ -116,17 +122,48 @@ export async function replaceSessionPhoto(p: StoredPhoto): Promise<boolean> {
  * and sent mark as they are now (made while it was being named); number 0 adds it, numbered after the others.
  * Returns the photo as saved and the card's number, or null when the photo is gone, or the card (deleted meanwhile).
  */
-export async function putSessionCard(photoId: string, card: Omit<StoredCard, 'edit' | 'sentAt'>): Promise<{ photo: StoredPhoto; n: number } | null> {
+export async function putSessionCard(photoId: string, card: Omit<StoredCard, 'edit' | 'sentAt'>, opts: { outline?: boolean } = {}): Promise<{ photo: StoredPhoto; n: number } | null> {
   return scannerDb.transaction('rw', scannerDb.scanPhotos, async () => {
     const p = await scannerDb.scanPhotos.get(photoId);
     if (!p) return null;
     const old = card.n ? p.cards.find((c) => c.n === card.n) : undefined;
     if (card.n && !old) return null;
     const n = old ? old.n : nextCardNumber(p);
-    const put: StoredCard = { ...card, n, ...(old?.edit ? { edit: old.edit } : {}), ...(old?.sentAt ? { sentAt: old.sentAt } : {}) };
+    // The user's corners (opts.outline): marked, so a newer detector leaves them.
+    const edit = opts.outline ? { ...old?.edit, outline: true as const } : old?.edit;
+    const put: StoredCard = { ...card, n, ...(edit ? { edit } : {}), ...(old?.sentAt ? { sentAt: old.sentAt } : {}) };
     const next = { ...p, cards: old ? p.cards.map((c) => (c.n === n ? put : c)) : [...p.cards, put], lastN: Math.max(lastNumber(p), n) };
     await scannerDb.scanPhotos.put(next);
     return { photo: next, n };
+  });
+}
+
+/** A card found again by a newer detector: its new outline, cut-out and search (its check then reads it again). */
+export type Refound = Pick<StoredCard, 'quad' | 'heightPx' | 'crop' | 'result'>;
+
+/** The user made the card theirs (corrected, moved its corners, drew it) or sent it: a newer detector leaves it. */
+export const keptAsIs = (c: StoredCard): boolean => !!(c.edit?.print || c.edit?.lang || c.edit?.finish || c.edit?.outline || c.sentAt || c.source === 'user');
+
+const sameCorners = (a: Quad, b: Quad) => a.every((p, i) => p.x === b[i].x && p.y === b[i].y);
+
+/**
+ * A photo's cards found again with the detector `detector`: each card of `refound` (by number) takes its new outline
+ * if it's still as it was then (`from`: not moved, corrected or sent meanwhile), and its check goes (read again); the
+ * photo is marked as found with that detector. Returns the photo as saved, or null when it's gone.
+ */
+export async function refindSessionPhoto(photoId: string, detector: string, refound: ReadonlyMap<number, { from: Quad; card: Refound }>): Promise<StoredPhoto | null> {
+  return scannerDb.transaction('rw', scannerDb.scanPhotos, async () => {
+    const p = await scannerDb.scanPhotos.get(photoId);
+    if (!p) return null;
+    const cards = p.cards.map((c) => {
+      const r = refound.get(c.n);
+      if (!r || keptAsIs(c) || !sameCorners(c.quad, r.from)) return c;
+      const { check: _check, ...rest } = c;
+      return { ...rest, ...r.card };
+    });
+    const next: StoredPhoto = { ...p, cards, detector };
+    await scannerDb.scanPhotos.put(next);
+    return next;
   });
 }
 

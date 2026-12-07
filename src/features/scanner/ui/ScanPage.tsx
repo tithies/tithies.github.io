@@ -8,7 +8,7 @@ import { ExportProgressModal, RecentExportsModal } from '@/lib/export/ui/ExportP
 import { longDate } from '@/lib/format';
 import { JobProgress } from '@/lib/ui/JobProgress';
 import { siteOf } from '@/lib/sites/registry';
-import type { Quad } from '../geometry';
+import { quadIoU, type Quad } from '../geometry';
 import type { LabelCard } from '../labels';
 import { checkPhotos, disposePhoto, loadPhoto, nameQuads, scanPhoto, ScanStopped, type CardMatch } from '../pipeline';
 import type { IndexPrint } from '../index-file';
@@ -18,19 +18,22 @@ import { cardStatus, chosenPrint, langPrintOf, langPrintWanted, moxfieldIdsToFin
 import { findLangPrint, findMoxfieldCards } from '../lang-prints';
 import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
 import { photoSummary, scanCounts, scanProgress, type RunBase, type ScanProgress } from '../scan-progress';
-import { nextJob, setMarksRecheck, shouldYield, type ScanJob } from '../scan-queue';
+import { needsRefind, nextJob, setMarksRecheck, shouldYield, type ScanJob } from '../scan-queue';
 import {
   addSessionPhotos,
   clearScannerSession,
   cropBlob,
   deleteSessionCard,
+  keptAsIs,
   markSessionSent,
   putSessionCard,
+  refindSessionPhoto,
   removeSessionPhoto,
   replaceSessionPhoto,
   saveSessionPhoto,
   sessionPhotos,
   updateSessionCard,
+  type Refound,
   type StoredCard,
   type StoredPhoto,
 } from '../scan-session';
@@ -328,10 +331,13 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   setMarksRecheck(checkable && !!rt.textModels?.hasMarks, !!yearOf);
   const checkOpts = useMemo(() => (rt.textModels ? { models: rt.textModels, prints: true, language: true, marksOf, yearOf } : null), [rt.textModels, marksOf, yearOf]);
 
-  // The work, one job at a time: every photo named first, then the checks.
+  // The installed detector: photos found with another (an older one) are found again once.
+  const detector = rt.installed?.manifest.files.detector.sha256;
+  // The work, one job at a time: every photo named first, then the outlines of photos found with an older detector,
+  // then the checks.
   useEffect(() => {
     if (rt.state !== 'ready' || job || !photos || !rt.engine) return;
-    const next = nextJob(photos, { check: checkable });
+    const next = nextJob(photos, { check: checkable, detector });
     if (!next) return;
     const engine = rt.engine;
     const my = gen.current;
@@ -350,8 +356,33 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               const result = c.byMethod[CHECKED_METHOD];
               if (result) cards.push({ n: c.n, quad: c.quad, heightPx: c.heightPx, source: c.source, crop: await cropBlob(c.crop), result });
             }
-            const named: StoredPhoto = { ...p, width: scan.width, height: scan.height, status: 'named', cards };
+            const named: StoredPhoto = { ...p, width: scan.width, height: scan.height, status: 'named', cards, ...(detector ? { detector } : {}) };
             if (live() && (await replaceSessionPhoto(named))) show(named);
+          } finally {
+            disposePhoto(scan);
+          }
+        } else if (next.kind === 'refind') {
+          // Found again with the new detector: a card the user hasn't made theirs takes the new outline when it
+          // names the same card at least as well (a corrected outline fits the card better, and stays).
+          const p = photos.find((x) => x.id === next.photoId)!;
+          const scan = await scanPhoto(engine, new File([p.blob], p.name, { type: p.type }), rt.namer, { scale: 1, modelThreshold: 0.2, cleanup: true, check: null, stop: () => !live() });
+          try {
+            const refound = new Map<number, { from: Quad; card: Refound }>();
+            for (const c of p.cards) {
+              if (keptAsIs(c)) continue;
+              let best: (typeof scan.cards)[number] | null = null;
+              let bestIoU = 0.5;
+              for (const s of scan.cards) {
+                const iou = quadIoU(c.quad, s.quad);
+                if (iou >= bestIoU) [best, bestIoU] = [s, iou];
+              }
+              const result = best?.byMethod[CHECKED_METHOD];
+              const was = c.result.candidates[0];
+              const now = result?.candidates[0];
+              if (!best || !result || !was || !now || now.name !== was.name || now.score < was.score || sameQuad(best.quad, c.quad)) continue;
+              refound.set(c.n, { from: c.quad, card: { quad: best.quad, heightPx: best.heightPx, crop: await cropBlob(best.crop), result } });
+            }
+            if (live() && detector) show(await refindSessionPhoto(p.id, detector, refound));
           } finally {
             disposePhoto(scan);
           }
@@ -390,11 +421,14 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         if (!live() || e instanceof ScanStopped || e instanceof ClosedError) return;
         const msg = (e as Error).message;
         // Plain words on the page, the details in the console.
-        console.error(`Scanner: ${next.kind === 'name' ? 'naming a photo’s cards' : 'checking cards'}`, e);
+        console.error(`Scanner: ${next.kind === 'name' ? 'naming a photo’s cards' : next.kind === 'refind' ? 'finding a photo’s cards again' : 'checking cards'}`, e);
         if (next.kind === 'name') {
           const p = photos.find((x) => x.id === next.photoId)!;
           const failed: StoredPhoto = { ...p, status: 'failed', error: msg };
           if (await replaceSessionPhoto(failed)) show(failed);
+        } else if (next.kind === 'refind') {
+          // Its cards stay as they were, and it isn't tried again with this detector.
+          if (detector) show(await refindSessionPhoto(next.photoId, detector, new Map()));
         } else setError('Some cards’ print and language couldn’t be read: the Scanner tries again. If this message keeps coming back, reload the page.');
       } finally {
         if (live()) setJob(null);
@@ -443,7 +477,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       if (checkOpts && rt.textModels?.available && result.more) check = withoutLines((await checkCard(engine, checkOpts.models, id, quad, result, checkOpts)).check);
       if (!latest()) return;
       const old = n === null ? undefined : p.cards.find((c) => c.n === n);
-      const saved = await putSessionCard(p.id, { n: n ?? 0, quad, heightPx: named.heightPx, source: old?.source ?? 'user', crop, result, ...(check ? { check } : {}) });
+      const saved = await putSessionCard(p.id, { n: n ?? 0, quad, heightPx: named.heightPx, source: old?.source ?? 'user', crop, result, ...(check ? { check } : {}) }, { outline: true });
       if (saved) {
         show(saved.photo);
         setSelected(saved.n);
@@ -580,7 +614,13 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const counts = useMemo(() => scanCounts(photos ?? [], checkable), [photos, checkable]);
   const { toName, toCheck } = counts;
   const canRun = rt.state === 'starting' || rt.state === 'loading' || rt.state === 'ready';
-  const busy = !!photos && canRun && (toName > 0 || toCheck > 0 || !!job);
+  const toRefind = useMemo(() => (photos ?? []).filter((p) => needsRefind(p, detector)).length, [photos, detector]);
+  const busy = !!photos && canRun && (toName > 0 || toCheck > 0 || toRefind > 0 || !!job);
+  // The photos found again in this run (from the first job of it): "photo 3 of 52".
+  const refindRun = useRef(0);
+  if (toRefind > refindRun.current) refindRun.current = toRefind;
+  if (!toRefind && job?.kind !== 'refind') refindRun.current = 0;
+  const refinding = job?.kind === 'refind' ? { at: refindRun.current - toRefind + 1, of: refindRun.current } : null;
   /** What was done when the work last started: the progress counts from there. */
   const runBase = useRef<RunBase | null>(null);
   const base: RunBase = runBase.current ?? { named: counts.named, checked: counts.checked, read: counts.read };
@@ -588,8 +628,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const progress = busy && rt.state === 'ready' ? scanProgress(photos ?? [], base, checkable, finding) : null;
   // The entry is written when the progress changes (not on every render).
   // The photos being worked on, for a tab watching the scan.
-  const workingOn = job ? (job.kind === 'name' ? [job.photoId] : job.photos.map((x) => x.photoId)) : [];
-  const progressKey = JSON.stringify([progress, workingOn]);
+  const workingOn = job ? (job.kind === 'check' ? job.photos.map((x) => x.photoId) : [job.photoId]) : [];
+  const progressKey = JSON.stringify([progress, workingOn, refinding]);
   useEffect(() => {
     if (!busy) {
       runBase.current = null;
@@ -599,6 +639,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     runBase.current ??= base;
     const at = Date.now();
     if (rt.state !== 'ready') void setScanActivity({ phase: 'starting', done: 0, total: 0, at });
+    else if (refinding) void setScanActivity({ phase: 'refind', done: refinding.at - 1, total: refinding.of, photo: refinding, photoIds: workingOn, at });
     else if (progress) void setScanActivity({ phase: progress.step === 1 ? 'name' : 'check', done: progress.done, total: progress.total, photo: progress.photo, card: progress.card, photoIds: workingOn, at });
   }, [busy, rt.state, progressKey]);
   useEffect(() => () => void setScanActivity(null), []);
@@ -701,7 +742,13 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
           </Center>
         ) : (
           <Stack gap="sm">
-            {progress && (
+            {refinding && (
+              <Stack gap={4}>
+                <Text size="sm">Improving the outlines with the newer version · photo {refinding.at} of {refinding.of}</Text>
+                <JobProgress size="sm" done={refinding.at - 1} total={refinding.of} color="violet" />
+              </Stack>
+            )}
+            {progress && !refinding && (
               <Stack gap={4}>
                 <Text size="sm">{progressText(progress, jobPhoto?.name)}</Text>
                 <JobProgress size="sm" done={progress.done} total={progress.total} note={progress.steps > 1 ? `step ${progress.step} of ${progress.steps}` : undefined} color="violet" />
