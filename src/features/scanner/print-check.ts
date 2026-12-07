@@ -109,6 +109,11 @@ export function readBottom(lines: readonly TextLineRead[]): BottomRead {
   return { numbers, text: text.join(' '), ...(year ? { year } : {}) };
 }
 
+/** The bottom line is found and read a second time, enlarged (engine readBottomAgain), when the card's read finds no
+ * number on it: a small card's number boxes are missed or merged at the card's size (trainer: verify.print_lines). Its
+ * lines are added to the card's for the print and the finish. */
+export const readAgain = (lines: readonly TextLineRead[]) => readBottom(lines).numbers.size === 0;
+
 const oneOff = (a: string, b: string) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A set code at a word's start in the bottom line's text (letters and digits only). */

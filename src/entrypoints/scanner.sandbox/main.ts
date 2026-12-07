@@ -11,7 +11,7 @@ import { loadDetector, runDetector } from '@/features/scanner/engine/detector';
 import { free, loadOpenCv, type CV, type Mat } from '@/features/scanner/engine/opencv';
 import { CHECK_H, CHECK_W, visualCheck } from '@/features/scanner/engine/print-visual';
 import { VisualPool } from '@/features/scanner/engine/visual-pool';
-import { benchText, cropBox, detectText, loadTextModel, recognize, warmText, type TextBox } from '@/features/scanner/engine/text';
+import { benchText, cropBox, detectText, loadTextModel, readBottomAgain, recognize, warmText, type TextBox } from '@/features/scanner/engine/text';
 import { loadMarksModel, readMarks } from '@/features/scanner/engine/marks';
 import { quadSize } from '@/features/scanner/geometry';
 import { CHANNEL, type CardFeatures, type DetectedCard, type EngineCall, type EngineReply, type EngineRequest, type EngineResults, type Features } from '@/features/scanner/protocol';
@@ -212,6 +212,12 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
       const boxes = d.boxes;
       const reads = await recognize(c, req.model, req.lines.map((i) => (crops[i] ??= cropBox(c, d.card, boxes[i].pts))));
       const lines = req.lines.map((i, k) => ({ ...boxGeo(d.boxes![i].pts), text: reads[k].text, conf: reads[k].conf, ...(reads[k].chars.length === reads[k].text.length ? { chars: reads[k].chars } : {}) }));
+      return { result: { lines, ms: performance.now() - t0 } };
+    }
+    case 'readBottomAgain': {
+      const c = needCv();
+      const t0 = performance.now();
+      const lines = await readBottomAgain(c, detail(req.detailId).card);
       return { result: { lines, ms: performance.now() - t0 } };
     }
     case 'checkPrint': {

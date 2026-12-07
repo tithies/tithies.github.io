@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { bottomCode, boxesWhere, languageOf, linesOf, nearCode, scriptOf, similarity, stageFirst, type OtherReading, type TextState } from '@/features/scanner/language';
 import type { CardMatch } from '@/features/scanner/pipeline';
 import { checkName, nameByCode, nameByLine, nameFirst, nameSure } from '@/features/scanner/name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, codeRead, digits, finishOf, keptByYear, marksMatter, ocrAgrees, printed, printedCodes, printedYear, readBottom, shows } from '@/features/scanner/print-check';
-import type { MarksRead, TextBoxGeo } from '@/features/scanner/protocol';
+import { afterVisual, beforeVisual, bottomSeen, candidates, codeRead, digits, finishOf, keptByYear, marksMatter, ocrAgrees, printed, printedCodes, printedYear, readAgain, readBottom, shows } from '@/features/scanner/print-check';
+import type { MarksRead, TextBoxGeo, TextLineRead } from '@/features/scanner/protocol';
 
 // Written by the trainer from real readings: python -m trainer verify fixture --out tests/fixtures/scanner-check.
 // Each case is one card read in stages as the page does: the boxes found, the Latin readings of the boxes the
@@ -34,6 +34,8 @@ interface Case {
   };
   /** The finish the marks gave the chosen print. */
   finish?: { finish: string | null; how: string };
+  /** The bottom band's second, enlarged read, when the first found no number on it (null: not made). */
+  again?: TextLineRead[] | null;
 }
 const cases = (JSON.parse(readFileSync(`${__dirname}/fixtures/scanner-check/cases.json`, 'utf8')) as { cases: Case[] }).cases;
 
@@ -66,6 +68,8 @@ function staged(c: Pick<Case, 'boxes' | 'latin'>) {
 }
 
 const label = (c: Case) => c.print?.hits[0]?.name ?? c.name ?? '?';
+/** The lines the print and the finish read: the first stage's, and the bottom band's second read when the trainer made one. */
+const printLines = (c: Case, state: TextState) => [...linesOf(state), ...(c.again ?? [])];
 
 describe('phase 3 rules decide as the trainer does', () => {
   it('has the cases', () => {
@@ -78,13 +82,25 @@ describe('phase 3 rules decide as the trainer does', () => {
     expect(diff).toEqual([]);
   });
 
+  it('reads the bottom line again exactly where the trainer did', async () => {
+    const withPrint = cases.filter((c) => c.print);
+    expect(withPrint.filter((c) => c.again).length).toBeGreaterThan(3);
+    const diff: string[] = [];
+    for (const c of withPrint) {
+      const { state, readLatin } = staged(c);
+      await readLatin(c.first);
+      if (readAgain(linesOf(state)) !== (c.again != null)) diff.push(`${label(c)}: read again ${readAgain(linesOf(state))}`);
+    }
+    expect(diff).toEqual([]);
+  });
+
   it('prints', async () => {
     const diff: string[] = [];
     for (const c of cases) {
       if (!c.print) continue;
       const { state, readLatin } = staged(c);
       await readLatin(c.first);
-      const b = beforeVisual(c.print.hits, linesOf(state), c.print.marks ?? null);
+      const b = beforeVisual(c.print.hits, printLines(c, state), c.print.marks ?? null);
       const d = b.decided ?? afterVisual(b.pool, b.narrowed, c.print.used, c.print.visual, b.read, b);
       if (d.pick !== c.print.pick || d.how !== c.print.how) diff.push(`${label(c)}: ${d.pick} (${d.how}) instead of ${c.print.pick} (${c.print.how})`);
       if (c.print.kept?.length && JSON.stringify(d.kept ?? []) !== JSON.stringify(c.print.kept)) diff.push(`${label(c)}: kept ${d.kept} instead of ${c.print.kept}`);
@@ -107,7 +123,7 @@ describe('phase 3 rules decide as the trainer does', () => {
       await readLatin(c.first);
       const hits = c.print!.hits;
       const cands = candidates(hits);
-      const { lineSeen } = bottomSeen((cands.length ? cands : [0]).map((i) => hits[i]), linesOf(state));
+      const { lineSeen } = bottomSeen((cands.length ? cands : [0]).map((i) => hits[i]), printLines(c, state));
       const got = finishOf(hits[c.print!.pick], c.print!.marks, lineSeen);
       if (got.finish !== c.finish.finish || got.how !== c.finish.how) diff.push(`${label(c)}: ${got.finish} (${got.how}) instead of ${c.finish.finish} (${c.finish.how})`);
     }
@@ -122,11 +138,11 @@ describe('phase 3 rules decide as the trainer does', () => {
       const { state, readLatin } = staged(c);
       await readLatin(c.first);
       const hits = c.print!.hits;
-      const b = beforeVisual(hits, linesOf(state), null);
+      const b = beforeVisual(hits, printLines(c, state), null);
       const d = b.decided ?? afterVisual(b.pool, b.narrowed, c.print!.used, c.print!.visual, b.read, b);
       if (d.pick !== c.print!.pick || d.how !== c.print!.how) diff.push(`${label(c)}: ${d.pick} (${d.how}) without the marks, ${c.print!.pick} (${c.print!.how}) with`);
       const cands = candidates(hits);
-      const { lineSeen } = bottomSeen((cands.length ? cands : [0]).map((i) => hits[i]), linesOf(state));
+      const { lineSeen } = bottomSeen((cands.length ? cands : [0]).map((i) => hits[i]), printLines(c, state));
       const f = finishOf(hits[d.pick], null, lineSeen);
       if (c.finish && (f.finish !== c.finish.finish || f.how !== c.finish.how)) diff.push(`${label(c)}: finish ${f.finish} (${f.how}) without the marks, ${c.finish.finish} (${c.finish.how}) with`);
     }
@@ -178,6 +194,16 @@ describe('phase 3 helpers', () => {
     expect([...readBottom([line('C Q199 TDCENIOHN STANKO')]).numbers]).toEqual(['199']);
     expect([...readBottom([line('RO216 TDC'), line('LO273 LTR')]).numbers]).toEqual(['216', '273']);
     expect([...readBottom([line('DOMINIK MAYER'), line('TDCQ199'), line('Q1999')]).numbers]).toEqual([]);
+  });
+
+  it('reads the bottom line again only when no number was read on it', () => {
+    const line = (text: string, y = 0.95) => ({ y, x: 0.07, h: 0.02, text, conf: 0.9 });
+    expect(readAgain([line('283 R'), line('C21·ENJIM NELSON')])).toBe(false);
+    // Abundant Harvest's tiny line: a set code but no number.
+    expect(readAgain([line('u11'), line('STA·JP')])).toBe(true);
+    // A year is no number; the rules text's numbers don't count.
+    expect(readAgain([line('© 2012 Wizards of the Coast'), line('Draw 2 cards.', 0.7)])).toBe(true);
+    expect(readAgain([])).toBe(true);
   });
 
   it('reads another name only from its set code and number, or a clear name line', () => {

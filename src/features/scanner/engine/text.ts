@@ -200,6 +200,41 @@ export function cropBox(cv: CV, card: Mat, pts: [number, number][]): Mat {
   }
 }
 
+/** The bottom band's second read (trainer: verify.BOTTOM_AGAIN): the cut-out from y ≥ AGAIN_Y enlarged AGAIN_SCALE×
+ * (cubic), its lines found (longest side up to AGAIN_LIMIT) and read with the Latin recognizer. */
+export const AGAIN_Y = 0.86;
+export const AGAIN_SCALE = 2;
+export const AGAIN_LIMIT = 2000;
+
+/** The bottom band of a card cut-out (RGBA, W × H) found and read again, enlarged: its lines in the cut-out's
+ * coordinates (as shares of W and H, as findText's). */
+export async function readBottomAgain(cv: CV, card: Mat): Promise<{ y: number; x: number; h: number; text: string; conf: number; chars?: number[] }[]> {
+  const W = card.cols;
+  const H = card.rows;
+  const y0 = Math.floor(AGAIN_Y * H);
+  const k = AGAIN_SCALE;
+  const roi = card.roi(new cv.Rect(0, y0, W, H - y0));
+  const band = new cv.Mat();
+  const crops: Mat[] = [];
+  try {
+    cv.resize(roi, band, new cv.Size(Math.round(W * k), Math.round((H - y0) * k)), 0, 0, cv.INTER_CUBIC);
+    const boxes = await detectText(cv, band, AGAIN_LIMIT);
+    if (!boxes.length) return [];
+    for (const b of boxes) crops.push(cropBox(cv, band, b.pts));
+    const reads = await recognize(cv, 'latin', crops);
+    return boxes.map((b, i) => ({
+      y: (b.pts.reduce((s2, q) => s2 + q[1], 0) / 4 / k + y0) / H,
+      x: Math.min(...b.pts.map((q) => q[0])) / k / W,
+      h: (b.pts[3][1] - b.pts[0][1]) / k / H,
+      text: reads[i].text,
+      conf: reads[i].conf,
+      ...(reads[i].chars.length === reads[i].text.length ? { chars: reads[i].chars } : {}),
+    }));
+  } finally {
+    free(roi, band, ...crops);
+  }
+}
+
 /** Reads line crops (RGBA) with a recognizer: the text, its mean confidence, and each character's (the year's digits
  * count only when read surely: print-check.ts printedYear). */
 export async function recognize(cv: CV, name: TextModel, crops: Mat[], batch = BATCH): Promise<{ text: string; conf: number; chars: number[] }[]> {

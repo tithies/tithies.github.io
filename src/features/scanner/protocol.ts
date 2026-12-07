@@ -113,6 +113,8 @@ export type EngineRequest =
   | { type: 'findText'; detailId: string }
   /** Reads boxes `lines` (indices into findText's boxes) with a recognizer. */
   | { type: 'readText'; detailId: string; model: Exclude<TextModelName, 'det'>; lines: number[] }
+  /** The cut-out's bottom band found and read again, enlarged (engine/text.ts readBottomAgain; the Latin recognizer loaded). */
+  | { type: 'readBottomAgain'; detailId: string }
   /** Which of the candidates' pictures (same art) the cut-out is (engine/print-visual.ts). */
   | { type: 'checkPrint'; detailId: string; pictures: ImageBitmap[] }
   /** Runs the detector and a recognizer once on blank input (WebGPU compiles their shaders now). */
@@ -144,6 +146,7 @@ export interface EngineResults {
   cardDetail: { ms: number };
   findText: { boxes: TextBoxGeo[]; ms: number };
   readText: { lines: TextLineRead[]; ms: number };
+  readBottomAgain: { lines: TextLineRead[]; ms: number };
   checkPrint: { winner: number | null; margin: number; pairs: number[][]; ms: number };
   releaseDetail: null;
   loadMarksModel: { backend: 'webgpu' | 'wasm'; ms: number };

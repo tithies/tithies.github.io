@@ -11,7 +11,7 @@ import type { Quad } from './geometry';
 import { boxesWhere, languageOf, linesOf, otherScripts, stageFirst, type LanguageResult, type TextState } from './language';
 import type { CardMatch, MethodResult } from './pipeline';
 import { checkName, nameFirst, nameSure, type NameDecision } from './name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, finishOf, marksMatter, MAX_PICTURES, printedCodes, type Finish, type FinishHow, type PrintDecision } from './print-check';
+import { afterVisual, beforeVisual, bottomSeen, candidates, finishOf, marksMatter, MAX_PICTURES, printedCodes, readAgain, type Finish, type FinishHow, type PrintDecision } from './print-check';
 import type { MarksRead, TextLineRead, TextModelName } from './protocol';
 import { ensureFile, hasMarks, hasOcr, MARKS_ROLE, type Installed, type OcrRole } from './published';
 import { CHECK_NO_YEARS, CHECK_VERSION } from './scan-queue';
@@ -43,6 +43,8 @@ export interface CardCheck {
   language?: LanguageResult;
   /** Lines read with the Latin recognizer (for the page and the results JSON). */
   lines?: TextLineRead[];
+  /** The bottom band's second, enlarged read (print-check.ts readAgain), when the first found no number on it. */
+  again?: TextLineRead[];
   ms: number;
   /** Where the time went (ms): cut-out, models loaded, text found, first Latin reading, the name read (with the name line), pictures fetched, visual check, language (with its later readings). */
   times: Record<string, number>;
@@ -247,7 +249,15 @@ export async function checkCard(
         check.name = n;
         named = nameFirst(hits, n.pick);
       }
-      const b = beforeVisual(named.hits, linesOf(state), marks);
+    }
+    // The bottom line read again, enlarged, when no number was read on it: for the print and the finish.
+    if ((opts.prints || check.v) && readAgain(linesOf(state))) {
+      check.again = (await engine.call({ type: 'readBottomAgain', detailId })).lines;
+      lap('again');
+    }
+    const printLines = () => [...linesOf(state), ...(check.again ?? [])];
+    if (opts.prints) {
+      const b = beforeVisual(named.hits, printLines(), marks);
       let d = b.decided;
       if (!d) {
         const pool = b.pool.slice(0, MAX_PICTURES);
@@ -267,7 +277,7 @@ export async function checkCard(
     if (check.v) {
       // The finish the marks give (the ★ or • counts when the modern line was seen).
       const cands = candidates(named.hits);
-      check.lineSeen = bottomSeen((cands.length ? cands : [0]).map((i) => named.hits[i]), linesOf(state)).lineSeen;
+      check.lineSeen = bottomSeen((cands.length ? cands : [0]).map((i) => named.hits[i]), printLines()).lineSeen;
       check.finish = finishOf(hits[pick], marks, check.lineSeen);
     }
     if (opts.language) {

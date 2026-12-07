@@ -51,7 +51,7 @@ import { useScanner, type ScannerRuntime } from './useScanner';
 
 const mb = (b: number) => `${Math.max(1, Math.round(b / 1e6))} MB`;
 /** The check's text lines are not kept. */
-const withoutLines = ({ lines: _, ...rest }: CardCheck): Omit<CardCheck, 'lines'> => rest;
+const withoutLines = ({ lines: _, again: _a, ...rest }: CardCheck): Omit<CardCheck, 'lines' | 'again'> => rest;
 const sameQuad = (a: Quad, b: Quad) => a.every((p, i) => p.x === b[i].x && p.y === b[i].y);
 
 type RunningJob = ScanJob & { done: number; total: number };

@@ -56,7 +56,7 @@ Each changes results: measured in the trainer (`verify prints`) with the user's 
 - **Old-frame cards** (no ★ or •): their finish shows only by the shooting star on foils; until the model reads it surely, they stay orange when it isn't seen (the user's choice, 2026-12-03).
 - **The finish's orange:** 13–18 % of cards turn orange because their ★ or • isn't read (fingers, overlaps, small cards). The user kept it; if it's too many in practice, they may prefer them not orange.
 - **Better bottom-line reading:** the pretrained text models can't read the tiniest lines (Fog's "172/249" on the 2003 frame's pebbled border). Measured options:
-  - a second, enlarged read of the bottom band where the first found nothing: +13 numbers and +7 years of 359 cards, no wrong number; needs an engine step;
+  - a second, enlarged read of the bottom band where the first found no number: done 2026-12-07 (`readAgain`; same-art cards sure +1 on each split, none wrong; finishes right +3 and +4);
   - B2, a reader trained on collector lines (Scryfall's bands "photographed", labels from the clean scans): its own plan, if wanted.
 - **A print read beyond the 20 closest:** Path of Ancestry's print (CMM #423) isn't among them (lands have dozens of same-art prints); a set code and number read could take any print of that name.
 - **Small cards** (under about 450 px): their bottom line is misread or unreadable and the pictures are too close; they show orange.
