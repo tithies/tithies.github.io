@@ -2,41 +2,56 @@
 
 **Feature:** you add photos, and Tithies finds every Magic card in them: each card's outline (its 4 corners), the card, its print, its language and its finish. You correct the list, then add it to a Moxfield binder or collection.
 **Foil:** read from the card's marks (the bottom line's ★ or •, the shooting star of some older foils); a print sold in one finish has it; otherwise the user sets it per row. Telling foil by its shine is out of scope.
-**What's left:** `SCANNER_PLAN.md` (improvements only, none urgent). **Training kit:** the private repo `tithies-scanner-trainer`, cloned next to this one (its README has every command).
+**What's left:** `SCANNER_PLAN.md` (decisions, what was tried, improvements). **Training kit:** the private repo `tithies-scanner-trainer`, cloned next to this one (its README has every command).
 
 ---
 
-## 1. Where it stands (2026-12-02)
+## 1. Where it stands (2026-12-08)
 
 **Built** (on master, released):
-- **The Scanner page** (`dashboard.html#/collection/scanner`; hidden from the menu for now, by the user's choice: one line in `Layout.tsx`'s NAV puts it back): photos in, one row per card (name, print, language, finish), the user's corrections (in the table, or in a card's panel beside it on the photo), the cards added to a Moxfield binder or collection. The scan is kept in IndexedDB until "Clear scan", goes on behind the dashboard's other pages (the menu's "Running" list), and a second tab watches it.
+- **The Scanner page** (`dashboard.html#/collection/scanner`; hidden from the menu for now, by the user's choice: one line in `Layout.tsx`'s NAV puts it back):
+  - photos in, one row per card (name, print, language, finish);
+  - the user's corrections, in the table or in a card's panel beside it on the photo;
+  - the cards added to a Moxfield binder or collection.
+  - The scan is kept in IndexedDB until "Clear scan", goes on behind the dashboard's other pages (the menu's "Running" list), and a second tab watches it. Photos found with an older detector are found again once, and cards checked before a new ability of the check are read again once.
 - **The developer page** (`#/collection/scanner/dev`, not in the menu): dropped model and index files, "Only my prints", the labelling mode, the scores table, "Copy results JSON".
 - **Engines:** OpenCV.js 4.12 and onnxruntime-web 1.31.1 (JSEP) on WebGPU (WASM otherwise), in a sandboxed iframe.
 - **Models** (section 3), published on Hugging Face (`tithies/card-scanner`) with the every-print index, which the trainer's daily job keeps current:
-  - the detector (`card-detector.onnx`) finds the cards' corners;
-  - the recognizer (`card-recognizer.onnx`, a fine-tuned DINOv2-small) names them against every print (about 105,000 pictures);
-  - PaddlePaddle's PP-OCRv5 models read the card's text;
-  - the marks model (`card-marks.onnx`) reads promo stamps, date stamps, serial numbers, The List's icon, the ★ or • and the shooting star.
-- **The check** (section 2): the name read on the card when the picture isn't sure; the print among same-art reprints (bottom line, marks, picture), shown as sure only when it can be trusted; the finish from the marks; the language from the card's own text.
+  - **the detector** (`card-detector.onnx`, v5) finds the cards' corners;
+  - **the recognizer** (`card-recognizer.onnx`, v2, a fine-tuned DINOv2-small) names them against every print (about 105,000 pictures);
+  - **PaddlePaddle's PP-OCRv5 models** read the card's text;
+  - **the marks model** (`card-marks.onnx`, v2) reads promo stamps, date stamps, serial numbers, The List's icon, the ★ or •, the shooting star, and whether the bottom corner is in view.
+- **The check** (section 2):
+  - the name read on the card when the picture isn't sure;
+  - the print among same-art reprints (bottom line, year, marks, picture), shown as sure only when it can be trusted;
+  - the finish from the marks;
+  - the language from the card's own text.
 
-**Measured on every labelled photo** (`python -m trainer verify prints`, 2026-12-02; the test split holds 47 photos, 14 of them the `test-marks` photos of promo, List and foil cards):
+**Measured on every labelled photo** (`python -m trainer verify prints`, detector v5 and marks v2, 2026-12-08). The test split holds 56 photos: 14 of promo, List and foil cards (`test-marks`) and 8 close-ups among them. The train split's cards were in marks v2's training.
 
-| | Test (246 cards) | Train (312 cards) |
+| | Test (255 cards) | Train (336 cards) |
 |---|---|---|
-| Prints right: search alone → full check | 181 → **231** (93.9 %) | 254 → **298** (95.5 %) |
-| Names right | 241 → 242 | 307 → 307 |
-| Cards with same-art prints shown sure (green) | 128 of 158, none wrong | 129 of 179, none wrong |
-| Finish unread (orange) | 13 % | 18 % |
+| Prints right: search alone → full check | 190 → **243** (95.3 %) | 272 → **324** (96.4 %) |
+| Names right | 250 → 251 | 330 → 331 |
+| Cards with same-art prints shown sure (green) | 143 of 168, none wrong | 161 of 188, none wrong |
+| Finish, against the labelled ones | 237 right, 15 unread, 2 wrong (of 254) | 315 right, 18 unread, 2 wrong (of 335) |
 
-- **On the first 33 test photos** (199 cards, the earlier benchmark): found 99.5 %, names 98.5 %, prints 76.4 % (search alone) → 91.5 % (the check without marks) → **95.0 %** (with them).
-- **The finish,** against the 47 cards labelled with theirs: 39 right, 7 unread, none misread. Unread mostly where a finger or another card covers the bottom line, and on small cards.
-- **The page gives the trainer's numbers:** the search as `python -m trainer evaluate --index`, photo for photo; the check's rules through the shared test cases (`tests/fixtures/scanner-check`); in the user's Chrome, 29 test cards gave the same prints, "how" and finishes as the trainer, the marks within 0.002.
-- **What's still wrong** (all orange, none green):
-  - small cards (318–450 px tall: Artisan of Kozilek, Sakura-Tribe Elder, Solemn Simulacrum, Giant Adephage, Gonti, Autarch Mammoth): the bottom line misread or unreadable, the pictures too close;
-  - Suffer the Past (C21 against M3C): the picture leans to the wrong scan by 0.05; the copyright year would tell;
-  - Path of Ancestry: its print (CMM #423) isn't among the 20 closest;
-  - The List's Eddytrail Hawk with a finger over its corner; foil treatments (Codsworth PIP 366 against the surge foil 894); bottom lines unreadable with look-alike pictures (Odric, Kindred Dominance, Caves of Koilos at 420 px).
-  - Mostly covered cards: 1 missed and 2 wrong names on the first 33 test photos.
+- **Pictures that are only the card** (`evaluate pictures`: 150 Scryfall pictures, and the user's pasted Abundant Harvest):
+  - edge to edge, 120 of 151 found within IoU 0.9, corners 2.9 % off;
+  - with a thin margin, 130 of 151 found, corners 2.2 % off.
+- **Close-ups:** the 8 test close-ups' corners are 3.4 % off (ordinary photos 2.3 %).
+- **The page gives the trainer's numbers:**
+  - the search as `python -m trainer evaluate --index`, photo for photo;
+  - the check's rules through the shared test cases (`tests/fixtures/scanner-check`);
+  - in the user's Chrome (2026-12-07), 182 of the 183 re-read cards the trainer also has came out with the trainer's print, "how" and finish. The last one read a number the trainer missed.
+- **What's still wrong:**
+  - **same-art cards, all orange:**
+    - covered bottom corners (Odric, Bond of Discipline, Kindred Dominance, The List's Eddytrail Hawk);
+    - small cards (Artisan of Kozilek, Sakura-Tribe Elder, Giant Adephage, 340–436 px);
+    - pictures too alike (Suffer the Past C21 against M3C);
+    - a special foil (Codsworth's surge foil, PIP #894);
+  - **another artwork's print:** on small or mostly covered cards, the search can take another artwork of the same name (Static Snare at 410 px, Geistlight Snare at 375 px). That print has no twins, so only the name's certainty colours it;
+  - **finish:** Vandalblast CMM #646 at 1,125 px, its small ★ read as • (0.97) on v5's outline.
 - **Index formats:** int8-384 gives exactly the f32 numbers (int8-256 loses 4 prints).
 
 **Languages:**
@@ -60,9 +75,10 @@
 
 **Time, in the user's Chrome** (a laptop's Radeon 680M, integrated):
 - **Opening:** ready about 8 s after a reload. The first download (models, index, OCR: about 195 MB) took about 10 s; the marks model (6 MB) downloads on first use.
-- **Finding and naming:** 2.2 s per photo: the rows show then.
-- **The check:** about 0.9 s per card in all, several at once, plus the marks' 0.2 s (skipped when they can't change anything). The rest is the GPU's text reading (finding 0.33–0.38 s, reading 0.6–1 s a card); the picture check runs beside it on 4 workers.
+- **Finding and naming:** 2.2 s per photo: the rows show then. Finding a photo again (a newer detector): about 5 s.
+- **The check:** about 1.1 s per card in all, several at once. That's the GPU's text reading (finding 0.33–0.38 s, reading 0.6–1 s a card), the second read of the bottom line on 1 card in 4 (about as long as finding), and the marks' 0.2 s (skipped when they can't change anything). The picture check runs beside it on 4 workers.
 - **A whole run:** 24 photos in about 208 s of work.
+- **In a background tab,** Chrome slows the page 5–10 times (12 s a card): time measurements need the Scanner's tab in front.
 
 ---
 
@@ -71,74 +87,156 @@
 **Per photo** (`pipeline.ts`; the heavy work runs in the sandboxed engine, `engine/`, one request at a time except the picture check, on its workers):
 1. **Find the cards** (`engine/detector.ts`, `detector-decode.ts`): the photo (orientation applied) shrunk to fit 768 px at the top-left of a grey (114) square; a heat map of card centres on 4-pixel cells with each cell's 4 corners; local maxima ≥ 0.2, convex shapes of area ≥ 16, overlaps merged (IoU > 0.5); the corners scaled back to the full photo.
 2. **Flatten** each card from the **full-resolution** photo (`warpCard`: warped at up to 2×, then shrunk with area averaging), both ways up.
-3. **Name it** (`models.ts`, `engine/features.ts`, `match.ts`): the cut-out at 224 × 224, the card padded to 161 px wide on grey (the ImageNet mean); the model's `pooler_output` compared by cosine with the every-print index (a worker, on WebGPU), brute force, the better side up winning. A photo's cards go in one search (`Namer`), which keeps the top 20 (the check's pool).
+3. **Name it** (`models.ts`, `engine/features.ts`, `match.ts`):
+   - the cut-out goes in at 224 × 224, the card padded to 161 px wide on grey (the ImageNet mean);
+   - the model's `pooler_output` is compared by cosine with the every-print index (a worker, on WebGPU), brute force, the better side up winning;
+   - a photo's cards go in one search (`Namer`), which keeps the top 20 (the check's pool).
 4. **Cleanup** (`cleanup.ts`): a shape covering two or more better-named shapes (coverage ≥ 0.8) goes; of two outlines named the same (IoU ≥ 0.25, or the smaller ≥ 0.6 inside the other), the better stays.
 5. **Confidence** (`NAME_LIMITS` in `name-check.ts`): "sure" from 0.6 with a lead of 0.08 over the first other name of the top 20, "review" from 0.4, else "not recognized".
 
 **The check** (`scanner-check.ts`, `name-check.ts`, `print-check.ts`, `language.ts`; in the engine `engine/text.ts`, `engine/marks.ts`, `engine/print-visual.ts`). The same rules as the trainer's `trainer/verify.py`, kept equal by the shared test cases.
 - **When:** after naming, for each card, once the index and the OCR files are installed. Up to 4 cards at a time (`checkPhotos`), those with other prints first; the order changes no result.
 - **The cut-out:** 672 × 936 from the full photo, the size of Scryfall's `large` pictures.
-- **The text** (PP-OCRv5 mobile, Apache-2.0): the detector finds the boxes, placed by their height on the card; the Latin recognizer reads them in stages: the bottom band (from 86 %) and 45–72 % (type line, first rules lines); then 45–90 % only while the language is unclear; then the name line (above 12 %) only for the name read on the card or the printed-name lookup. Lines 48 px tall, 16 at a time, padded to fixed widths (`WIDTHS`: each new width compiles shaders on WebGPU).
-- **The name read on the card** (only when the search's name isn't sure): the bottom line showing another name's print set code *and* number (not the number alone: "8/281" on an Island is ARC #8), else the name line read at least 0.8 alike and 0.15 ahead of the top name; that print must score within 0.1 of the top.
+- **The text** (PP-OCRv5 mobile, Apache-2.0): the detector finds the boxes, placed by their height on the card. The Latin recognizer reads them in stages:
+  - first the bottom band (from 86 %) and 45–72 % (type line, first rules lines);
+  - then 45–90 % only while the language is unclear;
+  - then the name line (above 12 %) only for the name read on the card or the printed-name lookup.
+
+  Lines are 48 px tall, read 16 at a time, padded to fixed widths (`WIDTHS`: each new width compiles shaders on WebGPU). Each character's confidence is kept (the year needs it).
+- **The bottom line read a second time** (`readAgain`, the engine's `readBottomAgain` in `engine/text.ts`):
+  - **when:** no number was read on it;
+  - **how:** the cut-out's band from y 0.86, enlarged twice (cubic), its lines found again (up to 2,000 px) and read with the Latin recognizer;
+  - **used for:** the print and the finish (`check.again`, not stored). A small card's number boxes are often missed or merged at the card's size.
+- **The name read on the card** (only when the search's name isn't sure):
+  - the bottom line showing another name's print set code *and* number (not the number alone: "8/281" on an Island is ARC #8);
+  - else the name line read at least 0.8 alike and 0.15 ahead of the top name;
+  - that print must score within 0.1 of the top.
 - **The print**, only when the best match's artwork has other prints (same name, artwork and face) among the top 20:
-  1. **The bottom line:** its number (a rarity letter split off, a 0 read as O, Q or D put back, years ignored) and set code; a candidate's printed line is The List's original set and number, a promo set's main set. A promo set's print (a code of 4 letters or more starting with P) may also show **PRM**, the code Wizards prints on many promos (`printedCodes`; on Scryfall's scans, 47 promo sets print it: Wizards Play Network, Love your LGS, Store Championships, MagicFest, Standard Showdown, media inserts…; the user's PW21 Arbor Elf reads "001/003 P Store Championship · PRM • EN"). One candidate agreeing gives the print ("read"); several leave only those. With no number read exactly, one candidate whose set code was read and whose number is one digit off gives it, but never from a number read glued to a letter (`cut`: Geistlight Snare's "405" read "40S", one off VOW #60's, 2026-12-08). A candidate's printed set code read (`codeRead`) means the modern bottom-left line was seen. **Read a second time** (2026-12-07, `readAgain`, the engine's `readBottomAgain` in `engine/text.ts`): when no number is read on the bottom line, the cut-out's band from y 0.86 is enlarged twice (cubic), its lines found again (up to 2,000 px) and read with the Latin recognizer, and added to the card's for the print and the finish (`check.again`, not stored). Measured: read again on about 1 card in 5; same-art cards shown sure +1 on each split, none wrong; finishes right +3 and +4, none more wrong.
+  1. **The bottom line** (`readBottom`, `ocrAgrees`):
+     - **its number:** a rarity letter split off, a 0 read as O, Q or D put back, years ignored.
+     - **its set code:** a candidate's printed line is The List's original set and number, a promo set's main set. A promo set's print (a code of 4 letters or more starting with P) may also show **PRM**, the code Wizards prints on many promos (`printedCodes`; 47 promo sets print it on Scryfall's scans: Wizards Play Network, Love your LGS, Store Championships, MagicFest…).
+     - **agreement:** one candidate agreeing gives the print ("read"); several leave only those. With no number read exactly, one candidate whose set code was read and whose number is one digit off gives it, but never from a number read glued to a letter (`cut`: "40S" may be "405" cut short). A candidate's printed set code read (`codeRead`) means the modern bottom-left line was seen.
+     - **the year** (`printedYear`): the year printed anywhere on the band (the last of "1993–2012"), 1993 never counting, each of its four digits read at 0.8 or more. It keeps the prints showing that year (and those whose year isn't known); one left gives "year" or "read + year". Each print's year is the prints file's `year` column (the trainer's `scryfall.year_of`, from a survey of Scryfall's scans: 18 sets print another year than their release, 32 are unknown).
   2. **The marks** (`byMarks`), on a front face:
-     - **the reading** (right after the cut-out, `readMarks`): the whole card shrunk to 448 × 624 and its bottom-left corner (x 0–336, y 730–936) at full size, in one small model: probabilities for the stamp, the date, the serial, the List icon and the shooting star (v2, 2026-12-08, adds "seen": the bottom corner in view; the engine passes it on when the model has it), and the line as dot / star / none;
+     - **the reading** (right after the cut-out, `readMarks`): the whole card shrunk to 448 × 624 and its bottom-left corner (x 0–336, y 730–936) at full size, in one small model. It gives probabilities for the stamp, the date, the serial, the List icon, the shooting star and "seen" (the bottom corner in view, marks v2 on), and the line as dot / star / none;
      - **each print's marks:** the prints file's `marks` column (the trainer's `scryfall.marks_of`): 1 promo pack stamp, 2 date stamp, 4 The List's icon, 8 serial number, 16 a promo whose mark isn't known, 32 the ★/• line (the 2015 frame), 64 the shooting star on its foils (the 1997 frame from Seventh Edition on), 128 a foil treatment (halo, surge…: a sheen, no mark);
-     - **the rules:** a mark counts only when a print left carries it; seen (≥ 0.9) keeps the prints carrying it (and promos whose mark isn't known), absent (≤ 0.1) drops them. The List's icon counts as absent only when a set code was read (a covered corner reads as "no icon"); the ★ or • only between prints that all have the modern line, when the corner is seen (a finger once read as a ★ at 0.97): with marks v2, by its own "seen" (≥ 0.9, `cornerSeen`, 2026-12-08; finishes right 229 → 236 of 254 test cards against the text read, none more wrong), with v1 when its number or set code was read; the shooting star only when seen. A covered corner (v2's seen under 0.9, `cornerCovered`) shows "Corner covered: pick the finish" above the finish, and says why on hover;
-     - one print left: "marked" or "read + marked" (sure); several: the picture check among them; a mark that would drop every print is ignored and the card is orange ("marks");
+     - **the rules:**
+       - a mark counts only when a print left carries it;
+       - seen (≥ 0.9) keeps the prints carrying it (and promos whose mark isn't known); absent (≤ 0.1) drops them;
+       - The List's icon counts as absent only when a set code was read (a covered corner reads as "no icon", and v2 misses some icons outright);
+       - the ★ or • counts only between prints that all have the modern line, when the corner is seen: with marks v2 by its own "seen" (≥ 0.9, `cornerSeen`), with v1 when the line's number or set code was read (a finger once read as a ★ at 0.97);
+       - the shooting star counts only when seen;
+     - **the outcome:** one print left gives "marked" or "read + marked" (sure); several go to the picture check among them; a mark that would drop every print is ignored and the card is orange ("marks");
      - **skipped** when it can't matter (`marksMatter`): a sure name, the only print with its artwork, and that print sold in one finish or showing no foil mark (the check says `marksSkipped`).
-     - **the year** (2026-12-04, before the marks): the year the bottom line prints (`printedYear`: anywhere on the band, the last of "1993–2012", 1993 never counts, each of its four digits read at 0.8 or more: the copyright's last digit was misread on 6 of 220 years, every one with a digit under 0.8; the engine keeps each character's confidence) keeps the prints showing that year (and those whose year isn't known) after the number and set code: one left, "year" or "read + year" (sure, or "small" under 400 px). Each print's year is the prints file's `year` column (the trainer's `scryfall.year_of` from a survey of Scryfall's scans, `years.json`: 18 sets print another year than their release, 32 unknown). Measured: prints right test 232 → 234 of 247, train 298 → 299; same-art cards shown sure 128 → 132 and 129 → 132, none wrong (Suffer the Past, Caves of Koilos fixed). Cards checked before the prints had years are read again once (`CHECK_VERSION` 4, 3 without years).
-     - **the search's own lead** (2026-12-04, the user's idea, `searchLead`, `SEARCH_LEAD` 0.15): when the picture check keeps the search's pick by less than 0.40, it's still sure if the search leads the closest other print left by 0.15 or more on a card of 400 px or more: same-art prints with really different frames score far apart (CMM's old-frame Forests against Commander's modern ones, DMR's retro Wild Growth against its modern one), same-frame twins within a few hundredths. Measured on every labelled photo (223 cards): never wrong there (the biggest wrong lead 0.149, on a 333 px card); 11 cards orange for the picture alone turn sure ("Clearly this print").
-  3. **The picture check** (`engine/print-visual.ts`, on 4 workers: `visual-pool.ts`, `visual.worker.ts`), against up to 6 candidates' Scryfall `large` pictures: the cut-out aligned onto each (ECC homography at 1/4, then 1/2 size); for each pair, only where the two pictures differ (blurred difference above 0.08), the photo's windowed correlation (15 × 15) with each; the winner leads every other, its margin its smallest lead. It overrides the search only above 0.04: "checked"; "checked: kept" when it agrees; "unsure" when it can't decide.
-     - **The picture alone makes a print sure only from a 0.40 lead** (`printDoubt`, `ALONE_LEAD`; the user's choice). Twins' scans differ all over (colour, sharpness, text placement), so a small lead says little; frames that really differ lead by 0.35–0.84. Below it, and between twins (same collector line) the bottom line and the marks left, and for a number read under 400 px (`MIN_READ_PX`), the card is orange, the row saying what to check by why (`ui/card-words.ts`, 2026-12-03, the user confused by "Unsure: check the print" on a Plains read as LTR #273 at 354 px and on an Eternal Taskmaster behind a binder pocket): "Bottom line unreadable" or "unclear" (the picture alone), "Small in the photo: check the number", "The List version? Check its icon" / "Promo version? Check for a stamp" (a twin whose mark wasn't seen), "Special foil? Check the foil" (a special promo with the same bottom line: Ranger Class's in-store PAFR #202a), "Marks don't match", "Not compared"; its tooltip names the print taken, what was read, the other same-art prints with what sets each apart (`setsApart`: The List, promo or date stamp, special foil, foil only, another set's name) and where to look on the card.
-- **The finish** (`finishOf`), worked out again for whichever print is chosen: a print sold in one finish has it; otherwise the ★ (foil; etched when the print has no foil), the • (non-foil) or a shooting star seen (foil). A print sold in several finishes whose foil mark wasn't read is to review (the user's choice: "Foil or not? Pick the finish"); one without a foil mark (an older frame) takes its usual finish.
+  3. **The picture check** (`engine/print-visual.ts`, on 4 workers: `visual-pool.ts`, `visual.worker.ts`), against up to 6 candidates' Scryfall `large` pictures:
+     - **the comparison:** the cut-out aligned onto each (ECC homography at 1/4, then 1/2 size); for each pair, only where the two pictures differ (blurred difference above 0.08), the photo's windowed correlation (15 × 15) with each; the winner leads every other, and its margin is its smallest lead;
+     - **the outcome:** it overrides the search only above 0.04 ("checked"); "checked: kept" when it agrees; "unsure" when it can't decide;
+     - **sure only from a 0.40 lead** (`printDoubt`, `ALONE_LEAD`; the user's choice): twins' scans differ all over (colour, sharpness, text placement), so a small lead says little; frames that really differ lead by 0.35–0.84;
+     - **or the search's own lead** (`searchLead`, `SEARCH_LEAD` 0.15): when the picture check keeps the search's pick, it's sure if the search leads the closest other print left by 0.15 or more on a card of 400 px or more ("Clearly this print"). Same-art prints with really different frames score far apart (CMM's old-frame Forests against Commander's modern ones); same-frame twins within a few hundredths. On every labelled photo the biggest wrong lead was 0.149, on a 333 px card.
+     - **Orange otherwise:** below these, between twins (same collector line) the bottom line and the marks left, and for a number read under 400 px (`MIN_READ_PX`). The row says what to check (`ui/card-words.ts`):
+       - "Bottom line unreadable" or "unclear" (the picture alone);
+       - "Small in the photo: check the number";
+       - "The List version? Check its icon" / "Promo version? Check for a stamp" (a twin whose mark wasn't seen);
+       - "Special foil? Check the foil" (a special promo with the same bottom line: Ranger Class's in-store PAFR #202a);
+       - "Marks don't match", "Not compared".
+
+       Its tooltip names the print taken, what was read, the other same-art prints with what sets each apart (`setsApart`: The List, promo or date stamp, special foil, foil only, another set's name), and where to look on the card.
+- **The finish** (`finishOf`), worked out again for whichever print is chosen:
+  - a print sold in one finish has it;
+  - otherwise the ★ (foil; etched when the print has no foil), the • (non-foil) or a shooting star seen (foil);
+  - a print sold in several finishes whose foil mark wasn't read is to review: "Foil or not? Pick the finish", or "Corner covered: pick the finish" when marks v2 saw the corner covered (`cornerCovered`);
+  - one without a foil mark (an older frame) takes its usual finish.
 - **The language** (`languages.json`, the trainer's word lists):
   1. Latin words between 45 % and 90 % of the height: type words (Creature, Créature, Kreatur…) 3 points, common words 1, shared words split; the copyright and artist lines don't count; 2 points decide, and the bottom line's code wins a close call;
   2. else the other scripts' recognizers (Chinese–Japanese, Korean, Cyrillic, downloaded on first need): kana → Japanese, hangul → Korean, Cyrillic → Russian, Han only → simplified or traditional Chinese; 8 characters of a script needed;
   3. else the bottom line's code (EN, FR, DE…, JP, KR, CS, CT) right after the print's set code (it must start a word);
   4. else the name as read, against the card's printed names (a Scryfall search, cached);
   5. else English.
-- **Shared test cases** (`tests/fixtures/scanner-check`): `cases.json` from `python -m trainer verify fixture` (85 cards: boxes, readings by stage, the marks at full precision, the hits' finishes and marks, the picture check's result, and the decisions), `names.json` from `verify names`. The page's rules must read the same boxes and decide the same.
+- **Shared test cases** (`tests/fixtures/scanner-check`): the page's rules must read the same boxes and decide the same.
+  - `cases.json` comes from `python -m trainer verify fixture`: 83 cards, with the boxes, the readings by stage, the second read's lines, the marks at full precision, the hits' finishes, marks and years, the picture check's result, and the decisions;
+  - `names.json` comes from `verify names`.
 
 **The Scanner page** (`ui/ScanPage.tsx`, `useScanner.ts`, `ScanTable.tsx`, `ScanCardPanel.tsx`, `ScanCardParts.tsx`, `ScanWatch.tsx`, `PhotoStrip.tsx`, `photo-drop.ts`, `ScanHeader.tsx`, `ScanPrintPicker.tsx`; `scan-session.ts`, `scan-queue.ts`, `scan-export.ts`, `scan-progress.ts`, `lang-prints.ts`):
 - **No technical words** (the user's rule): the page, the menu's "Running" entry and Settings never say model, AI, GPU, index or Hugging Face; errors say what to do, details go to the console.
 - **Until it's ready** (`ScannerSetup`), the Scanner takes the whole page: "Getting the Scanner ready…" (6–8 s a visit), the one-time download ("Get the Scanner"), or what went wrong. Then "Ready · knows every card up to <date>".
 - **Files** (`useScanner`): a new index alone downloads by itself ("adding the newest cards…"); new models wait for "Update".
-- **The session** (`tithies-scanner` → `scanPhotos`), one row per photo: the photo file, its cards (quad in full-resolution pixels, cut-out as WebP, the search's top 20, the check without its text lines, the user's corrections `edit`, when sent), `lastN` (a deleted card's number isn't given again). Settings → Stored data lists it as "Scanner photos".
+- **The session** (`tithies-scanner` → `scanPhotos`), one row per photo:
+  - the photo file, and the detector it was found with (`detector`, its SHA-256);
+  - its cards: quad in full-resolution pixels, cut-out as WebP, the search's top 20, the check without its text lines, the user's corrections (`edit`: print, language, finish, `outline` for moved corners), when sent;
+  - `lastN` (a deleted card's number isn't given again).
+
+  Settings → Stored data lists it as "Scanner photos".
 - **Adding photos** (`photo-drop.ts`): the photos panel is a drop place at all times; photos dropped anywhere on the page are taken; Ctrl+V pastes them ("Pasted at 21:04:33.png"). Neither works while a dialog is open.
 - **Deleting a card** (its trash button) removes it at once, no undo (the user's choice); the others keep their numbers.
-- **Job order** (`scan-queue.ts`), one engine job at a time: every queued photo found and named first; then the photos found with an older detector found again (below); then one check job over every photo with cards left, oldest first; it stops between two cards when a new photo waits.
-- **Found again once** (`needsRefind`, `refindSessionPhoto`; 2026-12-07): each photo keeps the detector it was found with (`detector`, the file's sha256). After a newer detector, each photo is found again once, by itself ("Improving the outlines with the newer version · photo X of Y"): a card the user didn't correct (print, language, finish or corners: `edit.outline`, set by a corner move) and didn't send takes the new outline when the new one overlaps it (IoU ≥ 0.5) and names the same card at least as well; its check is then dropped, so it's read again. New shapes and lost cards are ignored; corrected or sent cards are never touched.
-- **Read again once** (`needsCheck`, `setMarksRecheck`): with the marks model installed, a card checked before `CHECK_VERSION` (5 with marks v2 and the prints' years; 4 with v1; 3 without the years: `checkVersion`) is read again, unless the user corrected it (print, language or finish) or it was sent. A check that tried the marks writes the version even when the model failed, so nothing is read twice.
-- **Stopping:** a generation counter bumped when the page goes and on "Clear scan" (any time): the running job stops at its next card and its results are dropped; calls to a closed engine or worker fail at once (`ClosedError`); the same install keeps its object, so the open index isn't reopened under a running search.
+- **Job order** (`scan-queue.ts`, `nextJob`), one engine job at a time:
+  1. every queued photo found and named;
+  2. then the photos found with an older detector, found again;
+  3. then one check job over every photo with cards left, oldest first.
+
+  It stops between two cards when a new photo waits.
+- **Found again once** (`needsRefind`, `refindSessionPhoto`): after a newer detector, each photo is found again once, by itself ("Improving the outlines with the newer version · photo X of Y").
+  - A card takes the new outline when the user didn't correct it (print, language, finish or corners) and didn't send it, the new outline overlaps the old one (IoU ≥ 0.5), and it names the same card at least as well. Its check is then dropped, so it's read again.
+  - New shapes and lost cards are ignored; corrected or sent cards are never touched.
+- **Read again once** (`needsCheck`, `setMarksRecheck`, `checkVersion`): a card is read again when its check is older than what the install allows, unless the user corrected it (print, language or finish) or it was sent. The versions (`CHECK_VERSION`): 5 with marks v2 and the prints' years, 4 with marks v1, 3 without the years. A check that tried the marks writes its version even when the model failed, so nothing is read twice.
+- **Stopping:** a generation counter is bumped when the page goes and on "Clear scan" (any time). The running job stops at its next card and its results are dropped; calls to a closed engine or worker fail at once (`ClosedError`); the same install keeps its object, so the open index isn't reopened under a running search.
 - **One tab runs it** (Web Lock `tithies-scanner-page`); another tab watches (`ScanWatch`): the same scan live from IndexedDB, read-only; it takes over when the first closes.
 - **Behind the other pages** (`Layout.tsx`): once visited, the page stays mounted (hidden): its work, engine and lock go on; a minute after its work is done away from it (`onIdleAway`), it closes and frees the GPU.
-- **Progress** (`scan-progress.ts`): one bar for the run, in two steps (finding, photo by photo, a photo weighing `FIND_WEIGHT` = 2.5 cards; then reading, card by card), and each photo's state on its thumbnail (waiting, finding or reading, to read, failed, no card, N to review, all sure, all added). The menu's "Running" list shows it from `scanActivity` in `tithies-scanner` → `meta`.
-- **What a card says** (`scan-export.ts`): **print** the user's pick, else the check's, else the search's best; **language** the user's, else the one read, else English; **finish** the user's (when the print has it), else the one its marks give (`readFinish`), else the print's default (non-foil, or its only finish). The print's text says how on hover ("Told apart by its marks", "Read on its bottom line: ECL #121.", "On the card: no promo stamp"; the words are in `ui/card-words.ts`); an orange finish's text, above its field, says why. Only those texts have tooltips (dotted underline): not the buttons nor the Language and Finish fields, where a tooltip covered the open list (the user's point, 2026-12-03).
-- **Colours:** violet with a spinning ring (to read, or being named again); **green** when the name is sure (or its set code and number were read), the print decided (only print, read, told apart by its marks, or the picture with a 0.40 lead) and the finish not in doubt; **orange** to review ("Next to review", N; the row and the number's tooltip say why: "Not sure it's this card", "Name read on the card: check it", the print's reason ("Small in the photo: check the number"…), "Foil or not? Pick the finish"; a text with more on hover has a dotted underline); red not recognized; blue corrected.
+- **Progress** (`scan-progress.ts`, `scan-activity.ts`):
+  - one bar for the run, in two steps: finding, photo by photo (a photo weighing `FIND_WEIGHT` = 2.5 cards), then reading, card by card;
+  - a line while photos are found again;
+  - each photo's state on its thumbnail: waiting, finding or reading, to read, failed, no card, N to review, all sure, all added.
+
+  The menu's "Running" list shows it from `scanActivity` in `tithies-scanner` → `meta`.
+- **What a card says** (`scan-export.ts`):
+  - **print:** the user's pick, else the check's (`result.more[check.print.pick]`: the stored `candidates` stay the search's order), else the search's best;
+  - **language:** the user's, else the one read, else English;
+  - **finish:** the user's (when the print has it), else the one its marks give (`readFinish`, from the stored `lineSeen`), else the print's default (non-foil, or its only finish).
+
+  The print's text says how on hover ("Told apart by its marks", "Read on its bottom line: ECL #121.", "On the card: no promo stamp"; the words are in `ui/card-words.ts`); an orange finish's text, above its field, says why. Only those texts have tooltips (dotted underline): not the buttons nor the Language and Finish fields, where a tooltip covered the open list.
+- **Colours:**
+  - violet with a spinning ring: to read, or being named again;
+  - **green** when the name is sure (or its set code and number were read), the print decided (only print, read, year, told apart by its marks, the picture with a 0.40 lead, or the search's clear lead) and the finish not in doubt;
+  - **orange** to review ("Next to review", N): the row and the number's tooltip say why ("Not sure it's this card", "Name read on the card: check it", the print's reason, "Foil or not? Pick the finish", "Corner covered: pick the finish"); a text with more on hover has a dotted underline;
+  - red: not recognized; blue: corrected.
 - **"Known limitations"** (`KnownLimits` in `ScanHeader.tsx`): the README's limits, two lists (without the marks model, and with it). Keep them and the README the same.
 - **Corrections are final:** a check or a re-naming saves the card with its current corrections (transactions).
-- **The photo** (`ui/LabelEditor.tsx`, `ui/photo-view.ts`, both pages) works like a map: Fit fills the frame (also as it opens); Ctrl and the wheel (or a pinch) zoom around the pointer, the wheel alone scrolls the page (with a hint); dragging moves it; − and + zoom ×1.5; O or the eye button hides the outlines. A margin around the photo (5 % of its longer side, grown to any corner outside) shows and takes the corners of cards cut by its edge.
-- **Outlines:** a dragged corner, or a missed card's 4 corners (A), name and check the card again; a moved outline stays where it was dropped, with the ring, until saved; moved again meanwhile, only the last outline is named and saved (an older one is dropped, its check skipped: it used to save its corners and make the outline jump back, 2026-12-03).
+- **The photo** (`ui/LabelEditor.tsx`, `ui/photo-view.ts`, both pages) works like a map:
+  - Fit fills the frame (also as it opens);
+  - Ctrl and the wheel (or a pinch) zoom around the pointer, the wheel alone scrolls the page (with a hint);
+  - dragging moves it; − and + zoom ×1.5; O or the eye button hides the outlines.
+  - A margin around the photo (5 % of its longer side, grown to any corner outside) shows and takes the corners of cards cut by its edge.
+- **Outlines:** a dragged corner, or a missed card's 4 corners (A), names and checks the card again. A moved outline stays where it was dropped, with the ring, until saved; moved again meanwhile, only the last outline is named and saved.
 - **A card's panel** (`ScanCardPanel`): pointing at a card shows its panel beside it (above the page, bordered in its colour): the print it's taken for, large, "In the photo" on hover, then the row's controls. A press pins it; Esc, a click on the photo or anywhere outside closes it. A row under the pointer tints its card on the photo.
-- **Pick print** (`pickerPrints`, `print-search.ts`, `ScanPrintPicker.tsx`): the print pointed at (else the chosen one) large on the left, kept in view while the prints scroll, in the finish it would get (a print sold in foil or etched has a button per finish, non-foil included, to pick it in that one; its picture picks it in the finish read on the card, so a ★ read left no non-foil choice before, 2026-12-03); the same-art candidates first, then every print of that name, then any card; words of the name, set code, set name, number, language or face in any order. On an orange or red card the button says the next step ("Pick the right card", "Pick the right print (N with this art)"); not when only the finish is in doubt (`reviewWhy`): the Finish field is the next step then, ringed and tinted orange with a hand icon, and picking the finish it shows confirms it (Gonti, the only print of its art, 2026-12-03: the button asked for its print).
+- **Pick print** (`pickerPrints`, `print-search.ts`, `ScanPrintPicker.tsx`):
+  - **the print large on the left:** the one pointed at (else the chosen one), kept in view while the prints scroll, in the finish it would get. A print sold in foil or etched has a button per finish, non-foil included, to pick it in that one; its picture picks it in the finish read on the card;
+  - **the order:** the same-art candidates first, then every print of that name, then any card. Search by words of the name, set code, set name, number, language or face, in any order.
+  - **The button on an orange or red card** says the next step ("Pick the right card", "Pick the right print (N with this art)"). It doesn't when only the finish is in doubt (`reviewWhy`): the Finish field is the next step then, ringed and tinted orange with a hand icon, and picking the finish it shows confirms it.
 - **Scryfall links** (`lib/ui/ScryfallLink.tsx`): the set line, each print in Pick print, the developer page's labels and candidates.
 - **The print in the card's language** (`lang-prints.ts`): Scryfall's `/cards/{set}/{cn}/{lang}` gives that print (the row then shows it; a 404 says "No German print of it"); at export, Moxfield's `api2…/v1/cards/{scryfallId}` gives its own card for it ("Not on Moxfield in German" when absent).
-- **Export:** one item per card not sent, the row's language, note "Scanned"; the export merges the same print, finish and language. A print in the card's language found on Moxfield goes as that card on its own (`addsOneByOne`), the others through the CSV import by set and number. The dialog is the existing `ExportDialog` (source "Scanner (N photos)"); exported cards are marked sent.
+- **Export:**
+  - one item per card not sent, with the row's language and the note "Scanned"; the export merges the same print, finish and language;
+  - a print in the card's language found on Moxfield goes as that card on its own (`addsOneByOne`), the others through the CSV import by set and number;
+  - the dialog is the existing `ExportDialog` (source "Scanner (N photos)"); exported cards are marked sent.
 
 **Every-print index** (`index-file.ts`, `print-index.ts`, `search-*.ts`, `gpu-search.ts`):
-- **Made** by `python -m trainer index vN` (on the PC, for a new model version), with that version's recognizer and the page's exact preparation; used only with its own recognizer (SHA-256 in its manifest).
+- **Made** by `python -m trainer index vN` (on the PC, for a new recognizer), with that version's recognizer and the page's exact preparation; used only with its own recognizer (SHA-256 in its manifest).
 - **Kept current** by the trainer's daily GitHub Actions job (`python -m trainer refresh`, 13:17 UTC): new prints, new scans and removed prints, only those embedded; every other row kept as published (a refreshed index equals a full rebuild). It scores the test photos, and stops when names drop or more than 2,000 rows would change.
-- **Files:** `index-<date>.bin` (int8 with a scale per row, 384 dimensions), `prints-<date>.json.gz` (Scryfall id, face, name, set, number, language, artwork group, finishes, picture timestamp, marks), `manifest.json`.
+- **Files:**
+  - `index-<date>.bin`: int8 with a scale per row, 384 dimensions;
+  - `prints-<date>.json.gz`: Scryfall id, face, name, set, number, language, artwork group, finishes, picture timestamp, marks, year;
+  - `manifest.json`.
 - **What's in it:** the paper cards of Scryfall's `default_cards`, without tokens, emblems, art series or placeholder pictures, both faces of double-faced cards.
 - **Search:** on WebGPU, one dispatch for up to 32 queries (105,000 rows: 34 ms for 4 cards); CPU otherwise (about 1.3 s for 4). The developer page's "Only my prints" masks the rows. Tested against the trainer's results (`tests/fixtures/scanner-index`).
 
 **Published files** (`published.ts`):
-- **Where:** `tithies/card-scanner` on Hugging Face: `vN/` (models, index, prints), `ocr/` (text models and `dicts.json`), `marks/` (the marks model), the root `manifest.json`. The index is refreshed by the daily job; the marks model is added by `python -m trainer refresh` run on the PC.
+- **Where:** `tithies/card-scanner` on Hugging Face: `vN/` (models, index, prints), `ocr/` (text models and `dicts.json`), `marks/` (the marks model, `card-marks-vN.onnx`), the root `manifest.json`.
+- **How they get there:** the index is refreshed by the daily job. A new detector alone (`refresh --detector vN`) and a new marks model (`refresh`) are published by `python -m trainer refresh` run on the PC, where Git LFS pulled them.
+- **Which marks model:** `marksSeen` tells v2 on (the manifest's path) from v1. v2 keeps v1's first 5 outputs in the same order, so an older page reads it and ignores "seen".
 - **Checks:** the manifest at most once a day ("Check for update" forces it); files at the manifest's commit (`X-Repo-Commit`).
 - **Storage:** Cache Storage (`tithies-scanner-models`) under each file's SHA-256 (checked); files the installed manifest no longer lists are removed.
-- **Download:** the models, index, prints, the text detector, the Latin recognizer and the dictionaries with "Get the Scanner"; the other scripts' recognizers and the marks model (`MARKS_ROLE`, not an eager role, so an install listing it isn't incomplete before) on first use.
+- **Download:**
+  - with "Get the Scanner": the models, index, prints, the text detector, the Latin recognizer and the dictionaries;
+  - on first use: the other scripts' recognizers and the marks model (`MARKS_ROLE`, not an eager role, so an install listing it isn't incomplete before).
 - **Developer path:** `manifest.json` with its files dropped on the developer page installs them (no commit: not updated by itself; "Update" goes back to the published one). Dropped models: any `.onnx` is the detector, a name with "recognizer" the recognizer (with its own index).
 
 **Other files:**
@@ -149,12 +247,12 @@
 | `geometry.ts` | Quads: IoU, coverage, area, ordering |
 | `labels.ts`, `score.ts` | `labels.json` and the scoring of scans against it |
 | `store.ts` | The Dexie database: metadata (the installed manifest, the last check), label drafts, the scan session |
-| `scanner-check.ts` | The check per card: the cut-out, the marks, the staged reading, the print, finish and language decisions, the text and marks models loaded on first use |
-| `name-check.ts`, `print-check.ts`, `language.ts`, `languages.json` | The name read on the card; the print, marks and finish rules; the language rules (the trainer's) |
-| `scan-session.ts`, `scan-queue.ts`, `scan-export.ts`, `scan-progress.ts` | The stored scan, the job order and what's read again, what each card says and how sure (`cardStatus`, `printDoubt`, `finishDoubt`, `nameDoubt`), the export items, the progress |
+| `scanner-check.ts` | The check per card: the cut-out, the marks, the staged reading, the second read, the print, finish and language decisions, the text and marks models loaded on first use |
+| `name-check.ts`, `print-check.ts`, `language.ts`, `languages.json` | The name read on the card; the bottom line, year, print, marks, corner and finish rules; the language rules (the trainer's) |
+| `scan-session.ts`, `scan-queue.ts`, `scan-export.ts`, `scan-progress.ts` | The stored scan and its refind, the job order and what's read or found again, what each card says and how sure (`cardStatus`, `printDoubt`, `finishDoubt`, `nameDoubt`), the export items, the progress |
 | `lang-prints.ts`, `print-search.ts`, `scan-activity.ts` | The print in the card's language; the pickers' search; the "Running" entry |
-| `engine/text.ts`, `engine/marks.ts`, `engine/print-visual.ts`, `engine/visual-pool.ts`, `engine/visual.worker.ts`, `engine/ort.ts` | In the engine: text detection and reading, the marks model, the picture check and its workers, the onnxruntime build |
-| `ui/` | The Scanner page, the watching tab, the developer page (`ScannerPage`, `PhotoView`, `CardsTable`, `ResultsTable`, `LabelsTable`, `PrintPicker`); `LabelEditor` (the photo, outlines, corners, a card's panel) serves both |
+| `engine/text.ts`, `engine/marks.ts`, `engine/print-visual.ts`, `engine/visual-pool.ts`, `engine/visual.worker.ts`, `engine/ort.ts` | In the engine: text detection and reading (and the second read), the marks model, the picture check and its workers, the onnxruntime build |
+| `ui/` | The Scanner page, the watching tab, the developer page (`ScannerPage`, `PhotoView`, `CardsTable`, `ResultsTable`, `LabelsTable`, `PrintPicker`); `LabelEditor` (the photo, outlines, corners, a card's panel) serves both; `card-words.ts` holds the page's texts |
 
 ---
 
@@ -162,28 +260,54 @@
 
 All trained in the trainer repo, on the user's PC, versioned there (`models/vN`, `models/marks-vN`; `models/README.md` lists them with their scores).
 
-**Detector** (v2, published): a ResNet-18 (torchvision, BSD) with a small feature pyramid, CenterNet-style: card centres on 4-pixel cells and each card's 4 corners; the corner order follows the card up to a half turn (the loss takes the better order); input 768 × 768, 46 MB.
-- **Training data:** generated scenes (`scenes.py`): table spreads, tight rows, binder pages, fanned hands, offset stacks, piles, single cards; sleeves, toploaders, magnetic holders; foil, glare, shadows, fingers, bags, tilt, blur, noise, JPEG; the user's empty surfaces, Scryfall artwork as playmats, generated wood, stone, fabric; plus 25 % of each batch from the labelled training photos. The best checkpoint is chosen on generated scenes.
+**Detector** (v5, 2026-12-08): a ResNet-18 (torchvision, BSD) with a small feature pyramid, CenterNet-style: card centres on 4-pixel cells and each card's 4 corners. The corner order follows the card up to a half turn (the loss takes the better order). Input 768 × 768, 46 MB.
+- **Training data:**
+  - **generated scenes** (`scenes.py`): table spreads, tight rows, binder pages, fanned hands, offset stacks, piles, single cards; close-ups of one card filling the frame (1 scene in 11); pictures that are only the card, edge to edge or with a thin plain margin (1 in 12);
+  - **what's in them:** sleeves, toploaders, magnetic holders; foil, glare, shadows, fingers, bags, tilt, blur, noise, JPEG; the user's empty surfaces, Scryfall artwork as playmats, generated wood, stone, fabric;
+  - **the labelled training photos** (23 of them real close-ups): 25 % of each batch, 15 % of those as crops around one card (30 % of the crops cut at the card's box).
+- **The checkpoint** is chosen on generated scenes: F1 less 0.01 per pixel of corner error.
+- **Versions:**
+  - v2 is fine-tuned from v1;
+  - v4 adds the real close-ups (on unseen close-ups, corners 8.0 → 3.9 %);
+  - v5 adds the pictures that are only the card (68 → 120 of 151 found), with ordinary photos as before.
 
-**Recognizer** (v2, published): DINOv2-small (Apache-2.0) plus a linear head (starting as the identity), with the interface of Xenova's DINOv2 file (`pixel_values` → `pooler_output`).
+**Recognizer** (v2): DINOv2-small (Apache-2.0) plus a linear head (starting as the identity), with the interface of Xenova's DINOv2 file (`pixel_values` → `pooler_output`). v4 and v5 kept it (`--keep-recognizer`), so the index stays valid.
 - **Pairs:** a card's clean picture against the same card "photographed" in a small scene (holder, neighbours, a covering card or finger, glare, blur, noise, JPEG), cut out with its corners off by 0.5–3 %; plus 20 % of each batch from the labelled training photos.
 - **Loss:** symmetric InfoNCE (temperature 0.05), 64 pairs a batch, no artwork twice, 30 % same-name cards with other artworks. Validation: 1 artwork in 20 never trained on.
 - DINOv2's CLS output has a few very large channels that make all cards look alike; tuning shrinks them first.
 
-**Text (OCR):** not trained here: PaddlePaddle's PP-OCRv5 mobile models (Apache-2.0), pinned with their SHA-256 in the trainer's `trainer/ocr.py`: the text detector (4.8 MB), the Latin recognizer (8.0 MB), and on first need the Chinese–Japanese (16.5 MB), Korean (13.4 MB) and Cyrillic (8.0 MB) recognizers, with their character lists.
+**Text (OCR):** not trained here: PaddlePaddle's PP-OCRv5 mobile models (Apache-2.0), pinned with their SHA-256 in the trainer's `trainer/ocr.py`. The text detector (4.8 MB) and the Latin recognizer (8.0 MB) come with the Scanner; the Chinese–Japanese (16.5 MB), Korean (13.4 MB) and Cyrillic (8.0 MB) recognizers come on first need, with their character lists.
 
-**Marks model** (v1, 2026-12-01, published; the trainer's `trainer/marks.py`, README section 10): MobileNetV3-Small (torchvision, ImageNet weights, BSD) over the whole card (448 × 624) and its bottom-left corner at full size (336 × 206), pooled by mean and max; outputs 5 flags (stamp, date, serial, list, shoot) and the line (dot, star, none); 6.1 MB.
+**Marks model** (v2, 2026-12-08; the trainer's `trainer/marks.py`, README section 10): MobileNetV3-Small (torchvision, ImageNet weights, BSD) over the whole card (448 × 624) and its bottom-left corner at full size (336 × 206), pooled by mean and max. It outputs 6 flags (stamp, date, serial, list, shoot, seen) and the line (dot, star, none); 6.1 MB.
 - **Why a model, and the whole card:** marks aren't always in one place (older prerelease dates on the right, sagas, classes, serial numbers: the user's point), and twins' scans differ all over, so comparing them doesn't find the mark (on 6 twin pairs the stamp was one patch of difference among 57–89).
-- **Training data:** about 18,000 Scryfall `large` pictures (2,000 of each marked kind, every layout and era; a regular twin of each, the hard negatives; 2,000 other cards), "photographed" at 250–1,000 px with strong colour and sharpness changes. `marks clean` left out 65 pictures the model judged wrong in the data (renders without their stamp, foil-only scans showing a •).
-- **Measured:** validation (artworks never trained on) 98–100 % on every mark. On real photos (`verify marks`): stamps 14 of 15 seen, List icons 52 of 59 (the misses covered), shooting stars only 6 of 12 (so its absence is never used), no false stamp.
+- **Training data:**
+  - **Scryfall's `large` pictures,** about 18,000: each marked kind, every layout and era; a regular twin of each, the hard negatives; other cards; about 1,500 borderless, inverted and extended-art prints sold in one finish. They're "photographed" at 250–1,000 px with strong colour and sharpness changes, at outlines off like the detector's (corners up to 3.5 %, scale ±3 %);
+  - **the training photos' own cards,** their finishes from the user's Moxfield collection;
+  - **covered corners:** a finger or another card over the collector line on 15 % of examples ("seen" 0, the line unknown);
+  - **dull shooting stars:** the star area greyed on half the shooting-star examples;
+  - **`marks clean`** left out 65 pictures the model judged wrong in the data (renders without their stamp, foil-only scans showing a •).
+- **Measured on the test photos' 250 cards** (`verify marks`):
+  - ★/• right 237, wrong 3, unsure 10;
+  - shooting stars 7 of 7, none false;
+  - stamps 5 of 5;
+  - List icons 15 of 19 (the misses covered);
+  - "seen" under 0.9 on 8 cards, the covered ones.
+  - On the detector's outlines nudged by 0.6 %, the ★/• answer changes on 15 cards of 223 (v1: 32).
 
 ---
 
 ## 4. Labelling mode and `labels.json`
 
-The developer page's **View: Labels** makes labels from a scan, for a person to fix: corners (drag the 4 handles; the filled one is the card's top-left), add a missed card (A, its 4 corners), remove a junk shape (Del), turn a card 180°, the print (from the top 5, any print, or a card not in the index), **Finish** (F toggles foil), "Checked", "Mostly hidden", "Next photo to check" (N).
-- **Drafts** are saved in the browser as you go (`labels` table of `tithies-scanner`) and win over a `labels.json` dropped later. **Download labels.json** writes the photos with drafts (today: the 14 `test-marks` photos).
-- **The reference** is the trainer repo's `photos/labels.json` (84 photos). Merge a download into it by its new photos only, and diff the rest; a correction made in one copy is made in the other.
+The developer page's **View: Labels** makes labels from a scan, for a person to fix:
+- **corners:** drag the 4 handles (the filled one is the card's top-left);
+- **cards:** add a missed card (A, its 4 corners), remove a junk shape (Del), turn a card 180°;
+- **the print:** from the top 5, any print, or a card not in the index;
+- **Finish** (F toggles foil), "Checked", "Mostly hidden", "Next photo to check" (N).
+
+How the labels are kept:
+- **Drafts** are saved in the browser as you go (`labels` table of `tithies-scanner`) and win over a `labels.json` dropped later. **Download labels.json** writes the photos with drafts.
+- **The reference** is the trainer repo's `photos/labels.json` (116 photos: `batch1`, `batch2`, `test-marks`, `closeups`). Merge a download into it by its new photos only, and diff the rest; a correction made in one copy is made in the other.
+- **Finish labels** for cards without one can come from the user's Moxfield collection (the extension's synced collection): a print owned in one finish takes it; prints owned in both go to the user as a short list.
 - **Scoring** (the page's table and the trainer) uses only cards a person checked; labels pair with found shapes by overlap (IoU ≥ 0.5), or by name without corners.
 - **Face-down and unreadable cards:** `Card back` or `Unknown card`, "Mostly hidden": the detector learns them, recognition skips them.
 
@@ -193,40 +317,67 @@ Format 2:
   { "name": "Sol Ring", "set": "cmm", "cn": "410", "scryfallId": "…", "quad": [[x, y], [x, y], [x, y], [x, y]], "checked": true, "manual": true, "finish": "foil" },
   { "name": "Danitha Capashen, Paragon", "quad": [[x, y], …], "hidden": true, "checked": true } ] } }
 ```
-- **Corners** in the photo's full-resolution pixels, orientation applied, clockwise from the card's own top-left; a covered card outlined whole. **`hidden`:** mostly covered (neither a miss nor an extra). **`checked`:** a person looked at it. **`manual`:** a person gave the print. **`finish`:** nonfoil, foil or etched, as a person saw it; absent means not labelled for finish.
-- **Labels can be wrong:** the check reading a print against its label is worth a look on the real card (found so far: Path to Redemption, 4 Steel Seraphs, a Taster of Wares, a Grand Abolisher).
-- **Split** (`split.json`): the first 19 photos and 1 in 4 of the others by a hash of the file name are test photos; a folder named `test…` (`photos/test-marks`) holds test-only photos.
+- **Corners:** in the photo's full-resolution pixels, orientation applied, clockwise from the card's own top-left; a covered card is outlined whole.
+- **`hidden`:** mostly covered (neither a miss nor an extra).
+- **`checked`:** a person looked at it.
+- **`manual`:** a person gave the print.
+- **`finish`:** nonfoil, foil or etched, as a person saw it (or the collection gave it); absent means not labelled for finish.
+- **Labels can be wrong:** the check reading a print against its label is worth a look on the real card (found so far: Path to Redemption, 4 Steel Seraphs, a Taster of Wares, a Grand Abolisher). Where both marks models firmly disagree with a finish label (Smelted Chargebug MH3 #139, the TDM Forest #285, both owned in both finishes), the label may be the wrong one.
+- **Split** (`split.json`): the first 19 photos and 1 in 4 of the others by a hash of the file name are test photos; a folder named `test…` (`photos/test-marks`) holds test-only photos. 56 test photos, 60 training ones.
 
 ---
 
 ## 5. Working method
 
-- **Commits** on master with the neutral identity, only the files you changed (other sessions work in this repo); push only when the user asks (a push of this repo is a release).
+- **Commits** on master with the neutral identity, only the files you changed (other sessions work in this repo); push only when the user asks (a push of this repo is a release, and releases other sessions' commits on master too).
 - **Training** happens on the user's Windows PC (RTX 4070) from the trainer repo: I change the code and commit; the user pulls, runs the commands, releases (`python -m trainer release vN`, `marks release vN`) and pushes; I pull.
-- **A new model version:** `index vN` and `publish vN` on the PC (the page then offers "Update"); index updates after that come from the daily job. A new marks model: `marks release vN`, push, then `python -m trainer refresh` on the PC.
-- **Changing the name, print, marks, finish or language rules:** change both the page (`name-check.ts`, `print-check.ts`, `language.ts`, `scan-export.ts`'s colours) and the trainer (`trainer/verify.py`); regenerate the shared cases (`python -m trainer verify fixture --out ../tithies/tests/fixtures/scanner-check`, and `verify names --index work/hub/index-<commit> --split all --out …` for the name read), run `npm test`; measure with `verify prints --index work/hub/index-<commit> --split test` and `--split train` (each card without and with the marks, the colours, the finish; about 25 minutes each on the CPU), `verify marks` (the model alone on every labelled card), `verify labelled-languages`, `verify languages`. Changes to what's picked need the user's go; what shows as sure is measured too (green and wrong).
+- **A new model version:**
+  - **a new recognizer:** `index vN` and `publish vN` on the PC (the page then offers "Update"); index updates after that come from the daily job;
+  - **a new detector alone** (`release vN --keep-recognizer`): `refresh --detector vN --dry-run`, then without `--dry-run`;
+  - **a new marks model:** `marks release vN`, push, then `refresh` on the PC (one refresh can publish both).
+
+  A new detector makes the page find the photos again once; a marks model with a new ability needs a `CHECK_VERSION` (`checkVersion`) so the cards are read again once.
+- **Changing the name, print, marks, finish or language rules:**
+  1. Change both the page (`name-check.ts`, `print-check.ts`, `language.ts`, `scan-export.ts`'s colours) and the trainer (`trainer/verify.py`).
+  2. Regenerate the shared cases (`python -m trainer verify fixture --out ../tithies/tests/fixtures/scanner-check`, and `verify names --index work/hub/index-<commit> --split all --out …` for the name read), then run `npm test`.
+  3. Measure with `verify prints --index work/hub/index-<commit> --split test` and `--split train`: each card without and with the marks, the colours, the finish. That's 30–60 minutes each on the CPU, two at once at most (about 2.5 GB each). Options: `--version vN` (the detector), `--marks vN`, `--seen` (the corner rule), `--again` (the second read), `--no-year`.
+  4. Also: `verify marks --marks vN` (the model alone on every labelled card), `evaluate pictures vN` (pictures that are only the card), `verify labelled-languages`, `verify languages`.
+
+  Changes to what's picked need the user's go; what shows as sure is measured too (green and wrong).
 - **Photos:** stripped of metadata (`python -m trainer photos strip`), labelled on the developer page (with their finish), committed in the trainer's `photos/`.
-- **Running the pages:** `npm run build:win` (copies the build to the Windows folder Chrome loads; it includes the working tree, other sessions' changes too), then reload the extension. The Scanner page shows only "Getting the Scanner ready…" until "Ready ·".
-- **Testing in the user's Chrome:** the scan session and the label drafts there are the user's. Test with your own photos and remove only those (each thumbnail's "Remove photo"); never "Clear scan" theirs, never drag a corner of their cards. Reload the extension only while no scan or export runs (it closes extension tabs, and cuts Tithies' panel in open Moxfield tabs). A browser-tool call can hang while a page is busy: stop it and call again.
+- **Running the pages:** `npm run build:win` copies the build to the Windows folder the user's Chrome loads (the user runs that local build, not the release). It includes the working tree, other sessions' changes too. Then reload the extension. The Scanner page shows only "Getting the Scanner ready…" until "Ready ·".
+- **Testing in the user's Chrome:**
+  - The scan session and the label drafts there are the user's. Test with your own photos and remove only those (each thumbnail's "Remove photo"); never "Clear scan" theirs, never drag a corner of their cards.
+  - Reload the extension only while no scan or export runs: it closes extension tabs, and cuts Tithies' panel in open Moxfield tabs.
+  - Run page code only in the extension's tab (find it among the browser's pages), never in the current tab: the user's own page may be the current one.
+  - A browser-tool call can hang while a page is busy: stop it and call again.
+- **Comparing the page with the trainer:**
+  - `verify prints` writes each card's decision to `work/marks/prints-<split>…json`;
+  - serve such a file to the extension's page (the browser tool's request routing, a fake https address answered with the local file), and compare it there with the stored scan's checks, returning only the differences;
+  - the trainer's detector gives exactly the page's outlines (0.1 px), so a stored outline that differs from the detector's was moved by hand.
 - **Talking to the engine directly** (parity, speed): post `{ channel: 'tithies-scanner', id, request }` to the iframe titled "Scanner engine" and wait for the reply with that id. `{ type: 'stats' }` gives each request type's time; an exact image goes in as a photo (`loadPhoto`, a hidden file input and the tool's file upload) with a full-frame quad (`cardDetail`: an identity warp), then e.g. `readMarks`.
 - **Replaying the engine's code in Node:** `@techstark/opencv-js` (delete its Module's `then` once resolved, as `engine/opencv.ts` does) and `onnxruntime-web/dist/ort.wasm.min.mjs` both run in Node 24; compare their tensors with the trainer's.
-- **Local checks:** a CPU Python environment runs the trainer's measures and short trainings; data loaders use `spawn` workers; the OCR runs take about 2.5 GB each (3 at once are fine).
+- **Local checks:** a CPU Python environment runs the trainer's measures and short trainings; data loaders use `spawn` workers. A wait loop on `pgrep -f "<words>"` matches its own command line and never ends: match a pattern the loop's own text doesn't contain.
 
 ---
 
 ## 6. Technical findings
 
-- **Both engines need a sandboxed page:** OpenCV.js (embind) and onnxruntime-web with WebGPU call `new Function`, which MV3 extension pages forbid; they run in `scanner.html`, a manifest `sandbox` page in a hidden iframe (opaque origin, no storage, no extension APIs). The page sends it the photos, the model bytes and onnxruntime's WebAssembly.
+- **Both engines need a sandboxed page:** OpenCV.js (embind) and onnxruntime-web with WebGPU call `new Function`, which MV3 extension pages forbid. They run in `scanner.html`, a manifest `sandbox` page in a hidden iframe (opaque origin, no storage, no extension APIs). The page sends it the photos, the model bytes and onnxruntime's WebAssembly.
 - **Workers in the sandbox** start from blob: URLs once the sandbox CSP allows them (`worker-src 'self' blob:`, `wxt.config.ts`); Vite's `?worker&inline` bundles them, so OpenCV.js ships twice (about +10 MB).
 - **OpenCV.js traps:**
   - Emscripten's Module has a `then` that resolves with itself, so awaiting it loops forever: `engine/opencv.ts` deletes `then`.
-  - A cloned `roi()` keeps its parent's row stride and isn't continuous, and its `data` covers only part of the rows: read windows from the whole continuous Mat by offsets (`engine/marks.ts`). The marks' corner was read wrong that way in the first release (the ★ mostly unread); `CHECK_VERSION` 3 reads those cards again.
+  - A cloned `roi()` keeps its parent's row stride and isn't continuous, and its `data` covers only part of the rows: read windows from the whole continuous Mat by offsets (`engine/marks.ts`). The first release read the marks' corner wrong that way.
 - **DINOv2-small's ONNX export has fixed position embeddings:** 224 × 224 only, so the card is padded to keep its proportions.
-- **The GPU is what's slow, not a fixed cost** (Radeon 680M integrated): the OCR kernels' GPU time adds up to the runs' time, and the recognizer's time grows with lines × width. Runs are batched (16 pictures), but bigger OCR batches gain nothing. Each new input width compiles shaders (0.2–3 s), hence the fixed widths, the common ones compiled when the page opens.
-- **onnxruntime's native WebGPU build** gave the same results and was no faster (slower on wide lines): the JSEP build stays (`engine/ort.ts`), single-threaded (threads would need cross-origin isolation, which breaks the card thumbnails elsewhere).
+- **The GPU is what's slow, not a fixed cost** (Radeon 680M integrated):
+  - the OCR kernels' GPU time adds up to the runs' time, and the recognizer's time grows with lines × width;
+  - runs are batched (16 pictures), but bigger OCR batches gain nothing;
+  - each new input width compiles shaders (0.2–3 s), hence the fixed widths, the common ones compiled when the page opens.
+- **onnxruntime's native WebGPU build** gave the same results and was no faster (slower on wide lines). The JSEP build stays (`engine/ort.ts`), single-threaded: threads would need cross-origin isolation, which breaks the card thumbnails elsewhere.
 - **The picture check is CPU work** (OpenCV.js): 65 % of it is the ECC alignments (21 with 6 pictures). On 4 workers, 6 pictures take 4.0 s instead of 10.9 s.
 - **The text detector's post-processing** scores each contour on its bounding box (13 times faster than a full-size mask, the same means).
 - **A terminated Web Worker never answers:** the clients refuse calls once closed (`ClosedError`).
+- **Background tabs:** Chrome slows a hidden Scanner tab 5–10 times, and a picture fetch can then fail ("no pictures").
 - **Playwright and file pickers:** while the browser tool is attached to the user's Chrome, it intercepts native file dialogs, so "Add photos" looks dead to the user; drag and drop, Ctrl+V and the tool's file upload work.
 - **Size:** the unpacked extension is about 51 MB (OpenCV.js 10.9 MB twice, onnxruntime's WebAssembly 29.5 MB); the models aren't bundled.
 
@@ -236,17 +387,22 @@ Format 2:
 
 **Extension (Manifest V3):** no code from the internet, so the engines ship inside it; model weights and the index are data, downloaded on first use; WebGPU when the browser offers it, WASM otherwise (slower).
 
-**Scryfall** (their API docs, read 2026-11-23): polite use (one bulk file, pictures at about 8 a second, a generic client name); their data and images are free for Magic software, with no paywall and no implied endorsement; "you may not simply repackage, republish, or proxy Scryfall data": the published index is part of a free scanner, and its model card says where everything comes from; images shown uncropped and unaltered.
+**Scryfall** (their API docs, read 2026-11-23):
+- **Polite use:** one bulk file, pictures at about 8 a second, a generic client name.
+- **Allowed:** their data and images are free for Magic software, with no paywall and no implied endorsement.
+- **No repackaging:** "you may not simply repackage, republish, or proxy Scryfall data". The published index is part of a free scanner, and its model card says where everything comes from.
+- **Images** are shown uncropped and unaltered.
 
 **Recognition limits:**
 - **Same-art reprints:** only the set symbol, the bottom line, the copyright year and stamps differ. Other stamps (store, event promos) and foil treatments of one card (halo, surge, galaxy) aren't told apart. A few promo sets print a code the Scanner doesn't expect (San Diego Comic-Con "SDCC" and the original set's, Duels of the Planeswalkers "D15", Heroes of the Realm "HTR"): their number alone decides when it's unique among the look-alikes.
 - **Old cards:** cards from 2003–2014 carry a collector number only, cards before 1998 none.
 - **Small cards:** below about 700 px the bottom line is often unreadable (some read down to 350 px), and below 400 px a number read isn't trusted; names hold to much smaller sizes.
-- **Covered cards:** fans and overlaps match on their visible part only; a mostly covered card may be missed or misnamed. A covered bottom line hides the ★ and The List's icon.
+- **Covered cards:** fans and overlaps match on their visible part only; a mostly covered card may be missed or misnamed. A covered bottom line hides the ★ and The List's icon (the card then says so).
+- **Pictures that are only the card:** found, but a pale borderless card meets the picture's edge with no border to find, so its outline can be a few percent off.
 - **Glare** through sleeves, toploaders or pockets can hide details.
 - **Duplicates:** one card photographed twice is two rows (delete one).
 - **Language:** a card too small or blurred to read is English, and the user changes it.
-- **Foil:** read from the ★ or • of the modern bottom line (cards since 2014) and from the shooting star of some older foils when seen; a modern card whose ★ can't be read asks for a check. Older frames and foil treatments aren't told by their look.
+- **Foil:** read from the ★ or • of the modern bottom line (cards since 2014) and from the shooting star of some older foils when seen. A modern card whose ★ can't be read asks for a check. Older frames and foil treatments aren't told by their look.
 
 **Privacy:** photos never leave the browser. Only Scryfall pictures and the Scanner's files are downloaded; a card whose text says little is looked up on Scryfall by its name (its printed names), and an exported card in another language by its print on Moxfield.
 
