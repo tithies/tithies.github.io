@@ -1,7 +1,7 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
 import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwins, finishDoubt, searchLead, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, reviewWhy, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
 import { scanCounts } from '@/features/scanner/scan-progress';
-import { CHECK_NO_SEEN, CHECK_NO_YEARS, CHECK_VERSION, checkVersion, needsCheck, needsRefind, nextJob, setMarksRecheck, shouldYield } from '@/features/scanner/scan-queue';
+import { CHECK_NO_SEEN, CHECK_NO_YEARS, CHECK_VERSION, checkVersion, needsCheck, needsRefind, nextJob, REFIND_DROP, setMarksRecheck, shouldYield, takesNewOutline } from '@/features/scanner/scan-queue';
 import type { MarksRead } from '@/features/scanner/protocol';
 import { addSessionPhotos, clearScannerSession, deleteSessionCard, keptAsIs, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, refindSessionPhoto, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
@@ -464,5 +464,19 @@ describe('scanned cards as a list', () => {
       expect(moxfieldIdsToFind(none)).toEqual([]);
       expect(toExportItems(none)[0]).toMatchObject({ cardId: '', scryfallId: 'm3c-213', printLang: 'en' });
     });
+  });
+});
+
+describe('a card found again with a newer detector', () => {
+  const hit = (name: string, score: number) => ({ name, score });
+  it('takes the new outline when it names the same card, a little lower or higher', () => {
+    expect(takesNewOutline(hit('Ty Lee, Chi Blocker', 0.84), hit('Ty Lee, Chi Blocker', 0.83))).toBe(true);
+    expect(takesNewOutline(hit('Ty Lee, Chi Blocker', 0.84), hit('Ty Lee, Chi Blocker', 0.86))).toBe(true);
+    expect(takesNewOutline(hit('Ty Lee, Chi Blocker', 0.84), hit('Ty Lee, Chi Blocker', 0.84 - REFIND_DROP))).toBe(true);
+  });
+  it('keeps the old one when the new names another card, or its match drops clearly', () => {
+    expect(takesNewOutline(hit('Ty Lee, Chi Blocker', 0.84), hit('Ty Lee, Artful Acrobat', 0.9))).toBe(false);
+    expect(takesNewOutline(hit('Ty Lee, Chi Blocker', 0.84), hit('Ty Lee, Chi Blocker', 0.78))).toBe(false);
+    expect(takesNewOutline(undefined, hit('Ty Lee, Chi Blocker', 0.9))).toBe(false);
   });
 });

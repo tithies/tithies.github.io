@@ -18,7 +18,7 @@ import { cardStatus, chosenPrint, langPrintOf, langPrintWanted, moxfieldIdsToFin
 import { findLangPrint, findMoxfieldCards } from '../lang-prints';
 import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
 import { photoSummary, scanCounts, scanProgress, type RunBase, type ScanProgress } from '../scan-progress';
-import { needsRefind, nextJob, setMarksRecheck, shouldYield, type ScanJob } from '../scan-queue';
+import { needsRefind, nextJob, setMarksRecheck, shouldYield, takesNewOutline, type ScanJob } from '../scan-queue';
 import {
   addSessionPhotos,
   clearScannerSession,
@@ -363,7 +363,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
           }
         } else if (next.kind === 'refind') {
           // Found again with the new detector: a card the user hasn't made theirs takes the new outline when it
-          // names the same card at least as well (a corrected outline fits the card better, and stays).
+          // names the same card (scan-queue.ts takesNewOutline; a corrected outline fits the card better, and stays).
           const p = photos.find((x) => x.id === next.photoId)!;
           const scan = await scanPhoto(engine, new File([p.blob], p.name, { type: p.type }), rt.namer, { scale: 1, modelThreshold: 0.2, cleanup: true, check: null, stop: () => !live() });
           try {
@@ -379,7 +379,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               const result = best?.byMethod[CHECKED_METHOD];
               const was = c.result.candidates[0];
               const now = result?.candidates[0];
-              if (!best || !result || !was || !now || now.name !== was.name || now.score < was.score || sameQuad(best.quad, c.quad)) continue;
+              if (!best || !result || !takesNewOutline(was, now) || sameQuad(best.quad, c.quad)) continue;
               refound.set(c.n, { from: c.quad, card: { quad: best.quad, heightPx: best.heightPx, crop: await cropBlob(best.crop), result } });
             }
             if (live() && detector) show(await refindSessionPhoto(p.id, detector, refound));

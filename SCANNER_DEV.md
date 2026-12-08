@@ -175,7 +175,7 @@
 
   It stops between two cards when a new photo waits.
 - **Found again once** (`needsRefind`, `refindSessionPhoto`): after a newer detector, each photo is found again once, by itself ("Improving the outlines with the newer version · photo X of Y").
-  - A card takes the new outline when the user didn't correct it (print, language, finish or corners) and didn't send it, the new outline overlaps the old one (IoU ≥ 0.5), and it names the same card at least as well. Its check is then dropped, so it's read again.
+  - A card takes the new outline when the user didn't correct it (print, language, finish or corners) and didn't send it, the new outline overlaps the old one (IoU ≥ 0.5), and it names the same card, its match at most 0.05 lower (`takesNewOutline`: requiring it at least as high kept most older outlines, the score moving about 0.01 with any small change of outline). Its check is then dropped, so it's read again.
   - New shapes and lost cards are ignored; corrected or sent cards are never touched.
 - **Read again once** (`needsCheck`, `setMarksRecheck`, `checkVersion`): a card is read again when its check is older than what the install allows, unless the user corrected it (print, language or finish) or it was sent. The versions (`CHECK_VERSION`): 5 with marks v2 and the prints' years, 4 with marks v1, 3 without the years. A check that tried the marks writes its version even when the model failed, so nothing is read twice.
 - **Stopping:** a generation counter is bumped when the page goes and on "Clear scan" (any time). The running job stops at its next card and its results are dropped; calls to a closed engine or worker fail at once (`ClosedError`); the same install keeps its object, so the open index isn't reopened under a running search.

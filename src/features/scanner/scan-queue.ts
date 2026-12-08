@@ -48,6 +48,15 @@ export const needsCheck = (c: StoredCard): boolean => {
   return recheck.marks && (c.check.v ?? 0) < recheck.target && !c.sentAt && !corrected(c);
 };
 
+/**
+ * A card found again with a newer detector takes the new outline when it names the same card, unless its match drops by
+ * more than REFIND_DROP (a clear drop means the new outline cuts the card badly). A naming score moves by about 0.01 with
+ * any small change of outline, so requiring it to be at least as high kept 327 of 460 older outlines (2026-12-08).
+ */
+export const REFIND_DROP = 0.05;
+export const takesNewOutline = (was: { name: string; score: number } | undefined, now: { name: string; score: number } | undefined): boolean =>
+  !!was && !!now && now.name === was.name && now.score >= was.score - REFIND_DROP;
+
 /** The next job: the oldest photo to name, else the oldest found with an older detector (`detector`: the installed
  * one's SHA-256), else (checks on) every photo with cards to check, oldest first, else nothing. */
 export function nextJob(photos: readonly StoredPhoto[], opts: { check: boolean; detector?: string }): ScanJob | null {
