@@ -57,6 +57,8 @@ export interface BottomRead {
   text: string;
   /** The year it shows (printedYear), if read. */
   year?: number;
+  /** Numbers only read glued to a letter ('40S'): maybe cut short, so never one digit off (ocrAgrees). */
+  cut?: Set<string>;
 }
 
 /** The first year that counts: 1993 starts the range most cards print ("1993–2012"), and read alone it's usually that
@@ -90,6 +92,7 @@ export function printedYear(lines: readonly TextLineRead[], last = new Date().ge
 /** The numbers and text of the bottom line's left part (where the collector number and set code are), and its year. */
 export function readBottom(lines: readonly TextLineRead[]): BottomRead {
   const numbers = new Set<string>();
+  const whole = new Set<string>();
   const text: string[] = [];
   for (const l of lines) {
     if (l.y < 0.86 || l.conf < 0.5 || l.x > 0.55) continue;
@@ -103,10 +106,13 @@ export function readBottom(lines: readonly TextLineRead[]): BottomRead {
       if (m[1] || m[2] === undefined) continue;
       if (/^(19|20)\d\d$/.test(m[0])) continue;
       numbers.add(m[2]);
+      if (!/[A-Z]/.test(t[m.index! + m[0].length] ?? '')) whole.add(m[2]);
     }
   }
   const year = printedYear(lines);
-  return { numbers, text: text.join(' '), ...(year ? { year } : {}) };
+  // Numbers only read glued to a letter ('40S' for '405'): maybe cut short, never taken as one digit off (ocrAgrees).
+  const cut = new Set([...numbers].filter((n) => !whole.has(n)));
+  return { numbers, text: text.join(' '), ...(year ? { year } : {}), ...(cut.size ? { cut } : {}) };
 }
 
 /** The bottom line is found and read a second time, enlarged (engine readBottomAgain), when the card's read finds no
@@ -126,14 +132,15 @@ export function shows(p: Pick<CardMatch, 'set' | 'cn'>, bottom: BottomRead): boo
 }
 
 /** The candidates (indices into `cands`) the bottom line agrees with: their number read, and their set code too
- * when one of them has it in the text. With no exact number: one whose set code was read and number is one digit off. */
+ * when one of them has it in the text. With no exact number: one whose set code was read and number is one digit off
+ * (a number read glued to a letter may be cut short: Geistlight Snare's '405' read '40S', one off VOW #60's). */
 export function ocrAgrees(cands: readonly Pick<CardMatch, 'set' | 'cn'>[], bottom: BottomRead): number[] {
   const t = bottom.text.replace(/[^A-Z0-9]/g, ' ');
   const hasSet = (i: number) => printedCodes(cands[i]).some((c) => codeIn(c, t));
   const all = cands.map((_, i) => i);
   const byNum = all.filter((i) => bottom.numbers.has(printed(cands[i])[1]));
   if (!byNum.length) {
-    const near = all.filter((i) => hasSet(i) && [...bottom.numbers].some((n) => oneOff(printed(cands[i])[1], n)));
+    const near = all.filter((i) => hasSet(i) && [...bottom.numbers].some((n) => !bottom.cut?.has(n) && oneOff(printed(cands[i])[1], n)));
     return near.length === 1 ? near : [];
   }
   const withSet = byNum.filter(hasSet);
@@ -290,6 +297,21 @@ export function finishOf(h: CardMatch, marks: MarksRead | null | undefined, line
   return { finish: options[0], how: 'default' };
 }
 
+/** Marks v2's "seen" (its sixth output, 2026-12-08): under this, a finger or another card covers the bottom-left corner. */
+export const CORNER_SEEN = 0.9;
+/** The marks model saw the bottom-left corner covered (v2 on; never with v1, which can't tell). */
+export const cornerCovered = (marks: MarksRead | null | undefined): boolean => marks?.seen !== undefined && marks.seen < CORNER_SEEN;
+
+/**
+ * What the marks may use of the bottom corner (trainer: verify.corner_seen, SEEN_RULE "line", 2026-12-08): the ★ or •
+ * counts when marks v2 sees the corner (`seen`), whatever the text read; The List's icon's absence still only when a
+ * set code was read (v2 misses some List icons outright). Without `seen` (v1): the text read for both (bottomSeen).
+ */
+export function cornerSeen(marks: MarksRead | null | undefined, seen: { bottomRead: boolean; lineSeen: boolean }): { bottomRead: boolean; lineSeen: boolean } {
+  if (marks?.seen === undefined) return seen;
+  return { bottomRead: seen.bottomRead, lineSeen: marks.seen >= CORNER_SEEN };
+}
+
 /** What the bottom line shows for the marks: a set code read (`bottomRead`), and the modern line seen (`lineSeen`: its
  * number or set code). `cands`: the prints the card may be (its same-art candidates, else its best match). */
 export function bottomSeen(cands: readonly Pick<CardMatch, 'set' | 'cn'>[], lines: readonly TextLineRead[] | null): { bottomRead: boolean; lineSeen: boolean } {
@@ -351,7 +373,8 @@ export function beforeVisual(hits: readonly CardMatch[], lines: readonly TextLin
   }
   if (!marks || hits[0]?.back) return { pool, narrowed, read, readPool: pool };
   const readPool = pool;
-  const r = byMarks(hits, pool, marks, seen.bottomRead, seen.lineSeen);
+  const corner = cornerSeen(marks, seen);
+  const r = byMarks(hits, pool, marks, corner.bottomRead, corner.lineSeen);
   const extra = { marks: r.used, conflict: r.conflict || undefined };
   if (r.kept.length === 1) return { decided: { pick: r.kept[0], how: narrowed ? 'read + marked' : 'marked', read, kept: r.kept, ...extra }, pool: [], narrowed: true, read, readPool, ...extra };
   const marked = r.kept.length < pool.length;

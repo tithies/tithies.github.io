@@ -11,6 +11,7 @@ import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { finishLabel, isShiny } from '@/lib/format';
 import { ScryfallText } from '@/lib/ui/ScryfallLink';
+import { cornerCovered } from '../print-check';
 import { cardFinish, cardLang, cardStatus, chosenPrint, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, reviewWhy, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
 import type { StoredCard } from '../scan-session';
 import { finishHow, langLabel, nameDoubtDetail, nameReadDetail, printHow, type Checking } from './card-words';
@@ -218,7 +219,7 @@ export function FinishSelect({ c, onEdit, w = 110 }: { c: StoredCard; onEdit?: (
       {unsure && (
         <Tooltip label={how} disabled={!how} multiline w={280} withinPortal>
           <Text size="xs" c="orange" fw={600} style={HINTED}>
-            Foil or not? Pick the finish
+            {cornerCovered(c.check?.marks) ? 'Corner covered: pick the finish' : 'Foil or not? Pick the finish'}
           </Text>
         </Tooltip>
       )}

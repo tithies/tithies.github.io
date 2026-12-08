@@ -1,7 +1,7 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
 import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwins, finishDoubt, searchLead, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, reviewWhy, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
 import { scanCounts } from '@/features/scanner/scan-progress';
-import { CHECK_NO_YEARS, CHECK_VERSION, needsCheck, needsRefind, nextJob, setMarksRecheck, shouldYield } from '@/features/scanner/scan-queue';
+import { CHECK_NO_SEEN, CHECK_NO_YEARS, CHECK_VERSION, checkVersion, needsCheck, needsRefind, nextJob, setMarksRecheck, shouldYield } from '@/features/scanner/scan-queue';
 import type { MarksRead } from '@/features/scanner/protocol';
 import { addSessionPhotos, clearScannerSession, deleteSessionCard, keptAsIs, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, refindSessionPhoto, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
@@ -174,6 +174,23 @@ describe('scanner job order', () => {
       // Without the marks model, no check is read again.
       setMarksRecheck(false, true);
       expect([marked, dated, sent].map(needsCheck)).toEqual([false, false, false]);
+    } finally {
+      setMarksRecheck(false);
+    }
+  });
+
+  it('reads the cards checked with marks v1 again once, when v2 (which tells a covered corner) is installed', () => {
+    const v1 = card(1, { check: { ms: 1, times: {}, v: CHECK_NO_SEEN, marks: null } });
+    const v2 = card(2, { check: { ms: 1, times: {}, v: CHECK_VERSION, marks: null } });
+    const fixed = card(3, { check: { ms: 1, times: {}, v: CHECK_NO_SEEN, marks: null }, edit: { finish: 'foil' } });
+    try {
+      setMarksRecheck(true, true, false);
+      expect([v1, v2, fixed].map(needsCheck)).toEqual([false, false, false]);
+      setMarksRecheck(true, true, true);
+      expect([v1, v2, fixed].map(needsCheck)).toEqual([true, false, false]);
+      expect(checkVersion(true, true)).toBe(CHECK_VERSION);
+      expect(checkVersion(true, false)).toBe(CHECK_NO_SEEN);
+      expect(checkVersion(false, true)).toBe(CHECK_NO_YEARS);
     } finally {
       setMarksRecheck(false);
     }

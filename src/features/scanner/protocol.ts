@@ -92,6 +92,8 @@ export interface MarksRead {
   serial: number;
   list: number;
   shoot: number;
+  /** The bottom corner in view (marks v2 on; absent with v1): low when a finger or another card covers it. */
+  seen?: number;
   line: [number, number, number];
 }
 

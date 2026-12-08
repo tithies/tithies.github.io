@@ -7,7 +7,7 @@
  */
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { CardMatch } from '../pipeline';
-import { codeIn, MARK, printed, printedCodes } from '../print-check';
+import { codeIn, cornerCovered, MARK, printed, printedCodes } from '../print-check';
 import { chosenPrint, doubtTwins, finishesOf, nameDoubt, printDoubt, readFinish, reviewWhy, sameArtPrints, searchLead, type CardStatus, type PrintDoubt } from '../scan-export';
 import { needsCheck } from '../scan-queue';
 import type { StoredCard } from '../scan-session';
@@ -317,6 +317,7 @@ export function finishHow(c: StoredCard): string | undefined {
     case 'only finish':
       return 'Its print exists only in this finish';
     case 'unread':
+      if (cornerCovered(c.check?.marks)) return 'Its bottom-left corner is covered (a finger or another card?), so its ★ (foil) or • (non-foil) can’t be seen. Pick the card’s finish here, even if it’s the one shown: the card then turns blue.';
       return 'Its ★ (foil) or • (non-foil), next to the set code at the bottom left, couldn’t be read. Pick the card’s finish here, even if it’s the one shown: the card then turns blue.';
     case 'default':
       return 'Its frame doesn’t show the finish: set it if the card is foil';

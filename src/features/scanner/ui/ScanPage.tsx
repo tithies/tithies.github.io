@@ -328,7 +328,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const yearOf = useMemo(() => printField(rt.printIndex?.prints, 'year'), [rt.printIndex]);
   // With the marks model installed, cards checked before it are read again once, and before the prints' years too
   // (scan-queue.ts needsCheck).
-  setMarksRecheck(checkable && !!rt.textModels?.hasMarks, !!yearOf);
+  setMarksRecheck(checkable && !!rt.textModels?.hasMarks, !!yearOf, !!rt.textModels?.marksSeen);
   const checkOpts = useMemo(() => (rt.textModels ? { models: rt.textModels, prints: true, language: true, marksOf, yearOf } : null), [rt.textModels, marksOf, yearOf]);
 
   // The installed detector: photos found with another (an older one) are found again once.

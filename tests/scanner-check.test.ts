@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { bottomCode, boxesWhere, languageOf, linesOf, nearCode, scriptOf, similarity, stageFirst, type OtherReading, type TextState } from '@/features/scanner/language';
 import type { CardMatch } from '@/features/scanner/pipeline';
 import { checkName, nameByCode, nameByLine, nameFirst, nameSure } from '@/features/scanner/name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, codeRead, digits, finishOf, keptByYear, marksMatter, ocrAgrees, printed, printedCodes, printedYear, readAgain, readBottom, shows } from '@/features/scanner/print-check';
+import { afterVisual, beforeVisual, bottomSeen, candidates, codeRead, cornerCovered, cornerSeen, digits, finishOf, keptByYear, marksMatter, ocrAgrees, printed, printedCodes, printedYear, readAgain, readBottom, shows } from '@/features/scanner/print-check';
 import type { MarksRead, TextBoxGeo, TextLineRead } from '@/features/scanner/protocol';
 
 // Written by the trainer from real readings: python -m trainer verify fixture --out tests/fixtures/scanner-check.
@@ -123,7 +123,7 @@ describe('phase 3 rules decide as the trainer does', () => {
       await readLatin(c.first);
       const hits = c.print!.hits;
       const cands = candidates(hits);
-      const { lineSeen } = bottomSeen((cands.length ? cands : [0]).map((i) => hits[i]), printLines(c, state));
+      const { lineSeen } = cornerSeen(c.print!.marks, bottomSeen((cands.length ? cands : [0]).map((i) => hits[i]), printLines(c, state)));
       const got = finishOf(hits[c.print!.pick], c.print!.marks, lineSeen);
       if (got.finish !== c.finish.finish || got.how !== c.finish.how) diff.push(`${label(c)}: ${got.finish} (${got.how}) instead of ${c.finish.finish} (${c.finish.how})`);
     }
@@ -262,6 +262,42 @@ describe('the promos’ PRM code', () => {
     expect(shows(hit('pw21', '1'), bottom)).toBe(true);
     expect(shows(hit('xyz', '1'), bottom)).toBe(false);
     expect(codeRead([hit('pw21', '1')], bottom)).toBe(true);
+  });
+});
+
+describe('the bottom corner seen (marks v2)', () => {
+  const marks = (seen?: number): MarksRead => ({ stamp: 0, date: 0, serial: 0, list: 0, shoot: 0, ...(seen === undefined ? {} : { seen }), line: [0.98, 0.01, 0.01] });
+
+  it('takes the ★ or • when v2 sees the corner, whatever the text read; the List icon’s absence still needs a set code read', () => {
+    expect(cornerSeen(marks(0.97), { bottomRead: false, lineSeen: false })).toEqual({ bottomRead: false, lineSeen: true });
+    expect(cornerSeen(marks(0.2), { bottomRead: true, lineSeen: true })).toEqual({ bottomRead: true, lineSeen: false });
+    expect(cornerCovered(marks(0.2))).toBe(true);
+  });
+
+  it('leaves it to the text read with v1, which can’t tell a covered corner', () => {
+    expect(cornerSeen(marks(), { bottomRead: false, lineSeen: true })).toEqual({ bottomRead: false, lineSeen: true });
+    expect(cornerCovered(marks())).toBe(false);
+    expect(cornerSeen(null, { bottomRead: true, lineSeen: false })).toEqual({ bottomRead: true, lineSeen: false });
+  });
+});
+
+describe('a number one digit off', () => {
+  const hit = (set: string, cn: string): CardMatch => ({ scryfallId: `${set}-${cn}`, name: 'Geistlight Snare', set, setName: set, cn, lang: 'en', score: 0.8 }) as CardMatch;
+  const line = (text: string) => ({ y: 0.95, x: 0.04, h: 0.02, text, conf: 0.9 });
+
+  it('takes the one print whose number is one digit off a whole number read, with its set code', () => {
+    // v4's outline: '405' read '403'.
+    expect(ocrAgrees([hit('vow', '60'), hit('vow', '405')], readBottom([line('403 P PLAY PROMO VOW*EN')]))).toEqual([1]);
+  });
+
+  it('never from a number glued to a letter, maybe cut short', () => {
+    // v5's outline (2026-12-08): '405' read '40S'; '40' is one digit off VOW #60.
+    const bottom = readBottom([line('40S P PLAY PROMO VOWEN')]);
+    expect([...bottom.numbers]).toEqual(['40']);
+    expect([...(bottom.cut ?? [])]).toEqual(['40']);
+    expect(ocrAgrees([hit('vow', '60'), hit('vow', '405')], bottom)).toEqual([]);
+    // A rarity letter split off and a number before '/' are whole.
+    expect(readBottom([line('C0241 M3C EN'), line('248/272 R ORI-EN')]).cut).toBeUndefined();
   });
 });
 

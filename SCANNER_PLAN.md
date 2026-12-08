@@ -39,6 +39,10 @@ The milestones, with the decisions that still hold (details and numbers in `SCAN
   - Suffer the Past and Caves of Koilos fixed, a few more sure, none wrong. Fog itself is read only where the reader gets "2012" surely.
 - **The search's own lead** (2026-12-04, the user's idea): same-art prints with really different frames score far apart in the search (the CMM old-frame Forests, DMR's retro Wild Growth), so a lead of 0.15 on a card of 400 px or more makes the print sure. 11 cards turn sure, none wrong.
 - **Bigger text models** (2026-12-04, part B1): PaddlePaddle's larger PP-OCRv5 models read the bottom line no better than the small ones (243–246 numbers against 251 of 359) and 2–3 times slower: not used.
+- **Found again, read again** (2026-12-07, the user's "smaller options"): photos found with an older detector are found again once, by themselves (a corrected or sent card keeps its outline; moving corners now counts as a correction); the bottom line is read a second time, enlarged, when no number is read on it (finishes right +3 and +4, none wrong).
+- **Marks v2 and detector v5** (2026-12-07 to 08):
+  - *Marks v2:* the training photos' own cards (finishes from the user's collection), covered corners with a new "seen" output, outline errors, dull shooting stars, borderless and extended frames. Test cards: ★/• right 223 → 237, wrong 7 → 3; shooting stars 7/7; Codsworth's and Slaying Mantis's false ★ gone. *Decided while measuring:* the ★/• counts when v2 sees the corner; The List's icon's absence still needs a set code read (v2 alone made 2 List cards sure and wrong).
+  - *Detector v5 (the user's pasted Abundant Harvest, a picture that is only the card):* such pictures found 68 → 120 of 151, close-up corners 3.8 → 3.4 %, photos as before. A number read glued to a letter ("40S") is never one digit off (it made Geistlight Snare sure and wrong).
 
 ---
 
@@ -47,11 +51,8 @@ The milestones, with the decisions that still hold (details and numbers in `SCAN
 ### 1. Prints and finishes the check still misses
 
 Each changes results: measured in the trainer (`verify prints`) with the user's go. On every labelled photo, 80 same-art cards of 337 are still to review (test 30, train 50), 59 of them right; the misses are listed in `SCANNER_DEV.md` section 1.
-- **The marks retraining** (decided 2026-12-03, after the detector):
-  - **covered corners:** train with fingers and other cards over the corner, so the model says "can't see" rather than "no icon"; then the rule that a ★ counts only when the text reader read the line's number or code can go (Abundant Harvest's ★ read at 0.99 was thrown away: its tiny line read "u11 … TAJP"). The user prefers the model doing it over rule patches;
-  - **dull shooting stars:** read on 6 of 12 real foils, only when the photo caught the foil shining (Funeral Charm's star is plain at 566–1401 px); and false ones (the CMM Forests' art has a streak across the sky);
-  - **the • and ★ on borderless frames** (Finale of Devastation's "CMM • EN" read 0.46–0.97 depending on a few pixels of outline), and false ★ (Codsworth, Slaying Mantis, Herald's Horn on a loose outline);
-  - **finish labels on the training photos:** made from the user's Moxfield collection (a short list for them where they own both finishes);
+- **The marks, after v2** (2026-12-08):
+  - **pale borderless cards:** the user's Abundant Harvest (STA #111 JA) reads • 0.70 on its ★ with v2 (v1 ★ 0.96), and v5 still outlines it 5.8 % off (its art meets the picture's edge with no border); Vandalblast CMM #646's clear ★ reads • with both models;
   - **other stamps** (store, event, "Love your LGS": Ranger Class's in-store PAFR #202a) and foil treatments (halo, surge, galaxy) of the same collector line.
 - **Old-frame cards** (no ★ or •): their finish shows only by the shooting star on foils; until the model reads it surely, they stay orange when it isn't seen (the user's choice, 2026-12-03).
 - **The finish's orange:** 13–18 % of cards turn orange because their ★ or • isn't read (fingers, overlaps, small cards). The user kept it; if it's too many in practice, they may prefer them not orange.

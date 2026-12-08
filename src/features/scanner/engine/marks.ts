@@ -5,7 +5,8 @@
  * - "card": the whole cut-out shrunk to 448 × 624 (area averaging): stamps, dates and serial numbers, wherever they are;
  * - "corner": x 0–336, y 730–936 at full size: the bottom line, The List's icon, the shooting star;
  * - both RGB, ImageNet-normalized, 1 × 3 × H × W;
- * - outputs "flags" (stamp, date, serial, list, shoot: probabilities) and "line" (dot, star, none).
+ * - outputs "flags" (stamp, date, serial, list, shoot: probabilities; v2 adds "seen", the bottom corner in view) and
+ *   "line" (dot, star, none).
  */
 import type { MarksRead } from '../protocol';
 import * as ort from './ort';
@@ -71,7 +72,7 @@ export async function readMarks(cv: CV, card: Mat): Promise<MarksRead> {
     const out = await session.s.run({ card: rgbTensor(small), corner: rgbTensor(rgb, ...CORNER) });
     const f = out.flags.data as Float32Array;
     const l = out.line.data as Float32Array;
-    return { stamp: f[0], date: f[1], serial: f[2], list: f[3], shoot: f[4], line: [l[0], l[1], l[2]] };
+    return { stamp: f[0], date: f[1], serial: f[2], list: f[3], shoot: f[4], ...(f.length > 5 ? { seen: f[5] } : {}), line: [l[0], l[1], l[2]] };
   } finally {
     free(rgb, small);
   }

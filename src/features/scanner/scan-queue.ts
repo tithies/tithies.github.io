@@ -19,14 +19,19 @@ export const needsRefind = (p: StoredPhoto, detector: string | undefined): boole
 /** A check made with the marks model at hand reads the marks (scanner-check.ts writes it as `check.v`). 3: the marks'
  * corner read right (engine/marks.ts, 2026-12-02): cards read with version 2 are read again once. 4: the year read on
  * the bottom line, with the prints' years at hand (2026-12-04); a check without them is a 3. */
-export const CHECK_VERSION = 4;
+/** A check's version (`check.v`): 5 with marks v2's "seen" and the prints' years, 4 with years (marks v1), 3 without. */
+export const CHECK_VERSION = 5;
+export const CHECK_NO_SEEN = 4;
 export const CHECK_NO_YEARS = 3;
+/** The version a check made now gets: what the open index and the installed marks model allow. */
+export const checkVersion = (years: boolean, seen: boolean) => (years ? (seen ? CHECK_VERSION : CHECK_NO_SEEN) : CHECK_NO_YEARS);
 
-let recheck = { marks: false, years: false };
+let recheck = { marks: false, target: 0 };
 /** The marks model is installed (the Scanner page says so as it opens): checks made before it are read again once;
- * and with `years` (the open index has the prints' years), checks made before those too. */
-export function setMarksRecheck(on: boolean, years = false) {
-  recheck = { marks: on, years: on && years };
+ * and with `years` (the open index has the prints' years), checks made before those too; and with `seen` (marks v2,
+ * which tells a covered corner), checks made with v1. */
+export function setMarksRecheck(on: boolean, years = false, seen = false) {
+  recheck = { marks: on, target: on ? checkVersion(years, seen) : 0 };
 }
 
 /** The user corrected the card (cardStatus's 'user'): its check stays as it is. */
@@ -40,7 +45,7 @@ const corrected = (c: StoredCard) => !!(c.edit?.print || c.edit?.lang || c.edit?
 export const needsCheck = (c: StoredCard): boolean => {
   if (!c.result.more) return false;
   if (!c.check) return true;
-  return recheck.marks && (c.check.v ?? 0) < (recheck.years ? CHECK_VERSION : CHECK_NO_YEARS) && !c.sentAt && !corrected(c);
+  return recheck.marks && (c.check.v ?? 0) < recheck.target && !c.sentAt && !corrected(c);
 };
 
 /** The next job: the oldest photo to name, else the oldest found with an older detector (`detector`: the installed

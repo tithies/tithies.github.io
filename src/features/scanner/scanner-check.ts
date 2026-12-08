@@ -11,10 +11,10 @@ import type { Quad } from './geometry';
 import { boxesWhere, languageOf, linesOf, otherScripts, stageFirst, type LanguageResult, type TextState } from './language';
 import type { CardMatch, MethodResult } from './pipeline';
 import { checkName, nameFirst, nameSure, type NameDecision } from './name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, finishOf, marksMatter, MAX_PICTURES, printedCodes, readAgain, type Finish, type FinishHow, type PrintDecision } from './print-check';
+import { afterVisual, beforeVisual, bottomSeen, candidates, cornerSeen, finishOf, marksMatter, MAX_PICTURES, printedCodes, readAgain, type Finish, type FinishHow, type PrintDecision } from './print-check';
 import type { MarksRead, TextLineRead, TextModelName } from './protocol';
-import { ensureFile, hasMarks, hasOcr, MARKS_ROLE, type Installed, type OcrRole } from './published';
-import { CHECK_NO_YEARS, CHECK_VERSION } from './scan-queue';
+import { ensureFile, hasMarks, hasOcr, marksSeen, MARKS_ROLE, type Installed, type OcrRole } from './published';
+import { CHECK_VERSION, checkVersion } from './scan-queue';
 
 /** The method whose results the check reorders (it writes CHECK_METHOD, models.ts). */
 export const CHECKED_METHOD = 'dino-pad-cls';
@@ -127,6 +127,11 @@ export class TextModels {
     return hasMarks(this.installed);
   }
 
+  /** The installed marks model tells a covered corner (marks v2 on). */
+  get marksSeen(): boolean {
+    return marksSeen(this.installed);
+  }
+
   private marks: Promise<boolean> | null = null;
 
   /** Loads the marks model on first use: false when it isn't installed or fails to load (the check goes on without it). */
@@ -208,8 +213,8 @@ export async function checkCard(
     // The marks first (a small model, on the cut-out): the print and the finish use them.
     let marks: MarksRead | null = null;
     if (models.hasMarks) {
-      // 4 when the prints' years were at hand (the year read), else 3: read again once they are.
-      check.v = opts.yearOf ? CHECK_VERSION : CHECK_NO_YEARS;
+      // 5 with the prints' years and marks v2, 4 with years and v1, else 3: read again once they're all at hand.
+      check.v = checkVersion(!!opts.yearOf, models.marksSeen);
       if (!marksMatter(hits, nameSure(hits))) {
         // A sure name, the only print with its artwork, its finish not in doubt: the same decisions without them.
         check.marksSkipped = true;
@@ -277,7 +282,7 @@ export async function checkCard(
     if (check.v) {
       // The finish the marks give (the ★ or • counts when the modern line was seen).
       const cands = candidates(named.hits);
-      check.lineSeen = bottomSeen((cands.length ? cands : [0]).map((i) => named.hits[i]), printLines()).lineSeen;
+      check.lineSeen = cornerSeen(marks, bottomSeen((cands.length ? cands : [0]).map((i) => named.hits[i]), printLines())).lineSeen;
       check.finish = finishOf(hits[pick], marks, check.lineSeen);
     }
     if (opts.language) {
