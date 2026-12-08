@@ -144,6 +144,7 @@
 - **The finish** (`finishOf`), worked out again for whichever print is chosen:
   - a print sold in one finish has it;
   - otherwise the ★ (foil; etched when the print has no foil), the • (non-foil) or a shooting star seen (foil);
+  - no shooting star (≤ 0.1) on a print whose foils show one, with marks v2 seeing the corner: non-foil ("no shooting star", the user's go 2026-12-08; on the labelled photos it decided 16 old-frame finishes, all right; v1, which missed half the real stars, never decides it);
   - a print sold in several finishes whose foil mark wasn't read is to review: "Foil or not? Pick the finish", or "Corner covered: pick the finish" when marks v2 saw the corner covered (`cornerCovered`);
   - one without a foil mark (an older frame) takes its usual finish.
 - **The language** (`languages.json`, the trainer's word lists):

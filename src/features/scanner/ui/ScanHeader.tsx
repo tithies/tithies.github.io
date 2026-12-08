@@ -12,7 +12,7 @@ const LIMITS = [
 /** The same once the Scanner reads stamps, The List's icon and the foil marks (the marks model installed). */
 const LIMITS_MARKS = [
   'Other promo stamps (store, event), and foil treatments of one card (halo, surge, galaxy) aren’t told apart: pick the print.',
-  'Foil is read from the ★ on the bottom line of cards since 2014, and from the shooting star on some older cards; on the others, set the finish on each row. When the ★ can’t be read, the card asks you to check it.',
+  'Foil is read from the ★ or • on the bottom line of cards since 2014, and from the shooting star (or its absence) on old-frame cards from Seventh Edition (2001) on; on the others, set the finish on each row. When it can’t be read, the card asks you to check it.',
   SMALL,
 ];
 

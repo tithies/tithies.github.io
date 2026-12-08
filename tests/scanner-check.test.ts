@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { bottomCode, boxesWhere, languageOf, linesOf, nearCode, scriptOf, similarity, stageFirst, type OtherReading, type TextState } from '@/features/scanner/language';
 import type { CardMatch } from '@/features/scanner/pipeline';
 import { checkName, nameByCode, nameByLine, nameFirst, nameSure } from '@/features/scanner/name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, codeRead, cornerCovered, cornerSeen, digits, finishOf, keptByYear, marksMatter, ocrAgrees, printed, printedCodes, printedYear, readAgain, readBottom, shows } from '@/features/scanner/print-check';
+import { afterVisual, beforeVisual, bottomSeen, candidates, codeRead, cornerCovered, cornerSeen, MARK, digits, finishOf, keptByYear, marksMatter, ocrAgrees, printed, printedCodes, printedYear, readAgain, readBottom, shows } from '@/features/scanner/print-check';
 import type { MarksRead, TextBoxGeo, TextLineRead } from '@/features/scanner/protocol';
 
 // Written by the trainer from real readings: python -m trainer verify fixture --out tests/fixtures/scanner-check.
@@ -278,6 +278,23 @@ describe('the bottom corner seen (marks v2)', () => {
     expect(cornerSeen(marks(), { bottomRead: false, lineSeen: true })).toEqual({ bottomRead: false, lineSeen: true });
     expect(cornerCovered(marks())).toBe(false);
     expect(cornerSeen(null, { bottomRead: true, lineSeen: false })).toEqual({ bottomRead: true, lineSeen: false });
+  });
+});
+
+describe('the shooting star’s absence (marks v2)', () => {
+  // CMM #449 Forest: the 1997 frame (its foils show the shooting star), sold in non-foil and foil.
+  const forest = { scryfallId: 'cmm-449', name: 'Forest', set: 'cmm', setName: 'cmm', cn: '449', score: 0.9, finishes: 3, marks: MARK.shoot } as unknown as CardMatch;
+  const read = (shoot: number, seen?: number): MarksRead => ({ stamp: 0, date: 0, serial: 0, list: 0, shoot, ...(seen === undefined ? {} : { seen }), line: [0.01, 0.01, 0.98] });
+
+  it('is non-foil when v2 sees the corner and no star', () => {
+    expect(finishOf(forest, read(0.01, 0.99), false)).toEqual({ finish: 'nonfoil', how: 'no shooting star' });
+    expect(finishOf(forest, read(0.97, 0.99), false)).toEqual({ finish: 'foil', how: 'shooting star seen' });
+  });
+
+  it('stays unread when unsure, the corner covered, or with v1 (which missed half the stars)', () => {
+    expect(finishOf(forest, read(0.23, 0.98), false).how).toBe('unread');
+    expect(finishOf(forest, read(0.01, 0.4), false).how).toBe('unread');
+    expect(finishOf(forest, read(0.01), false).how).toBe('unread');
   });
 });
 

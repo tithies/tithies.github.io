@@ -280,7 +280,7 @@ export function marksMatter(hits: readonly CardMatch[], nameIsSure: boolean): bo
   return hitFinishes(top).length > 1 && !!(marksOf(top) & (MARK.line | MARK.shoot));
 }
 
-export type FinishHow = 'only finish' | '★ read' | '• read' | 'shooting star seen' | 'unread' | 'default';
+export type FinishHow = 'only finish' | '★ read' | '• read' | 'shooting star seen' | 'no shooting star' | 'unread' | 'default';
 
 /** The copy's finish from its marks, for a print: null with 'unread' when the print is sold in several finishes and
  * shows a foil mark (the ★ line, or the shooting star on its foils) that wasn't read (the user's choice: the card is
@@ -293,6 +293,9 @@ export function finishOf(h: CardMatch, marks: MarksRead | null | undefined, line
   if (line === 'star') return { finish: options.includes('foil') ? 'foil' : 'etched', how: '★ read' };
   if (line === 'dot' && options.includes('nonfoil')) return { finish: 'nonfoil', how: '• read' };
   if (marks && m & MARK.shoot && marks.shoot >= SEEN.shoot && options.includes('foil')) return { finish: 'foil', how: 'shooting star seen' };
+  // No shooting star on a print whose foils show one, the corner in view: non-foil (marks v2 only, which saw all 12 real
+  // old-frame foils' stars on the labelled photos; v1 missed half; trainer: verify.NO_SHOOT_NONFOIL, 2026-12-08).
+  if (marks?.seen !== undefined && marks.seen >= CORNER_SEEN && m & MARK.shoot && marks.shoot <= ABSENT.shoot && options.includes('nonfoil')) return { finish: 'nonfoil', how: 'no shooting star' };
   if (m & (MARK.line | MARK.shoot)) return { finish: null, how: 'unread' };
   return { finish: options[0], how: 'default' };
 }

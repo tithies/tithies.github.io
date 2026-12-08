@@ -39,7 +39,7 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is released, at `da
   - the ★ or • counts when marks v2 sees the corner (its own "seen"); The List's icon's absence only when a set code was read;
   - the marks are skipped when they can't change anything;
   - a ★ or • that can't be read makes the card orange ("Foil or not? Pick the finish", or "Corner covered: pick the finish").
-- **Old-frame cards** (no ★ or •) without a seen shooting star stay orange for their finish (the user's choice, 2026-12-03).
+- **Old-frame cards** (no ★ or •): a shooting star seen means foil, none seen (marks v2, the corner in view) means non-foil (the user's go, 2026-12-08; before, they stayed orange).
 - **Read again, found again:**
   - a scan's uncorrected, unsent cards are read again once when the check gets a new ability (`CHECK_VERSION`);
   - photos are found again once with a newer detector;
@@ -70,8 +70,7 @@ Each changes results, so each is measured in the trainer (`verify prints`) and b
   - **pale borderless cards:** the user's pasted Abundant Harvest (STA #111 JA) reads • 0.70 on its ★ (v1: ★ 0.96). It stays unread, not wrong;
   - **small, soft ★s:** Vandalblast CMM #646 at 1,125 px reads • 0.97 on v5's outline, ★ on most nudged ones. It's the one finish shown wrong among the test photos;
   - **other stamps** (store, event, "Love your LGS": Ranger Class's in-store PAFR #202a) and foil treatments (halo, surge, galaxy) of the same collector line.
-- **Old-frame cards:** v2 saw all 7 real shooting stars of the test photos and none on non-foils. If "no shooting star seen" proves safe on more foils, it could mean non-foil (today they stay orange: the user's choice).
-- **The finish's orange:** with marks v2, 15 of 254 test cards (6 %) have an unread finish, down from 13–18 %. Most of them are covered corners and small cards.
+- **The finish's orange:** with marks v2 and "no shooting star", 10 of 254 test cards (4 %) have an unread finish, down from 13–18 %. Most of them are covered corners and small cards.
 - **The bottom line's tiniest text** (Fog's "172/249" on the 2003 frame's pebbled border): B2, a reader trained on collector lines (Scryfall's bands "photographed", labels from the clean scans), if wanted. Its own plan.
 - **A print read beyond the 20 closest:** Path of Ancestry's print (CMM #423) isn't among them (lands have dozens of same-art prints). A set code and number read could take any print of that name.
 - **Small cards** (under about 450 px): their bottom line is misread or unreadable and the pictures are too close; they show orange.

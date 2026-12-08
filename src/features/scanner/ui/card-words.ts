@@ -314,6 +314,8 @@ export function finishHow(c: StoredCard): string | undefined {
       return '• read on the card, next to its set code: non-foil';
     case 'shooting star seen':
       return 'Shooting star seen at the bottom: foil';
+    case 'no shooting star':
+      return 'No shooting star at the bottom left of its text box, where its foils have one: non-foil';
     case 'only finish':
       return 'Its print exists only in this finish';
     case 'unread':
