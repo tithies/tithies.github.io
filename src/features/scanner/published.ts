@@ -66,8 +66,8 @@ export const hasOcr = (installed: Installed): boolean => {
 /** The installed files have the marks model. */
 export const hasMarks = (installed: Installed): boolean => !!installed.manifest.files.marks;
 
-/** The installed marks model tells a covered bottom corner (its sixth output, "seen": marks v2 on, `marks/card-marks-vN.onnx`). */
-export const marksSeen = (installed: Installed): boolean => Number(/card-marks-v(\d+)/.exec(installed.manifest.files.marks?.path ?? '')?.[1] ?? 0) >= 2;
+/** The installed marks model's version (`marks/card-marks-vN.onnx`; 0 without one). From v2 it tells a covered bottom corner (its sixth output, "seen"). */
+export const marksVersion = (installed: Installed): number => Number(/card-marks-v(\d+)/.exec(installed.manifest.files.marks?.path ?? '')?.[1] ?? 0);
 
 /** What the last manifest check found on Hugging Face. */
 export interface LatestCheck {

@@ -13,7 +13,7 @@ import type { CardMatch, MethodResult } from './pipeline';
 import { checkName, nameFirst, nameSure, type NameDecision } from './name-check';
 import { afterVisual, beforeVisual, bottomSeen, candidates, cornerSeen, finishOf, marksMatter, MAX_PICTURES, printedCodes, readAgain, type Finish, type FinishHow, type PrintDecision } from './print-check';
 import type { MarksRead, TextLineRead, TextModelName } from './protocol';
-import { ensureFile, hasMarks, hasOcr, marksSeen, MARKS_ROLE, type Installed, type OcrRole } from './published';
+import { ensureFile, hasMarks, hasOcr, marksVersion, MARKS_ROLE, type Installed, type OcrRole } from './published';
 import { CHECK_VERSION, checkVersion } from './scan-queue';
 
 /** The method whose results the check reorders (it writes CHECK_METHOD, models.ts). */
@@ -127,9 +127,9 @@ export class TextModels {
     return hasMarks(this.installed);
   }
 
-  /** The installed marks model tells a covered corner (marks v2 on). */
-  get marksSeen(): boolean {
-    return marksSeen(this.installed);
+  /** The installed marks model's version (from v2 it tells a covered corner). */
+  get marksVersion(): number {
+    return marksVersion(this.installed);
   }
 
   private marks: Promise<boolean> | null = null;
@@ -213,8 +213,8 @@ export async function checkCard(
     // The marks first (a small model, on the cut-out): the print and the finish use them.
     let marks: MarksRead | null = null;
     if (models.hasMarks) {
-      // 5 with the prints' years and marks v2, 4 with years and v1, else 3: read again once they're all at hand.
-      check.v = checkVersion(!!opts.yearOf, models.marksSeen);
+      // With the prints' years, 3 + the marks model's version (v2: 5), else 3: read again once a newer one is at hand.
+      check.v = checkVersion(!!opts.yearOf, models.marksVersion);
       if (!marksMatter(hits, nameSure(hits))) {
         // A sure name, the only print with its artwork, its finish not in doubt: the same decisions without them.
         check.marksSkipped = true;

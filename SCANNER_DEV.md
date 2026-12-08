@@ -178,7 +178,7 @@
 - **Found again once** (`needsRefind`, `refindSessionPhoto`): after a newer detector, each photo is found again once, by itself ("Improving the outlines with the newer version · photo X of Y").
   - A card takes the new outline when the user didn't correct it (print, language, finish or corners) and didn't send it, the new outline overlaps the old one (IoU ≥ 0.5), and it names the same card, its match at most 0.05 lower (`takesNewOutline`: requiring it at least as high kept most older outlines, the score moving about 0.01 with any small change of outline). Its check is then dropped, so it's read again.
   - New shapes and lost cards are ignored; corrected or sent cards are never touched.
-- **Read again once** (`needsCheck`, `setMarksRecheck`, `checkVersion`): a card is read again when its check is older than what the install allows, unless the user corrected it (print, language or finish) or it was sent. The versions (`CHECK_VERSION`): 5 with marks v2 and the prints' years, 4 with marks v1, 3 without the years. A check that tried the marks writes its version even when the model failed, so nothing is read twice.
+- **Read again once** (`needsCheck`, `setMarksRecheck`, `checkVersion`): a card is read again when its check is older than what the install allows, unless the user corrected it (print, language or finish) or it was sent. The versions: with the prints' years, 3 + the marks model's version (v1 4, v2 5, v3 6), so each new marks model reads the cards again once; 3 without the years. A check that tried the marks writes its version even when the model failed, so nothing is read twice.
 - **Stopping:** a generation counter is bumped when the page goes and on "Clear scan" (any time). The running job stops at its next card and its results are dropped; calls to a closed engine or worker fail at once (`ClosedError`); the same install keeps its object, so the open index isn't reopened under a running search.
 - **One tab runs it** (Web Lock `tithies-scanner-page`); another tab watches (`ScanWatch`): the same scan live from IndexedDB, read-only; it takes over when the first closes.
 - **Behind the other pages** (`Layout.tsx`): once visited, the page stays mounted (hidden): its work, engine and lock go on; a minute after its work is done away from it (`onIdleAway`), it closes and frees the GPU.
@@ -232,7 +232,7 @@
 **Published files** (`published.ts`):
 - **Where:** `tithies/card-scanner` on Hugging Face: `vN/` (models, index, prints), `ocr/` (text models and `dicts.json`), `marks/` (the marks model, `card-marks-vN.onnx`), the root `manifest.json`.
 - **How they get there:** the index is refreshed by the daily job. A new detector alone (`refresh --detector vN`) and a new marks model (`refresh`) are published by `python -m trainer refresh` run on the PC, where Git LFS pulled them.
-- **Which marks model:** `marksSeen` tells v2 on (the manifest's path) from v1. v2 keeps v1's first 5 outputs in the same order, so an older page reads it and ignores "seen".
+- **Which marks model:** `marksVersion` reads its version from the manifest's path (v2 on tells a covered corner). v2 keeps v1's first 5 outputs in the same order, so an older page reads it and ignores "seen".
 - **Checks:** the manifest at most once a day ("Check for update" forces it); files at the manifest's commit (`X-Repo-Commit`).
 - **Storage:** Cache Storage (`tithies-scanner-models`) under each file's SHA-256 (checked); files the installed manifest no longer lists are removed.
 - **Download:**
@@ -337,7 +337,7 @@ Format 2:
   - **a new detector alone** (`release vN --keep-recognizer`): `refresh --detector vN --dry-run`, then without `--dry-run`;
   - **a new marks model:** `marks release vN`, push, then `refresh` on the PC (one refresh can publish both).
 
-  A new detector makes the page find the photos again once; a marks model with a new ability needs a `CHECK_VERSION` (`checkVersion`) so the cards are read again once.
+  A new detector makes the page find the photos again once; a new marks model makes it read the cards again once (`checkVersion`).
 - **Changing the name, print, marks, finish or language rules:**
   1. Change both the page (`name-check.ts`, `print-check.ts`, `language.ts`, `scan-export.ts`'s colours) and the trainer (`trainer/verify.py`).
   2. Regenerate the shared cases (`python -m trainer verify fixture --out ../tithies/tests/fixtures/scanner-check`, and `verify names --index work/hub/index-<commit> --split all --out …` for the name read), then run `npm test`.

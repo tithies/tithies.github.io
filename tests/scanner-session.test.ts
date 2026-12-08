@@ -179,18 +179,23 @@ describe('scanner job order', () => {
     }
   });
 
-  it('reads the cards checked with marks v1 again once, when v2 (which tells a covered corner) is installed', () => {
+  it('reads the cards checked with an older marks model again once (v1 when v2 is installed, v2 when v3 is)', () => {
     const v1 = card(1, { check: { ms: 1, times: {}, v: CHECK_NO_SEEN, marks: null } });
     const v2 = card(2, { check: { ms: 1, times: {}, v: CHECK_VERSION, marks: null } });
     const fixed = card(3, { check: { ms: 1, times: {}, v: CHECK_NO_SEEN, marks: null }, edit: { finish: 'foil' } });
     try {
-      setMarksRecheck(true, true, false);
+      setMarksRecheck(true, true, 1);
       expect([v1, v2, fixed].map(needsCheck)).toEqual([false, false, false]);
-      setMarksRecheck(true, true, true);
+      setMarksRecheck(true, true, 2);
       expect([v1, v2, fixed].map(needsCheck)).toEqual([true, false, false]);
-      expect(checkVersion(true, true)).toBe(CHECK_VERSION);
-      expect(checkVersion(true, false)).toBe(CHECK_NO_SEEN);
-      expect(checkVersion(false, true)).toBe(CHECK_NO_YEARS);
+      // Marks v3: the v2 checks are read again once too.
+      setMarksRecheck(true, true, 3);
+      expect([v1, v2, fixed].map(needsCheck)).toEqual([true, true, false]);
+      expect(checkVersion(true, 2)).toBe(CHECK_VERSION);
+      expect(checkVersion(true, 1)).toBe(CHECK_NO_SEEN);
+      expect(checkVersion(true, 3)).toBe(6);
+      expect(checkVersion(true, 0)).toBe(CHECK_NO_SEEN);
+      expect(checkVersion(false, 3)).toBe(CHECK_NO_YEARS);
     } finally {
       setMarksRecheck(false);
     }
