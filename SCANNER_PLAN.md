@@ -115,6 +115,25 @@ The options left all change the results slightly, so each needs measuring and th
 
 ### 3. The Scanner page
 
+**Smoothness, done 2026-12-09** (measured on the user's 51 photos / 456 cards, the tab in front; the plan was `~/.claude/plans/we-have-few-tihngs-curious-karp.md`):
+
+| | Before | After |
+|---|---|---|
+| Hover a table row (worst) | 192 ms, 1.3 s blocked in 10 s | 48 ms, none |
+| Click a card (worst) | 200 ms | 80 ms |
+| Change photo (worst) | 3.5 s, frames frozen 3.3 s | 0.3 s |
+| Scroll | hovers up to 1.2 s | 60 fps |
+| While cards are read: the page's thread blocked | 21 s in 70 s | 17 ms in 37 s |
+| Written per card read | 3.5 MB | 31 KB |
+
+What it took (commits `c52da04`..`0fc2faa`): the menu art at 20 frames a second (it took 13 % of the page, 28 % while reading; the user's choice); statuses cached per stored object; the shown photo, rows, panel and thumbnails memoized, the page's unchanged cards kept (`keepUnchanged`); rings spun by CSS; pictures in their own table (database version 7: a card's change rewrote its photo's 3.5 MB file); a small thumbnail per photo (the strip decoded the full photos); the work's results as transitions.
+
+Left, measured, not started (each the user's call):
+- **While cards are read, frames still reach the screen late** (34 fps, a hover up to 2.4 s): the engine's WebGPU commands hold Chrome's GPU thread up to 0.7 s at a time (`HandleDawnCommands`, 3.3 s in the 12 longest of 15 s), and that thread draws every page. The page's own thread is free. Likely shader compiles for new shapes (the text reader's batches are padded to their widest line), or plain big submissions: smaller GPU submissions, fixed width buckets warmed up ahead, or the text reader on the CPU would fix it, each changing speed and maybe results (measure in the trainer).
+- **For ~10 s after the page opens**, it draws at 3–13 fps: the engine's warm-up on the GPU, same cause.
+- **Changing photo** still renders the new table's rows (two dropdowns each): ~130 ms of script per change. Mounting the dropdowns on first use would cut it.
+- **The first zoom** on a photo decodes it larger (up to 160 ms a step, then 48 ms).
+
 1. **One row per print with a quantity:** today one row per card, tied to its outline (the export merges the same print, finish and language).
 2. **Several scan sessions,** named (one per binder): today there's one, until "Clear scan".
 3. **The Scanner's files in Settings** (version, date, size, "Check for update"): today on the Scanner page, the size in Settings → Stored data.
