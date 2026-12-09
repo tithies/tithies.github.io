@@ -1,20 +1,20 @@
-import { Alert, Button, Card, Center, Group, Image, Kbd, Loader, Modal, Progress, Stack, Text, Title, Tooltip, type ButtonProps, type KbdProps } from '@mantine/core';
-import { IconArrowRight, IconCamera, IconDragDrop, IconPhotoPlus, IconPlus, IconRefresh } from '@tabler/icons-react';
+import { Alert, Button, Card, Center, Group, Kbd, Loader, Modal, Progress, Stack, Text, Title, Tooltip, type ButtonProps, type KbdProps } from '@mantine/core';
+import { IconArrowRight, IconCamera, IconDragDrop, IconPhotoPlus, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
 import { useRecentExports } from '@/lib/export/client';
 import { ExportDialog } from '@/lib/export/ui/ExportDialog';
+import type { ExportItem } from '@/lib/export/types';
 import { ExportProgressModal, RecentExportsModal } from '@/lib/export/ui/ExportProgress';
 import { longDate } from '@/lib/format';
 import { JobProgress } from '@/lib/ui/JobProgress';
 import { siteOf } from '@/lib/sites/registry';
 import { quadIoU, type Quad } from '../geometry';
-import type { LabelCard } from '../labels';
 import { checkPhotos, disposePhoto, loadPhoto, nameQuads, scanPhoto, ScanStopped, type CardMatch } from '../pipeline';
 import type { IndexPrint } from '../index-file';
 import { ClosedError } from '../protocol';
 import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
-import { cardStatus, chosenPrint, langPrintOf, langPrintWanted, moxfieldIdsToFind, toExportItems, withLangPrint } from '../scan-export';
+import { cardStatus, langPrintOf, langPrintWanted, moxfieldIdsToFind, toExportItems, withLangPrint } from '../scan-export';
 import { findLangPrint, findMoxfieldCards } from '../lang-prints';
 import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
 import { photoSummary, scanCounts, scanProgress, type RunBase, type ScanProgress } from '../scan-progress';
@@ -24,6 +24,7 @@ import {
   clearScannerSession,
   cropBlob,
   deleteSessionCard,
+  keepUnchanged,
   keptAsIs,
   markSessionSent,
   putSessionCard,
@@ -38,15 +39,13 @@ import {
   type StoredPhoto,
 } from '../scan-session';
 import { useBlobUrls } from './blob-urls';
-import { LabelEditor } from './LabelEditor';
 import { PhotoStrip, plural } from './PhotoStrip';
 import { PASTE_MOD, usePhotoDrop } from './photo-drop';
-import { cutKey, STATUS_COLOR } from './ScanCardParts';
-import { ScanCardPanel } from './ScanCardPanel';
+import { cutKey } from './ScanCardParts';
 import { ScanHeader } from './ScanHeader';
 import { ScanPrintPicker } from './ScanPrintPicker';
-import { ScanTable } from './ScanTable';
 import { ScanWatch } from './ScanWatch';
+import { ShownPhoto, type ShownPhotoActions } from './ShownPhoto';
 import { useScanner, type ScannerRuntime } from './useScanner';
 
 const mb = (b: number) => `${Math.max(1, Math.round(b / 1e6))} MB`;
@@ -115,6 +114,18 @@ function progressText(p: ScanProgress, photoName: string | undefined): string {
 const WHOLE_PAGE = 'calc(100dvh - 2 * var(--mantine-spacing-md))';
 /** The drop panel before the first photo: a large place to drop them. */
 const EMPTY_PANEL_HEIGHT = 'max(300px, 45dvh)';
+
+/** After the last thumbnail: photos can be added at any time. */
+const DROP_MORE = (
+  <Group gap={6} wrap="nowrap" c="dimmed">
+    <IconDragDrop size={16} stroke={1.5} />
+    <Text size="xs">
+      Drop more photos here, or paste them with <PasteKeys size="xs" />
+    </Text>
+  </Group>
+);
+
+const NO_ITEMS: ExportItem[] = [];
 
 /** "Add photos": picks several at once. */
 function AddPhotosButton({ size, variant, onFiles }: Pick<ButtonProps, 'size' | 'variant'> & { onFiles: (files: File[]) => void }) {
@@ -261,8 +272,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   }, []);
   const [shownId, setShownId] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
-  /** The card whose row is under the pointer: tinted on the photo. */
-  const [rowHover, setRowHover] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [picking, setPicking] = useState<number | null>(null);
   const [editing, setEditing] = useState(0);
@@ -290,9 +299,9 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     });
   }, []);
 
-  /** A photo as saved: replaced in the page's list. */
+  /** A photo as saved: replaced in the page's list, its unchanged cards kept as they were (only what changed draws again). */
   const show = useCallback((p: StoredPhoto | null) => {
-    if (p) setPhotos((ps) => ps?.map((x) => (x.id === p.id ? p : x)) ?? null);
+    if (p) setPhotos((ps) => ps?.map((x) => (x.id === p.id ? keepUnchanged(x, p) : x)) ?? null);
   }, []);
   const editCard = useCallback((photoId: string, n: number, change: (c: StoredCard) => StoredCard) => void updateSessionCard(photoId, n, change).then(show), [show]);
   /** A card deleted (not a card, or found twice): gone from the photo and the list, its number not given again. */
@@ -451,9 +460,10 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
    * Moved again before that's done, only the last outline counts: an older one is dropped (its check skipped, nothing
    * saved), and the card stays drawn where it was last dropped (it used to jump back when the older one finished).
    */
-  const outline = async (p: StoredPhoto, quad: Quad, n: number | null) => {
+  const outline = async (photoId: string, quad: Quad, n: number | null) => {
+    const p = photosRef.current.find((x) => x.id === photoId);
     const engine = rt.engine;
-    if (!engine || !rt.namer) return;
+    if (!p || !engine || !rt.namer) return;
     const my = gen.current;
     const key = `${p.id}:${n}`;
     const token = ++outlineSeq.current;
@@ -507,7 +517,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
 
   // Cards to review, in photo order: "Next to review" goes through them.
   const listedCards = useMemo(() => (photos ?? []).flatMap((p) => p.cards.map((c) => ({ p, c }))), [photos]);
-  const statusOf = (c: StoredCard) => cardStatus(c, { checking: checkable });
   const { toReview, pending } = useMemo(() => {
     const status = (c: StoredCard) => cardStatus(c, { checking: checkable });
     return {
@@ -658,25 +667,28 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
 
   const jobPhoto = job?.kind === 'name' ? photos?.find((p) => p.id === job.photoId) : undefined;
   const pickingCard = shown && picking !== null ? shown.cards.find((c) => c.n === picking) : undefined;
-  const labelCards = useMemo<LabelCard[]>(
-    () =>
-      (shown?.cards ?? []).map((c) => {
-        const pr = chosenPrint(c);
-        // A moved outline stays where it was dropped while the card is named again.
-        return { id: String(c.n), name: pr?.name ?? '?', set: pr?.set, cn: pr?.cn, quad: moved.get(`${shown!.id}:${c.n}`) ?? c.quad };
-      }),
-    [shown, moved],
-  );
-  const colorOf = (l: LabelCard) => {
-    const c = shown?.cards.find((x) => String(x.n) === l.id);
-    if (!c) return 'var(--mantine-color-gray-5)';
-    return `var(--mantine-color-${STATUS_COLOR[statusOf(c)]}-6)`;
-  };
-  const busyOf = (l: LabelCard) => {
-    const c = shown?.cards.find((x) => String(x.n) === l.id);
-    return !!c && (statusOf(c) === 'pending' || renaming.has(`${shown!.id}:${c.n}`));
-  };
   const checkingShown: 'now' | 'waiting' | 'off' = !checkable ? 'off' : job?.kind === 'check' && job.photos.some((x) => x.photoId === shownId) ? 'now' : 'waiting';
+
+  // The handlers given to the thumbnails and the shown photo stay the same from one render to the next (they call the
+  // latest ones): those parts then draw again only when what they show changes.
+  const latest = useRef({ outline, editCard, deleteCard, removePhoto, retryPhoto, shownId });
+  latest.current = { outline, editCard, deleteCard, removePhoto, retryPhoto, shownId };
+  const actions = useMemo<ShownPhotoActions>(
+    () => ({
+      outline: (photoId, quad, n) => void latest.current.outline(photoId, quad, n),
+      edit: (photoId, n, change) => latest.current.editCard(photoId, n, change),
+      remove: (photoId, n) => latest.current.deleteCard(photoId, n),
+      pickPrint: setPicking,
+      setAdding,
+    }),
+    [],
+  );
+  const showPhoto = useCallback((id: string) => {
+    if (id !== latest.current.shownId) setSelected(null);
+    setShownId(id);
+  }, []);
+  const retryShown = useCallback((p: StoredPhoto) => void latest.current.retryPhoto(p), []);
+  const removeShown = useCallback((id: string) => void latest.current.removePhoto(id), []);
 
   // Until it's ready, the Scanner takes the whole page (its work and the scan wait meanwhile).
   if (rt.state !== 'ready') return visible ? <ScannerSetup rt={rt} error={error} /> : null;
@@ -763,10 +775,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
             <PhotoStrip
               photos={photos}
               shownId={shownId}
-              onShow={(id) => {
-                setShownId(id);
-                if (id !== shownId) setSelected(null);
-              }}
+              onShow={showPhoto}
               urlOf={urlOf}
               summaryOf={(p) =>
                 photoSummary(p, {
@@ -775,16 +784,9 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                   reading: job?.kind === 'check' && job.photos.some((x) => x.photoId === p.id),
                 })
               }
-              onRetry={(p) => void retryPhoto(p)}
-              onRemove={(id) => void removePhoto(id)}
-              end={
-                <Group gap={6} wrap="nowrap" c="dimmed">
-                  <IconDragDrop size={16} stroke={1.5} />
-                  <Text size="xs">
-                    Drop more photos here, or paste them with <PasteKeys size="xs" />
-                  </Text>
-                </Group>
-              }
+              onRetry={retryShown}
+              onRemove={removeShown}
+              end={DROP_MORE}
             />
             <Group justify="space-between">
               <Group gap="xs">
@@ -839,80 +841,20 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       </Card>
 
       {shown && (
-        <Stack gap="xs">
-          <Group justify="space-between">
-            <Text size="sm" fw={600}>
-              {shown.name}
-              {shown.status === 'failed' && (
-                <Text span c="red" size="sm" fw={400}>
-                  {' '}
-                  · couldn't be scanned: try again (↻ on its thumbnail), or use another photo
-                </Text>
-              )}
-            </Text>
-            {shown.status === 'named' && (
-              <Group gap="xs">
-                {editing > 0 && <Loader size="xs" />}
-                <Button size="xs" variant={adding ? 'filled' : 'light'} leftSection={<IconPlus size={14} />} onClick={() => setAdding((a) => !a)}>
-                  {adding ? 'Click its 4 corners… (Esc stops)' : 'Add a missed card'} <Kbd ml={4}>A</Kbd>
-                </Button>
-              </Group>
-            )}
-          </Group>
-          {shown.status === 'named' ? (
-            <>
-              <Text size="xs" c="dimmed">
-                Point at a card to see what it's taken for and change it; click it to keep its panel open, and drag its corners to fix its outline (it's named again). Ctrl and the mouse wheel zoom, dragging moves the photo, and O hides the outlines.
-              </Text>
-              <LabelEditor
-                src={urlOf(shown.id, shown.blob)}
-                width={shown.width}
-                height={shown.height}
-                cards={labelCards}
-                colorOf={colorOf}
-                busy={busyOf}
-                numberOf={(c) => Number(c.id)}
-                selected={selected === null ? null : String(selected)}
-                onSelect={(id) => setSelected(id === null ? null : Number(id))}
-                highlighted={rowHover === null ? null : String(rowHover)}
-                panel={(id) => {
-                  const c = shown.cards.find((x) => String(x.n) === id);
-                  return c ? (
-                    <ScanCardPanel
-                      c={c}
-                      src={urlOf(cutKey(shown.id, c), c.crop)}
-                      checking={checkingShown}
-                      renaming={renaming.has(`${shown.id}:${c.n}`)}
-                      onEdit={(change) => editCard(shown.id, c.n, change)}
-                      onDelete={() => deleteCard(shown.id, c.n)}
-                      onPickPrint={() => setPicking(c.n)}
-                    />
-                  ) : null;
-                }}
-                onQuadChange={(id, quad) => void outline(shown, quad, Number(id))}
-                adding={adding}
-                onAdded={(quad) => {
-                  setAdding(false);
-                  void outline(shown, quad, null);
-                }}
-              />
-              <ScanTable
-                photo={shown}
-                urlOf={urlOf}
-                selected={selected}
-                onSelect={setSelected}
-                onHover={setRowHover}
-                onEdit={(n, change) => editCard(shown.id, n, change)}
-                onDelete={(n) => deleteCard(shown.id, n)}
-                onPickPrint={setPicking}
-                checking={checkingShown}
-                renaming={new Set(shown.cards.filter((c) => renaming.has(`${shown.id}:${c.n}`)).map((c) => c.n))}
-              />
-            </>
-          ) : (
-            <Image src={urlOf(shown.id, shown.blob)} radius="sm" alt={shown.name} />
-          )}
-        </Stack>
+        <ShownPhoto
+          photo={shown}
+          visible={visible}
+          checking={checkingShown}
+          recheck={recheck}
+          urlOf={urlOf}
+          selected={selected}
+          onSelect={setSelected}
+          renaming={renaming}
+          moved={moved}
+          actions={actions}
+          adding={adding}
+          editing={editing > 0}
+        />
       )}
 
       {shown && pickingCard && rt.printIndex && (
@@ -929,7 +871,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         opened={exporting}
         onClose={() => setExporting(false)}
         site={site}
-        items={items}
+        // Closed, it gets none: it would plan the export again on each change of the scan.
+        items={exporting ? items : NO_ITEMS}
         sourceAccountKey={null}
         source={`Scanner (${photos?.length ?? 0} photo${photos?.length === 1 ? '' : 's'})`}
         onStarted={() => {

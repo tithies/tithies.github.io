@@ -1,23 +1,20 @@
-import { Alert, Button, Card, Center, Group, Image, Kbd, Loader, Stack, Text } from '@mantine/core';
+import { Alert, Button, Card, Center, Group, Kbd, Loader, Stack, Text } from '@mantine/core';
 import { IconArrowRight } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { longDate } from '@/lib/format';
 import { JobProgress } from '@/lib/ui/JobProgress';
-import type { LabelCard } from '../labels';
 import { hasMarks, hasOcr, installedFiles } from '../published';
 import { setMarksRecheck } from '../scan-queue';
 import { readScanActivity, scanActivityText } from '../scan-activity';
-import { cardStatus, chosenPrint } from '../scan-export';
+import { cardStatus } from '../scan-export';
 import { photoSummary } from '../scan-progress';
-import { sessionPhotos, type StoredCard } from '../scan-session';
+import { keepUnchanged, sessionPhotos, type StoredCard, type StoredPhoto } from '../scan-session';
 import { useBlobUrls } from './blob-urls';
-import { LabelEditor } from './LabelEditor';
 import { PhotoStrip, plural } from './PhotoStrip';
-import { cutKey, STATUS_COLOR, type Checking } from './ScanCardParts';
-import { ScanCardPanel } from './ScanCardPanel';
+import type { Checking } from './ScanCardParts';
 import { ScanHeader } from './ScanHeader';
-import { ScanTable } from './ScanTable';
+import { ShownPhoto } from './ShownPhoto';
 
 /**
  * The Scanner page of a tab while another tab runs the Scanner (the Web Lock in ScanPage): the same scan, as it is
@@ -26,20 +23,33 @@ import { ScanTable } from './ScanTable';
  * when the other tab closes (ScanPage then shows ScanSession).
  */
 export function ScanWatch({ visible }: { visible: boolean }) {
-  const photos = useLiveQuery(sessionPhotos, []) ?? null;
+  const read = useLiveQuery(sessionPhotos, []) ?? null;
+  // Read again on each of the other tab's writes: the photos and cards that didn't change are kept as they were, so
+  // only what changed draws again.
+  const kept = useRef<StoredPhoto[]>([]);
+  const photos = useMemo(() => {
+    if (!read) return null;
+    const before = new Map(kept.current.map((p) => [p.id, p]));
+    return (kept.current = read.map((p) => keepUnchanged(before.get(p.id), p)));
+  }, [read]);
   const activity = useLiveQuery(readScanActivity, []) ?? null;
   const installed = useLiveQuery(installedFiles, []) ?? null;
   const checkable = !!installed && hasOcr(installed);
   const marks = !!installed && hasMarks(installed);
   // The same cards still to read as the tab that works (scan-queue.ts needsCheck).
-  setMarksRecheck(checkable && marks);
+  const recheck = setMarksRecheck(checkable && marks);
   const urlOf = useBlobUrls(photos);
   const [shownId, setShownId] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
-  const [rowHover, setRowHover] = useState<number | null>(null);
   // The photo chosen, else the first (a photo removed in the other tab: the first again).
   const shown = photos?.find((p) => p.id === shownId) ?? photos?.[0] ?? null;
   const working = new Set(activity?.photoIds ?? []);
+  const shownRef = useRef<string | null>(null);
+  shownRef.current = shown?.id ?? null;
+  const showPhoto = useCallback((id: string) => {
+    if (id !== shownRef.current) setSelected(null);
+    setShownId(id);
+  }, []);
   const phase = activity?.phase;
 
   const cards = useMemo(() => (photos ?? []).flatMap((p) => p.cards.map((c) => ({ p, c }))), [photos]);
@@ -69,15 +79,6 @@ export function ScanWatch({ visible }: { visible: boolean }) {
   });
 
   const checkingShown: Checking = !checkable ? 'off' : phase === 'check' && !!shown && working.has(shown.id) ? 'now' : 'waiting';
-  const labelCards = useMemo<LabelCard[]>(
-    () =>
-      (shown?.cards ?? []).map((c) => {
-        const pr = chosenPrint(c);
-        return { id: String(c.n), name: pr?.name ?? '?', set: pr?.set, cn: pr?.cn, quad: c.quad };
-      }),
-    [shown],
-  );
-  const cardOf = (id: string) => shown?.cards.find((x) => String(x.n) === id);
 
   if (!photos)
     return visible ? (
@@ -115,10 +116,7 @@ export function ScanWatch({ visible }: { visible: boolean }) {
               <PhotoStrip
                 photos={photos}
                 shownId={shown?.id ?? null}
-                onShow={(id) => {
-                  setShownId(id);
-                  if (id !== shown?.id) setSelected(null);
-                }}
+                onShow={showPhoto}
                 urlOf={urlOf}
                 summaryOf={(p) => photoSummary(p, { checking: checkable, finding: phase === 'name' && working.has(p.id), reading: phase === 'check' && working.has(p.id) })}
               />
@@ -143,52 +141,7 @@ export function ScanWatch({ visible }: { visible: boolean }) {
         </Stack>
       </Card>
 
-      {shown && (
-        <Stack gap="xs">
-          <Text size="sm" fw={600}>
-            {shown.name}
-            {shown.status === 'failed' && (
-              <Text span c="red" size="sm" fw={400}>
-                {' '}
-                · couldn't be scanned
-              </Text>
-            )}
-          </Text>
-          {shown.status === 'named' ? (
-            <>
-              <Text size="xs" c="dimmed">
-                Point at a card to see what it's taken for. Ctrl and the mouse wheel zoom, dragging moves the photo, and O hides the outlines.
-              </Text>
-              <LabelEditor
-                src={urlOf(shown.id, shown.blob)}
-                width={shown.width}
-                height={shown.height}
-                cards={labelCards}
-                colorOf={(l) => {
-                  const c = cardOf(l.id!);
-                  return c ? `var(--mantine-color-${STATUS_COLOR[statusOf(c)]}-6)` : 'var(--mantine-color-gray-5)';
-                }}
-                busy={(l) => {
-                  const c = cardOf(l.id!);
-                  return !!c && statusOf(c) === 'pending';
-                }}
-                numberOf={(c) => Number(c.id)}
-                selected={selected === null ? null : String(selected)}
-                onSelect={(id) => setSelected(id === null ? null : Number(id))}
-                editable={false}
-                highlighted={rowHover === null ? null : String(rowHover)}
-                panel={(id) => {
-                  const c = cardOf(id);
-                  return c ? <ScanCardPanel c={c} src={urlOf(cutKey(shown.id, c), c.crop)} checking={checkingShown} renaming={false} /> : null;
-                }}
-              />
-              <ScanTable photo={shown} urlOf={urlOf} selected={selected} onSelect={setSelected} onHover={setRowHover} checking={checkingShown} renaming={new Set()} />
-            </>
-          ) : (
-            <Image src={urlOf(shown.id, shown.blob)} radius="sm" alt={shown.name} />
-          )}
-        </Stack>
-      )}
+      {shown && <ShownPhoto photo={shown} visible={visible} checking={checkingShown} recheck={recheck} urlOf={urlOf} selected={selected} onSelect={setSelected} />}
     </Stack>
   );
 }

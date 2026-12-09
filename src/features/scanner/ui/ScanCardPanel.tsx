@@ -1,9 +1,9 @@
 import { Group, HoverCard, Image, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconPhoto } from '@tabler/icons-react';
-import type { CSSProperties } from 'react';
+import { memo, type CSSProperties } from 'react';
 import { scryfallImage } from '@/lib/f2f/links';
 import { FoilSheen } from '@/lib/ui/Foil';
-import { cardFinish, cardStatus, shownPrint } from '../scan-export';
+import { cardFinish, shownPrint, type CardStatus } from '../scan-export';
 import type { StoredCard } from '../scan-session';
 import { CardName, CardNumber, DeleteCard, FinishSelect, LangPrintNote, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, upright, type CardChange, type Checking } from './ScanCardParts';
 
@@ -30,32 +30,34 @@ export interface ScanCardPanelProps {
   c: StoredCard;
   /** The card's cut-out (its address). */
   src: string;
+  status: CardStatus;
+  /** Being checked or named again: a ring around its number. */
+  busy: boolean;
   checking: Checking;
-  /** Being named again (a moved outline). */
-  renaming: boolean;
-  /** Without these the panel is read-only (the tab watching another tab's scan). */
-  onEdit?: (change: CardChange) => void;
-  onDelete?: () => void;
-  onPickPrint?: () => void;
+  /** Without these the panel is read-only (the tab watching another tab's scan). They take the card's number. */
+  onEdit?: (n: number, change: CardChange) => void;
+  onDelete?: (n: number) => void;
+  onPickPrint?: (n: number) => void;
 }
 
 /**
  * A card's small editor, floating beside it on the photo (LabelEditor's `panel`), bordered in the card's colour (its
  * outline's): the print it's taken for, large (the card as it is in the photo, upright, on hover of "In the photo"),
- * then what its row in the table says and changes.
+ * then what its row in the table says and changes. It draws again only when its card or status changes (not as the
+ * pointer moves over the photo).
  */
-export function ScanCardPanel({ c, src, checking, renaming, onEdit, onDelete, onPickPrint }: ScanCardPanelProps) {
+export const ScanCardPanel = memo(function ScanCardPanel({ c, src, status, busy, checking, onEdit, onDelete, onPickPrint }: ScanCardPanelProps) {
   // Its print in its language when Scryfall has it.
   const print = shownPrint(c);
-  const status = cardStatus(c, { checking: checking !== 'off' });
   const pic = print ? scryfallImage(print.scryfallId, 'normal', print.back ? 'back' : 'front') : null;
+  const edit = onEdit && ((change: CardChange) => onEdit(c.n, change));
   return (
     <Paper shadow="lg" radius="md" p="xs" w={PIC_W + 2 * 10 + 2 * BORDER} style={FLOATING(STATUS_COLOR[status])}>
       <Stack gap={8}>
         <Group gap="xs" wrap="nowrap" align="flex-start">
           <Tooltip label={statusWhy(c, status)} withinPortal>
             <div>
-              <CardNumber n={c.n} color={STATUS_COLOR[status]} busy={status === 'pending' || renaming} />
+              <CardNumber n={c.n} color={STATUS_COLOR[status]} busy={busy} />
             </div>
           </Tooltip>
           <CardName c={c} />
@@ -87,16 +89,16 @@ export function ScanCardPanel({ c, src, checking, renaming, onEdit, onDelete, on
             ) : (
               <span />
             )}
-            {onDelete && <DeleteCard onDelete={onDelete} label />}
+            {onDelete && <DeleteCard onDelete={() => onDelete(c.n)} label />}
           </Group>
         )}
-        <PrintHow c={c} checking={checking} onPickPrint={onPickPrint} />
+        <PrintHow c={c} checking={checking} onPickPrint={onPickPrint && (() => onPickPrint(c.n))} />
         <Group gap={8} wrap="nowrap" align="flex-end">
-          <LanguageSelect c={c} onEdit={onEdit} w={(PIC_W - 8) / 2} />
-          <FinishSelect c={c} onEdit={onEdit} w={(PIC_W - 8) / 2} />
+          <LanguageSelect c={c} onEdit={edit} w={(PIC_W - 8) / 2} />
+          <FinishSelect c={c} onEdit={edit} w={(PIC_W - 8) / 2} />
         </Group>
         <LangPrintNote c={c} />
       </Stack>
     </Paper>
   );
-}
+});

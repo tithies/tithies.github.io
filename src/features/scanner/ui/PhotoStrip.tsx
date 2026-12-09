@@ -1,6 +1,6 @@
 import { ActionIcon, Badge, Box, Card, Group, Image, Loader, Stack, Text, ThemeIcon, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconCheck, IconHourglass, IconPhotoOff, IconRefresh, IconSend, IconTrash, IconX } from '@tabler/icons-react';
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import type { PhotoState, PhotoSummary } from '../scan-progress';
 import type { StoredPhoto } from '../scan-session';
 
@@ -53,7 +53,8 @@ export interface PhotoStripProps {
   urlOf: (key: string, b: Blob) => string;
   /** Each photo's state (scan-progress.ts photoSummary). */
   summaryOf: (p: StoredPhoto) => PhotoSummary;
-  /** Without these the photos can only be looked at (the tab watching another tab's scan). */
+  /** Without these the photos can only be looked at (the tab watching another tab's scan). Like `onShow`, they should
+   * stay the same from one render to the next (each thumbnail then draws again only when its photo changes). */
   onRetry?: (p: StoredPhoto) => void;
   onRemove?: (id: string) => void;
   /** Shown after the last thumbnail (the Scanner page's "Drop more photos here"). */
@@ -64,74 +65,92 @@ export interface PhotoStripProps {
 export function PhotoStrip({ photos, shownId, onShow, urlOf, summaryOf, onRetry, onRemove, end }: PhotoStripProps) {
   return (
     <Group gap="xs">
-      {photos.map((p) => {
-        const sum = summaryOf(p);
-        const look = PHOTO_LOOK[sum.state];
-        const line = sum.state === 'review' ? `${sum.review} to review` : sum.state === 'toRead' || sum.state === 'reading' ? `${sum.pending} to read` : sum.state === 'sure' ? 'all sure' : sum.state === 'sent' ? 'all added' : null;
-        return (
-          <Tooltip key={p.id} label={`${p.name} · ${look.text(sum)}`} withinPortal openDelay={300}>
-            <Card
-              padding={4}
-              withBorder
-              onClick={() => onShow(p.id)}
-              style={{
-                cursor: 'pointer',
-                borderWidth: 2,
-                borderColor: `var(--mantine-color-${look.color}-6)`,
-                outline: p.id === shownId ? '2px solid var(--mantine-color-blue-4)' : undefined,
-                outlineOffset: 2,
-              }}
-            >
-              <Stack gap={2} align="center">
-                <Box pos="relative">
-                  <Image src={urlOf(p.id, p.blob)} h={64} w={86} fit="cover" radius={3} alt={p.name} />
-                  <PhotoStateIcon state={sum.state} />
-                </Box>
-                <Group gap={4}>
-                  <Badge size="xs" variant="light" color={look.color}>
-                    {sum.state === 'waiting' ? 'waiting' : sum.state === 'finding' ? 'scanning' : sum.state === 'failed' ? 'failed' : sum.state === 'empty' ? 'no card' : plural(sum.cards, 'card')}
-                  </Badge>
-                  {onRetry && p.status === 'failed' && (
-                    <Tooltip label="Try again" withinPortal>
-                      <ActionIcon
-                        size="xs"
-                        variant="subtle"
-                        aria-label="Try again"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRetry(p);
-                        }}
-                      >
-                        <IconRefresh size={12} />
-                      </ActionIcon>
-                    </Tooltip>
-                  )}
-                  {onRemove && (
-                    <ActionIcon
-                      size="xs"
-                      variant="subtle"
-                      color="red"
-                      aria-label="Remove photo"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRemove(p.id);
-                      }}
-                    >
-                      <IconTrash size={12} />
-                    </ActionIcon>
-                  )}
-                </Group>
-                {line && (
-                  <Text size="xs" c={`${look.color}.6`} lh={1.1}>
-                    {line}
-                  </Text>
-                )}
-              </Stack>
-            </Card>
-          </Tooltip>
-        );
-      })}
+      {photos.map((p) => (
+        <PhotoThumb key={p.id} p={p} src={urlOf(p.id, p.blob)} sum={summaryOf(p)} shown={p.id === shownId} onShow={onShow} onRetry={onRetry} onRemove={onRemove} />
+      ))}
       {end}
     </Group>
   );
 }
+
+interface PhotoThumbProps {
+  p: StoredPhoto;
+  src: string;
+  sum: PhotoSummary;
+  shown: boolean;
+  onShow: (id: string) => void;
+  onRetry?: (p: StoredPhoto) => void;
+  onRemove?: (id: string) => void;
+}
+
+/**
+ * One photo's thumbnail. It draws again only when its photo, state or "shown" changes: the photo and its summary are
+ * the same objects while they don't change (scan-session.ts keepUnchanged, scan-progress.ts photoSummary), and the
+ * handlers stay the same.
+ */
+const PhotoThumb = memo(function PhotoThumb({ p, src, sum, shown, onShow, onRetry, onRemove }: PhotoThumbProps) {
+  const look = PHOTO_LOOK[sum.state];
+  const line = sum.state === 'review' ? `${sum.review} to review` : sum.state === 'toRead' || sum.state === 'reading' ? `${sum.pending} to read` : sum.state === 'sure' ? 'all sure' : sum.state === 'sent' ? 'all added' : null;
+  return (
+    <Tooltip label={`${p.name} · ${look.text(sum)}`} withinPortal openDelay={300}>
+      <Card
+        padding={4}
+        withBorder
+        onClick={() => onShow(p.id)}
+        style={{
+          cursor: 'pointer',
+          borderWidth: 2,
+          borderColor: `var(--mantine-color-${look.color}-6)`,
+          outline: shown ? '2px solid var(--mantine-color-blue-4)' : undefined,
+          outlineOffset: 2,
+        }}
+      >
+        <Stack gap={2} align="center">
+          <Box pos="relative">
+            <Image src={src} h={64} w={86} fit="cover" radius={3} alt={p.name} />
+            <PhotoStateIcon state={sum.state} />
+          </Box>
+          <Group gap={4}>
+            <Badge size="xs" variant="light" color={look.color}>
+              {sum.state === 'waiting' ? 'waiting' : sum.state === 'finding' ? 'scanning' : sum.state === 'failed' ? 'failed' : sum.state === 'empty' ? 'no card' : plural(sum.cards, 'card')}
+            </Badge>
+            {onRetry && p.status === 'failed' && (
+              <Tooltip label="Try again" withinPortal>
+                <ActionIcon
+                  size="xs"
+                  variant="subtle"
+                  aria-label="Try again"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRetry(p);
+                  }}
+                >
+                  <IconRefresh size={12} />
+                </ActionIcon>
+              </Tooltip>
+            )}
+            {onRemove && (
+              <ActionIcon
+                size="xs"
+                variant="subtle"
+                color="red"
+                aria-label="Remove photo"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRemove(p.id);
+                }}
+              >
+                <IconTrash size={12} />
+              </ActionIcon>
+            )}
+          </Group>
+          {line && (
+            <Text size="xs" c={`${look.color}.6`} lh={1.1}>
+              {line}
+            </Text>
+          )}
+        </Stack>
+      </Card>
+    </Tooltip>
+  );
+});

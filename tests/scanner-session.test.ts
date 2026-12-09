@@ -3,7 +3,7 @@ import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwin
 import { scanCounts } from '@/features/scanner/scan-progress';
 import { CHECK_NO_SEEN, CHECK_NO_YEARS, CHECK_VERSION, checkVersion, needsCheck, needsRefind, nextJob, REFIND_DROP, setMarksRecheck, shouldYield, takesNewOutline } from '@/features/scanner/scan-queue';
 import type { MarksRead } from '@/features/scanner/protocol';
-import { addSessionPhotos, clearScannerSession, deleteSessionCard, keptAsIs, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, refindSessionPhoto, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
+import { addSessionPhotos, clearScannerSession, deleteSessionCard, keepUnchanged, keptAsIs, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, refindSessionPhoto, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
 
 const quad = [
@@ -76,6 +76,31 @@ describe('scanner session store', () => {
     expect(await deleteSessionCard('gone', 1)).toBeNull();
     // Photos saved before the delete existed have no lastN: their cards' numbers count.
     expect(nextCardNumber(photo('old', 1, { cards: [card(1), card(5)] }))).toBe(6);
+  });
+
+  it('keeps the page’s cards that a card change read back from storage left as they were', async () => {
+    const page = photo('p', 1, { cards: [card(1), card(2), card(3)] });
+    await saveSessionPhoto(page);
+    // Read back as stored: every card a new object, with new Blobs.
+    const saved = (await updateSessionCard('p', 2, (c) => ({ ...c, edit: { lang: 'de' } })))!;
+    expect(saved.cards[0]).not.toBe(page.cards[0]);
+    const kept = keepUnchanged(page, saved);
+    expect(kept).not.toBe(page);
+    expect(kept.cards[0]).toBe(page.cards[0]);
+    expect(kept.cards[2]).toBe(page.cards[2]);
+    expect(kept.cards[1]).toBe(saved.cards[1]);
+    expect(kept.cards[1].edit?.lang).toBe('de');
+    // Nothing changed: the same photo.
+    expect(keepUnchanged(kept, (await sessionPhotos())[0])).toBe(kept);
+    // A card's corners, a deleted card, the photo's own fields: changed.
+    const moved = { ...kept, cards: kept.cards.map((c) => (c.n === 3 ? { ...c, quad: [...c.quad.slice(1), c.quad[0]] as StoredCard['quad'] } : c)) };
+    expect(keepUnchanged(kept, moved).cards[2]).toBe(moved.cards[2]);
+    expect(keepUnchanged(kept, { ...kept, cards: kept.cards.slice(0, 2) }).cards).toHaveLength(2);
+    const sent = keepUnchanged(kept, { ...kept, status: 'failed' });
+    expect(sent).not.toBe(kept);
+    expect(sent.status).toBe('failed');
+    expect(sent.cards[0]).toBe(kept.cards[0]);
+    expect(keepUnchanged(undefined, saved)).toBe(saved);
   });
 });
 

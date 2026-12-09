@@ -81,6 +81,41 @@ export interface StoredPhoto {
   detector?: string;
 }
 
+/** Equal values, Blobs by size and type: a photo read again from storage comes with new Blobs of the same pictures (a
+ * cut-out changes only with its card's corners, compared too). */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  if (a instanceof Blob || b instanceof Blob) return a instanceof Blob && b instanceof Blob && a.size === b.size && a.type === b.type;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]));
+  const ka = Object.keys(a);
+  const rb = b as Record<string, unknown>;
+  return ka.length === Object.keys(b).length && ka.every((k) => k in rb && same((a as Record<string, unknown>)[k], rb[k]));
+}
+
+/**
+ * `next` (a photo as saved) with what didn't change taken from `prev` (the page's copy of it): the same card objects,
+ * and the same photo when nothing changed. Read from storage, every card is a new object even when it's the same, and
+ * the page would draw them all again (it draws again only what changed: memo, and the statuses kept per object).
+ */
+export function keepUnchanged(prev: StoredPhoto | undefined, next: StoredPhoto): StoredPhoto {
+  if (!prev || prev === next) return next;
+  const before = new Map(prev.cards.map((c) => [c.n, c]));
+  let changed = prev.cards.length !== next.cards.length;
+  const cards = next.cards.map((c, i) => {
+    const old = before.get(c.n);
+    if (!old || !same(old, c)) {
+      changed = true;
+      return c;
+    }
+    if (prev.cards[i] !== old) changed = true;
+    return old;
+  });
+  const { cards: _p, ...was } = prev;
+  const { cards: _n, ...now } = next;
+  return !changed && same(was, now) ? prev : { ...next, cards };
+}
+
 /** The session's photos, oldest first. */
 export async function sessionPhotos(): Promise<StoredPhoto[]> {
   return scannerDb.scanPhotos.orderBy('addedAt').toArray();

@@ -262,12 +262,14 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   useEffect(() => {
     if (!panelShown) return;
     const el = panelRef.current;
-    const ro = el ? new ResizeObserver(placePanel) : null;
-    if (el) ro!.observe(el);
+    const ro = new ResizeObserver(placePanel);
+    if (el) ro.observe(el);
+    // The page growing or shrinking above the photo (a progress line, a message) moves it without drawing it again.
+    ro.observe(document.body);
     window.addEventListener('scroll', placePanel, true);
     window.addEventListener('resize', placePanel);
     return () => {
-      ro?.disconnect();
+      ro.disconnect();
       window.removeEventListener('scroll', placePanel, true);
       window.removeEventListener('resize', placePanel);
     };

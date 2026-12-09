@@ -19,6 +19,11 @@ import { finishHow, langLabel, nameDoubtDetail, nameReadDetail, printHow, type C
 export { STATUS_LABEL, statusWhy, type Checking } from './card-words';
 
 export const STATUS_COLOR: Record<CardStatus, string> = { pending: 'violet', sure: 'green', review: 'orange', unknown: 'red', user: 'blue' };
+/** A card's status, and whether it's being worked on (checked, or named again at new corners): its colour and ring. */
+export interface CardLook {
+  status: CardStatus;
+  busy: boolean;
+}
 /** A change to a card (the user's correction). */
 export type CardChange = (c: StoredCard) => StoredCard;
 
