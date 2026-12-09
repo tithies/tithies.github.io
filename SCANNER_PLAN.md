@@ -105,7 +105,7 @@ Each changes results, so each is measured in the trainer (`verify prints`) and b
 Then (2026-12-09, exact): the text recognizer's runs capped at 10,240 columns (past that a run gets 3–5 times slower here): the check 124 → 109 s.
 
 The check is now set by the GPU's work itself: on 85 cards the engine held the lock about 13 s in all and waited on the GPU the rest. Measured and dropped: shape warm-up (a new shape costs at most 30 ms), the recognizer in one run per photo (slower), more picture-check workers (they don't set the pace). Left:
-- **Same decisions, tiny score differences (the user's go, 2026-12-09):** the marks model in its own worker on the CPU (outputs within 9e-8 of WebGPU's; about 5 % of the check's GPU time freed). Not built.
+- **The marks model in its own worker on the CPU** (outputs within 9e-8 of WebGPU's, slower per card, about 5 % of the check's GPU time freed at best): not worth it (the user's choice, 2026-12-09).
 - **Options that change results** (each needs measuring in the trainer and the user's go):
   - **B.** The candidates' pictures aligned onto one of them instead of pair by pair (11 alignments instead of 21 with 6 pictures).
   - **C.** At most 4 pictures instead of 6 (the right print could be 5th or 6th).
@@ -163,7 +163,7 @@ Left, measured, not started (each the user's call):
 ## Open decisions
 
 1. **Part 1's next steps,** and their order: the user's call.
-2. **Speed:** the marks model on the CPU (section 2); whether any of options B, C, E, F is worth measuring.
+2. **Speed:** whether any of options B, C, E, F (section 2) is worth measuring.
 3. **The finish's orange:** kept as chosen; with marks v2 it's 6 % of cards.
 
 **Prices** for token estimates: Opus 5.5 list prices, $20 per million output tokens, $5 per million cache writes, $0.20 per million cache reads. Actual billing depends on the plan.
