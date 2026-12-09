@@ -14,8 +14,8 @@ const hit = (name: string, score: number): CardMatch => ({ scryfallId: name, nam
 const result = (score: number): MethodResult => ({ candidates: [hit('Sure Card', score)], more: [hit('Sure Card', score), hit('Other Card', score - 0.3)], margin: 0.3, turned: false });
 const checked = { check: { print: { pick: 0, how: 'only print' as const }, ms: 1, times: {} } };
 /** A card: sure and read, unless told otherwise. */
-const card = (n: number, v: Partial<StoredCard> = {}): StoredCard => ({ n, quad, heightPx: 900, source: 'model', crop: new Blob(['c']), result: result(0.9), ...checked, ...v });
-const photo = (id: string, v: Partial<StoredPhoto> = {}): StoredPhoto => ({ id, name: `${id}.jpg`, size: 3, type: 'image/jpeg', blob: new Blob(['abc']), addedAt: 1, width: 4000, height: 3000, status: 'named', cards: [], ...v });
+const card = (n: number, v: Partial<StoredCard> = {}): StoredCard => ({ n, quad, heightPx: 900, source: 'model', result: result(0.9), ...checked, ...v });
+const photo = (id: string, v: Partial<StoredPhoto> = {}): StoredPhoto => ({ id, name: `${id}.jpg`, size: 3, type: 'image/jpeg', addedAt: 1, width: 4000, height: 3000, status: 'named', cards: [], ...v });
 const state = (p: StoredPhoto, opts: { finding?: boolean; reading?: boolean } = {}) => photoSummary(p, { checking: true, ...opts }).state;
 
 describe('scanner photo states', () => {

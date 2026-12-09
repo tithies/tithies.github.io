@@ -3,7 +3,31 @@ import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwin
 import { scanCounts } from '@/features/scanner/scan-progress';
 import { CHECK_NO_SEEN, CHECK_NO_YEARS, CHECK_VERSION, checkVersion, needsCheck, needsRefind, nextJob, REFIND_DROP, setMarksRecheck, shouldYield, takesNewOutline } from '@/features/scanner/scan-queue';
 import type { MarksRead } from '@/features/scanner/protocol';
-import { addSessionPhotos, clearScannerSession, deleteSessionCard, keepUnchanged, keptAsIs, markSessionSent, measureScannerSession, nextCardNumber, putSessionCard, refindSessionPhoto, removeSessionPhoto, replaceSessionPhoto, saveSessionPhoto, sessionPhotos, updateSessionCard, type StoredCard, type StoredPhoto } from '@/features/scanner/scan-session';
+import { cutKey, thumbKey } from '@/features/scanner/scan-pictures';
+import {
+  addSessionPhotos,
+  clearScannerSession,
+  deleteSessionCard,
+  failSessionPhoto,
+  keepUnchanged,
+  keptAsIs,
+  markSessionSent,
+  measureScannerSession,
+  nameSessionPhoto,
+  nextCardNumber,
+  photoFile,
+  prunePictures,
+  putSessionCard,
+  refindSessionPhoto,
+  removeSessionPhoto,
+  retrySessionPhoto,
+  saveSessionPhoto,
+  sessionPhotos,
+  sessionPictures,
+  updateSessionCard,
+  type StoredCard,
+  type StoredPhoto,
+} from '@/features/scanner/scan-session';
 import { scannerDb } from '@/features/scanner/store';
 
 const quad = [
@@ -19,9 +43,9 @@ const hit = (set: string, cn: string, score: number, more: Partial<CardMatch & {
 
 const result = (hits: CardMatch[], margin = 0.2): MethodResult => ({ candidates: hits.slice(0, 5), more: hits, margin, turned: false });
 
-const card = (n: number, v: Partial<StoredCard> = {}): StoredCard => ({ n, quad, heightPx: 900, source: 'model', crop: new Blob(['c'], { type: 'image/webp' }), result: result([hit('m3c', '213', 0.86), hit('tdc', '216', 0.83)]), ...v });
+const card = (n: number, v: Partial<StoredCard> = {}): StoredCard => ({ n, quad, heightPx: 900, source: 'model', result: result([hit('m3c', '213', 0.86), hit('tdc', '216', 0.83)]), ...v });
 
-const photo = (id: string, addedAt: number, v: Partial<StoredPhoto> = {}): StoredPhoto => ({ id, name: `${id}.jpg`, size: 3, type: 'image/jpeg', blob: new Blob(['abc']), addedAt, width: 4000, height: 3000, status: 'named', cards: [], ...v });
+const photo = (id: string, addedAt: number, v: Partial<StoredPhoto> = {}): StoredPhoto => ({ id, name: `${id}.jpg`, size: 3, type: 'image/jpeg', addedAt, width: 4000, height: 3000, status: 'named', cards: [], ...v });
 
 describe('scanner session store', () => {
   beforeEach(() => clearScannerSession());
@@ -34,48 +58,87 @@ describe('scanner session store', () => {
       ['id1', 'queued', 1000],
       ['id2', 'queued', 1001],
     ]);
-    await saveSessionPhoto({ ...added[1], status: 'named', cards: [card(1), card(2)] });
+    expect(await (await photoFile('id1'))!.text()).toBe('one');
+    // Named: its cards, each with its cut-out apart.
+    const named = await nameSessionPhoto('id2', { width: 4000, height: 3000, cards: [card(1), card(2)], detector: 'v5' }, new Map([[1, new Blob(['c1'])], [2, new Blob(['c2'])]]));
+    expect(named).toMatchObject({ status: 'named', width: 4000, detector: 'v5' });
     const saved = await updateSessionCard('id2', 2, (c) => ({ ...c, edit: { lang: 'fr' } }));
     expect(saved?.cards.map((c) => c.edit?.lang)).toEqual([undefined, 'fr']);
     expect(await updateSessionCard('gone', 1, (c) => c)).toBeNull();
     const all = await sessionPhotos();
     expect(all.map((p) => p.name)).toEqual(['a.jpg', 'b.jpg']);
-    expect(await all[1].cards[0].crop.text()).toBe('c');
-    expect(await all[0].blob.text()).toBe('one');
-    expect(await measureScannerSession()).toMatchObject({ photos: 2, cards: 2 });
+    const [c1, f2] = await sessionPictures([cutKey('id2', all[1].cards[0]), 'id2']);
+    expect([await c1!.text(), await f2!.text()]).toEqual(['c1', 'two!']);
+    // The photos' files and the cut-outs, plus an estimate for each card's and photo's data.
+    expect(await measureScannerSession()).toEqual({ photos: 2, cards: 2, bytes: 3 + 4 + 2 + 2 + 2 * 2000 + 2 * 500 });
     // A card outlined by the user, then the cards sent.
     const two = (await sessionPhotos())[1];
     expect(nextCardNumber(two)).toBe(3);
-    expect((await putSessionCard('id2', card(0, { source: 'user' })))?.n).toBe(3);
-    // Named again from new corners: the card's corrections made meanwhile stay.
+    expect((await putSessionCard('id2', card(0, { source: 'user' }), new Blob(['u'])))?.n).toBe(3);
+    expect(await (await sessionPictures([cutKey('id2', { n: 3, quad })]))[0]!.text()).toBe('u');
+    // Named again from new corners: the card's corrections made meanwhile stay, and its cut-out is the new one.
     await updateSessionCard('id2', 2, (c) => ({ ...c, edit: { ...c.edit, finish: 'foil' } }));
-    const again = await putSessionCard('id2', card(2, { heightPx: 1 }));
+    const q2 = [{ x: 2, y: 2 }, { x: 65, y: 2 }, { x: 65, y: 90 }, { x: 2, y: 90 }] as StoredCard['quad'];
+    const again = await putSessionCard('id2', card(2, { heightPx: 1, quad: q2 }), new Blob(['c2 again']));
     expect(again?.photo.cards.find((c) => c.n === 2)).toMatchObject({ heightPx: 1, edit: { lang: 'fr', finish: 'foil' } });
+    expect(await sessionPictures([cutKey('id2', { n: 2, quad })])).toEqual([undefined]);
+    expect(await (await sessionPictures([cutKey('id2', { n: 2, quad: q2 })]))[0]!.text()).toBe('c2 again');
     const sent = await markSessionSent(['id2:1', 'id2:3', 'gone:1'], 77);
     expect(sent.map((p) => p.cards.map((c) => c.sentAt ?? null))).toEqual([[77, null, 77]]);
-    expect(await replaceSessionPhoto({ ...two, id: 'gone' })).toBe(false);
+    // A photo removed while it was being named stays removed, without pictures.
+    expect(await nameSessionPhoto('gone', { width: 1, height: 1, cards: [card(1)] }, new Map([[1, new Blob(['x'])]]))).toBeNull();
     expect(await scannerDb.scanPhotos.get('gone')).toBeUndefined();
+    expect(await scannerDb.scanPictures.where('photo').equals('gone').count()).toBe(0);
     await removeSessionPhoto('id1');
     expect((await sessionPhotos()).map((p) => p.id)).toEqual(['id2']);
+    expect(await scannerDb.scanPictures.where('photo').equals('id1').count()).toBe(0);
+    expect(await scannerDb.scanPictures.where('photo').equals('id2').count()).toBe(4);
     await clearScannerSession();
-    expect(await scannerDb.scanPhotos.count()).toBe(0);
+    expect([await scannerDb.scanPhotos.count(), await scannerDb.scanPictures.count()]).toEqual([0, 0]);
+  });
+
+  it('fails a photo and queues it again, keeping what else it has', async () => {
+    await addSessionPhotos([new File(['f'], 'f.jpg')], 1, () => 'f');
+    await scannerDb.scanPhotos.update('f', { thumb: true } as Partial<StoredPhoto>);
+    expect(await failSessionPhoto('f', 'no luck')).toMatchObject({ status: 'failed', error: 'no luck', thumb: true });
+    const again = await retrySessionPhoto('f');
+    expect(again).toMatchObject({ status: 'queued', thumb: true });
+    expect(again).not.toHaveProperty('error');
+    expect(await failSessionPhoto('gone', 'x')).toBeNull();
   });
 
   it('deletes a card for good: the others keep their numbers, and its number isn’t given again', async () => {
-    await saveSessionPhoto(photo('p', 1, { cards: [card(1), card(2), card(3)] }));
+    await saveSessionPhoto(photo('p', 1, { status: 'queued' }));
+    await nameSessionPhoto('p', { width: 1, height: 1, cards: [card(1), card(2), card(3)] }, new Map([1, 2, 3].map((n) => [n, new Blob([`c${n}`])])));
     const left = await deleteSessionCard('p', 3);
     expect(left?.cards.map((c) => c.n)).toEqual([1, 2]);
     expect(left?.lastN).toBe(3);
     expect(nextCardNumber(left!)).toBe(4);
+    // Its cut-out goes with it.
+    expect((await sessionPictures([1, 2, 3].map((n) => cutKey('p', { n, quad })))).map((b) => !!b)).toEqual([true, true, false]);
     // A missed card added after it takes the next number.
-    expect((await putSessionCard('p', card(0, { source: 'user' })))?.n).toBe(4);
-    // A deleted card being named again (its outline moved) stays deleted.
+    expect((await putSessionCard('p', card(0, { source: 'user' }), new Blob(['u'])))?.n).toBe(4);
+    // A deleted card being named again (its outline moved) stays deleted, without a cut-out.
     await deleteSessionCard('p', 1);
-    expect(await putSessionCard('p', card(1, { heightPx: 5 }))).toBeNull();
+    expect(await putSessionCard('p', card(1, { heightPx: 5 }), new Blob(['x']))).toBeNull();
+    expect(await sessionPictures([cutKey('p', { n: 1, quad })])).toEqual([undefined]);
     expect((await sessionPhotos())[0].cards.map((c) => c.n)).toEqual([2, 4]);
     expect(await deleteSessionCard('gone', 1)).toBeNull();
     // Photos saved before the delete existed have no lastN: their cards' numbers count.
     expect(nextCardNumber(photo('old', 1, { cards: [card(1), card(5)] }))).toBe(6);
+  });
+
+  it('deletes the pictures nothing has any more, and only those', async () => {
+    await addSessionPhotos([new File(['f'], 'f.jpg')], 1, () => 'f');
+    await nameSessionPhoto('f', { width: 1, height: 1, cards: [card(1)] }, new Map([[1, new Blob(['c'])]]));
+    await scannerDb.scanPictures.bulkPut([
+      { key: thumbKey('f'), photo: 'f', blob: new Blob(['t']) },
+      { key: cutKey('f', { n: 9, quad }), photo: 'f', blob: new Blob(['old']) },
+      { key: 'lost', photo: 'lost', blob: new Blob(['l']) },
+    ]);
+    expect(await prunePictures()).toBe(2);
+    expect(((await scannerDb.scanPictures.toCollection().primaryKeys()) as string[]).sort()).toEqual([cutKey('f', { n: 1, quad }), 'f', thumbKey('f')].sort());
+    expect(await prunePictures()).toBe(0);
   });
 
   it('keeps the page’s cards that a card change read back from storage left as they were', async () => {
@@ -135,17 +198,17 @@ describe('scanner job order', () => {
 
   it('marks a card whose corners the user moved as theirs', async () => {
     await saveSessionPhoto(photo('m', 1, { status: 'named', cards: [card(1, { edit: { lang: 'fr' } })] }));
-    const moved = await putSessionCard('m', { n: 1, quad, heightPx: 900, source: 'model', crop: new Blob(['c']), result: card(1).result }, { outline: true });
+    const moved = await putSessionCard('m', { n: 1, quad, heightPx: 900, source: 'model', result: card(1).result }, new Blob(['m']), { outline: true });
     expect(moved?.photo.cards[0].edit).toEqual({ lang: 'fr', outline: true });
     expect(cardStatus(moved!.photo.cards[0])).toBe('user');
-    const named = await putSessionCard('m', { n: 1, quad, heightPx: 900, source: 'model', crop: new Blob(['c']), result: card(1).result });
+    const named = await putSessionCard('m', { n: 1, quad, heightPx: 900, source: 'model', result: card(1).result }, new Blob(['m']));
     expect(named?.photo.cards[0].edit).toEqual({ lang: 'fr', outline: true });
   });
 
   it('gives the refound outlines only to cards still as they were, and marks the photo', async () => {
     const q2 = [{ x: 1, y: 1 }, { x: 101, y: 1 }, { x: 101, y: 141 }, { x: 1, y: 141 }] as StoredCard['quad'];
-    const p = photo('r', 1, { status: 'named', cards: [card(1, { check: { ms: 1, times: {} } }), card(2, { edit: { outline: true } }), card(3)] });
-    await saveSessionPhoto(p);
+    await saveSessionPhoto(photo('r', 1, { status: 'queued' }));
+    await nameSessionPhoto('r', { width: 1, height: 1, cards: [card(1, { check: { ms: 1, times: {} } }), card(2, { edit: { outline: true } }), card(3)] }, new Map([1, 2, 3].map((n) => [n, new Blob([`c${n}`])])));
     const refound = { quad: q2, heightPx: 140, crop: new Blob(['n'], { type: 'image/webp' }), result: card(1).result };
     // Card 3 moved meanwhile (its outline isn't the one found again from).
     await updateSessionCard('r', 3, (c) => ({ ...c, quad: q2 }));
@@ -156,6 +219,9 @@ describe('scanner job order', () => {
     expect(saved?.cards[1].quad).toEqual(quad);
     expect(keptAsIs(saved!.cards[1])).toBe(true);
     expect(saved?.cards[2].heightPx).toBe(900);
+    // Card 1's cut-out is the new one; card 2 keeps its own.
+    const [old1, new1, kept2] = await sessionPictures([cutKey('r', { n: 1, quad }), cutKey('r', { n: 1, quad: q2 }), cutKey('r', { n: 2, quad })]);
+    expect([old1, await new1!.text(), await kept2!.text()]).toEqual([undefined, 'n', 'c2']);
   });
 
   it('checks only cards not checked yet that have the index top 20', () => {

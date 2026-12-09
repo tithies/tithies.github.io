@@ -9,7 +9,7 @@ import { sellingDeckFilterKey } from '@/features/f2f-buylist/deck-filter';
 import { exportFolderKey } from '@/lib/export/folder-defaults';
 import { clearStoredData, listStoredPreferences, measureStoredData, resetAllSettings } from '@/features/settings/stored-data';
 import { listOps, startOp, writeLogger } from '@/lib/changes/log';
-import { addSessionPhotos } from '@/features/scanner/scan-session';
+import { addSessionPhotos, clearScannerSession } from '@/features/scanner/scan-session';
 import { saveLabelDraft, scannerDb } from '@/features/scanner/store';
 import { newAccount, resetDb } from './helpers';
 
@@ -42,7 +42,7 @@ async function fill() {
   await writeLogger(opId).begin({ method: 'POST', url: 'u', body: 'b' });
   await scannerDb.labels.clear();
   await saveLabelDraft('a.jpg', 1, { cards: [{ name: 'Opt' }] });
-  await scannerDb.scanPhotos.clear();
+  await clearScannerSession();
   await addSessionPhotos([new File(['photo'], 'p.jpg', { type: 'image/jpeg' })]);
 }
 
@@ -101,6 +101,7 @@ describe('Settings → Stored data', () => {
     expect(await scannerDb.scanPhotos.count()).toBe(1);
     await clearStoredData(['scanSession'], null);
     expect(await scannerDb.scanPhotos.count()).toBe(0);
+    expect(await scannerDb.scanPictures.count()).toBe(0);
     expect(await measureStoredData(A.key)).toEqual({ f2fCache: 0, changeLog: 0, scanner: 0, scanSession: 0, decks: 0, collection: 0, runs: 0 });
     expect(await counts(A.data)).toEqual({ runs: 0, items: 0, decks: 0, deckCards: 0, decksMeta: false, collection: 0, collectionMeta: false });
     expect(await counts(B.data)).toEqual(full);

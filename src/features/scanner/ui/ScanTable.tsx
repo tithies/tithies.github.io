@@ -4,12 +4,11 @@ import { scryfallImage } from '@/lib/f2f/links';
 import { CardThumb } from '@/lib/ui/CardThumb';
 import { cardFinish, shownPrint, type CardStatus } from '../scan-export';
 import type { StoredCard, StoredPhoto } from '../scan-session';
+import { usePicture } from './pictures';
 import { CardName, CardNumber, cutKey, Cutout, DeleteCard, FinishSelect, LangPrintNote, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, type CardChange, type CardLook, type Checking } from './ScanCardParts';
 
 export interface ScanTableProps {
   photo: StoredPhoto;
-  /** Address of a picture, made once per key (useBlobUrls). */
-  urlOf: (key: string, b: Blob) => string;
   /** Each card's status and whether it's being worked on, by number (ShownPhoto). */
   looks: ReadonlyMap<number, CardLook>;
   selected: number | null;
@@ -30,7 +29,7 @@ export interface ScanTableProps {
  * A row draws again only when its card, status or selection changes (the handlers take the card's number and stay the
  * same): a photo's table of many cards, each with two fields, took most of the page's time on every change.
  */
-export const ScanTable = memo(function ScanTable({ photo, urlOf, looks, selected, onSelect, onHover, onEdit, onDelete, onPickPrint, checking }: ScanTableProps) {
+export const ScanTable = memo(function ScanTable({ photo, looks, selected, onSelect, onHover, onEdit, onDelete, onPickPrint, checking }: ScanTableProps) {
   if (!photo.cards.length) return <Text size="sm">{photo.status === 'named' ? (onEdit ? 'No card found in this photo: add one with “Add a missed card”.' : 'No card found in this photo.') : null}</Text>;
   return (
     <Table striped highlightOnHover verticalSpacing={4} fz="sm">
@@ -52,7 +51,7 @@ export const ScanTable = memo(function ScanTable({ photo, urlOf, looks, selected
             <ScanRow
               key={c.n}
               c={c}
-              src={urlOf(cutKey(photo.id, c), c.crop)}
+              photoId={photo.id}
               status={look?.status ?? 'pending'}
               busy={!!look?.busy}
               selected={selected === c.n}
@@ -72,7 +71,7 @@ export const ScanTable = memo(function ScanTable({ photo, urlOf, looks, selected
 
 interface ScanRowProps {
   c: StoredCard;
-  src: string;
+  photoId: string;
   status: CardStatus;
   /** Being checked or named again: a ring around its number. */
   busy: boolean;
@@ -85,9 +84,10 @@ interface ScanRowProps {
   checking: Checking;
 }
 
-const ScanRow = memo(function ScanRow({ c, src, status, busy, selected, onSelect, onHover, onEdit, onDelete, onPickPrint, checking }: ScanRowProps) {
+const ScanRow = memo(function ScanRow({ c, photoId, status, busy, selected, onSelect, onHover, onEdit, onDelete, onPickPrint, checking }: ScanRowProps) {
   // Its print in its language when Scryfall has it.
   const print = shownPrint(c);
+  const src = usePicture(cutKey(photoId, c));
   const face = print?.back ? 'back' : 'front';
   const edit = onEdit && ((change: CardChange) => onEdit(c.n, change));
   return (

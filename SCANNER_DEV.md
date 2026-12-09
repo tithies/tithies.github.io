@@ -162,11 +162,11 @@
 - **Until it's ready** (`ScannerSetup`), the Scanner takes the whole page: "Getting the Scanner ready…" (6–8 s a visit), the one-time download ("Get the Scanner"), or what went wrong. Then "Ready · knows every card up to <date>".
 - **Files** (`useScanner`): a new index alone downloads by itself ("adding the newest cards…"); new models wait for "Update".
 - **The session** (`tithies-scanner` → `scanPhotos`), one row per photo:
-  - the photo file, and the detector it was found with (`detector`, its SHA-256);
-  - its cards: quad in full-resolution pixels, cut-out as WebP, the search's top 20, the check without its text lines, the user's corrections (`edit`: print, language, finish, `outline` for moved corners), when sent;
+  - the detector it was found with (`detector`, its SHA-256);
+  - its cards: quad in full-resolution pixels, the search's top 20, the check without its text lines, the user's corrections (`edit`: print, language, finish, `outline` for moved corners), when sent;
   - `lastN` (a deleted card's number isn't given again).
 
-  Settings → Stored data lists it as "Scanner photos".
+  Its pictures are apart (`scanPictures`, `scan-pictures.ts`, since version 7 of the database): the photo file under the photo's id, each cut-out (WebP) under `cutKey` (photo, number and corners), the `photo` index finding a photo's. A card's change then writes only its row: with the pictures in the row, each checked card wrote its photo's file again (3.5 MB, 15–33 ms; 2026-12-09). Every change reads the stored row and changes only its own fields and pictures; `prunePictures` deletes strays once as the page opens. The page reads a picture when it's first shown (`ui/pictures.ts`, `usePicture`). Settings → Stored data lists it all as "Scanner photos".
 - **Adding photos** (`photo-drop.ts`): the photos panel is a drop place at all times; photos dropped anywhere on the page are taken; Ctrl+V pastes them ("Pasted at 21:04:33.png"). Neither works while a dialog is open.
 - **Deleting a card** (its trash button) removes it at once, no undo (the user's choice); the others keep their numbers.
 - **Job order** (`scan-queue.ts`, `nextJob`), one engine job at a time:

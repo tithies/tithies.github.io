@@ -6,7 +6,8 @@ import type { LabelCard } from '../labels';
 import { cardStatus, chosenPrint } from '../scan-export';
 import type { StoredPhoto } from '../scan-session';
 import { LabelEditor } from './LabelEditor';
-import { cutKey, STATUS_COLOR, type CardChange, type CardLook, type Checking } from './ScanCardParts';
+import { usePicture } from './pictures';
+import { STATUS_COLOR, type CardChange, type CardLook, type Checking } from './ScanCardParts';
 import { ScanCardPanel } from './ScanCardPanel';
 import { ScanTable } from './ScanTable';
 
@@ -28,8 +29,6 @@ export interface ShownPhotoProps {
   checking: Checking;
   /** scan-queue.ts recheckKey(): the cards' statuses depend on it. */
   recheck: number;
-  /** Address of a picture, made once per key (useBlobUrls). */
-  urlOf: (key: string, b: Blob) => string;
   selected: number | null;
   onSelect: (n: number | null) => void;
   /** Cards being named again at new corners, and those corners (keys photo id:number). */
@@ -55,10 +54,11 @@ const HELP_WATCH = "Point at a card to see what it's taken for. Ctrl and the mou
  * page draws it again only when its own props change, not on another photo's change; the row under the pointer is kept
  * here, so moving over the table draws only this (it used to draw the whole page, every thumbnail included).
  */
-export const ShownPhoto = memo(function ShownPhoto({ photo, visible, checking, recheck, urlOf, selected, onSelect, renaming = NO_RENAMING, moved = NO_MOVED, actions, adding = false, editing = false }: ShownPhotoProps) {
+export const ShownPhoto = memo(function ShownPhoto({ photo, visible, checking, recheck, selected, onSelect, renaming = NO_RENAMING, moved = NO_MOVED, actions, adding = false, editing = false }: ShownPhotoProps) {
   /** The card whose row is under the pointer: tinted on the photo. */
   const [rowHover, setRowHover] = useState<number | null>(null);
   const id = photo.id;
+  const src = usePicture(id);
   // Each card's status and ring, once per change (the outlines, the rows and the panel use them).
   const looks = useMemo(() => {
     const out = new Map<number, CardLook>();
@@ -102,9 +102,9 @@ export const ShownPhoto = memo(function ShownPhoto({ photo, visible, checking, r
     (cardId: string) => {
       const c = photo.cards.find((x) => String(x.n) === cardId);
       const look = c && looks.get(c.n);
-      return c && look ? <ScanCardPanel c={c} src={urlOf(cutKey(id, c), c.crop)} status={look.status} busy={look.busy} checking={checking} onEdit={edit?.card} onDelete={edit?.remove} onPickPrint={actions?.pickPrint} /> : null;
+      return c && look ? <ScanCardPanel c={c} photoId={id} status={look.status} busy={look.busy} checking={checking} onEdit={edit?.card} onDelete={edit?.remove} onPickPrint={actions?.pickPrint} /> : null;
     },
-    [photo, id, looks, urlOf, checking, edit, actions],
+    [photo, id, looks, checking, edit, actions],
   );
 
   return (
@@ -134,7 +134,7 @@ export const ShownPhoto = memo(function ShownPhoto({ photo, visible, checking, r
             {actions ? HELP_EDIT : HELP_WATCH}
           </Text>
           <LabelEditor
-            src={urlOf(id, photo.blob)}
+            src={src}
             width={photo.width}
             height={photo.height}
             cards={labelCards}
@@ -151,10 +151,10 @@ export const ShownPhoto = memo(function ShownPhoto({ photo, visible, checking, r
             adding={adding}
             onAdded={edit?.added}
           />
-          <ScanTable photo={photo} urlOf={urlOf} looks={looks} selected={selected} onSelect={onSelect} onHover={setRowHover} onEdit={edit?.card} onDelete={edit?.remove} onPickPrint={actions?.pickPrint} checking={checking} />
+          <ScanTable photo={photo} looks={looks} selected={selected} onSelect={onSelect} onHover={setRowHover} onEdit={edit?.card} onDelete={edit?.remove} onPickPrint={actions?.pickPrint} checking={checking} />
         </>
       ) : (
-        <Image src={urlOf(id, photo.blob)} radius="sm" alt={photo.name} />
+        src && <Image src={src} radius="sm" alt={photo.name} decoding="async" />
       )}
     </Stack>
   );

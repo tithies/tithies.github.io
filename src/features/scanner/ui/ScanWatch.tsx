@@ -10,7 +10,7 @@ import { readScanActivity, scanActivityText } from '../scan-activity';
 import { cardStatus } from '../scan-export';
 import { photoSummary } from '../scan-progress';
 import { keepUnchanged, sessionPhotos, type StoredCard, type StoredPhoto } from '../scan-session';
-import { useBlobUrls } from './blob-urls';
+import { PicturesContext, usePictures } from './pictures';
 import { PhotoStrip, plural } from './PhotoStrip';
 import type { Checking } from './ScanCardParts';
 import { ScanHeader } from './ScanHeader';
@@ -38,7 +38,7 @@ export function ScanWatch({ visible }: { visible: boolean }) {
   const marks = !!installed && hasMarks(installed);
   // The same cards still to read as the tab that works (scan-queue.ts needsCheck).
   const recheck = setMarksRecheck(checkable && marks);
-  const urlOf = useBlobUrls(photos);
+  const pictures = usePictures(photos);
   const [shownId, setShownId] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   // The photo chosen, else the first (a photo removed in the other tab: the first again).
@@ -88,6 +88,7 @@ export function ScanWatch({ visible }: { visible: boolean }) {
     ) : null;
 
   return (
+    <PicturesContext.Provider value={pictures}>
     <Stack style={visible ? undefined : { display: 'none' }}>
       <ScanHeader
         marks={marks}
@@ -117,7 +118,6 @@ export function ScanWatch({ visible }: { visible: boolean }) {
                 photos={photos}
                 shownId={shown?.id ?? null}
                 onShow={showPhoto}
-                urlOf={urlOf}
                 summaryOf={(p) => photoSummary(p, { checking: checkable, finding: phase === 'name' && working.has(p.id), reading: phase === 'check' && working.has(p.id) })}
               />
               <Group gap="xs">
@@ -141,7 +141,8 @@ export function ScanWatch({ visible }: { visible: boolean }) {
         </Stack>
       </Card>
 
-      {shown && <ShownPhoto photo={shown} visible={visible} checking={checkingShown} recheck={recheck} urlOf={urlOf} selected={selected} onSelect={setSelected} />}
+      {shown && <ShownPhoto photo={shown} visible={visible} checking={checkingShown} recheck={recheck} selected={selected} onSelect={setSelected} />}
     </Stack>
+    </PicturesContext.Provider>
   );
 }

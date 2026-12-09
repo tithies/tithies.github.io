@@ -3,6 +3,7 @@ import { IconAlertTriangle, IconCheck, IconHourglass, IconPhotoOff, IconRefresh,
 import { memo, type ReactNode } from 'react';
 import type { PhotoState, PhotoSummary } from '../scan-progress';
 import type { StoredPhoto } from '../scan-session';
+import { usePicture } from './pictures';
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -49,8 +50,6 @@ export interface PhotoStripProps {
   photos: readonly StoredPhoto[];
   shownId: string | null;
   onShow: (id: string) => void;
-  /** Address of a picture, made once per key (useBlobUrls). */
-  urlOf: (key: string, b: Blob) => string;
   /** Each photo's state (scan-progress.ts photoSummary). */
   summaryOf: (p: StoredPhoto) => PhotoSummary;
   /** Without these the photos can only be looked at (the tab watching another tab's scan). Like `onShow`, they should
@@ -62,11 +61,11 @@ export interface PhotoStripProps {
 }
 
 /** The scan's photos as thumbnails: each one's state at a glance (its border's colour and the icon in its middle). */
-export function PhotoStrip({ photos, shownId, onShow, urlOf, summaryOf, onRetry, onRemove, end }: PhotoStripProps) {
+export function PhotoStrip({ photos, shownId, onShow, summaryOf, onRetry, onRemove, end }: PhotoStripProps) {
   return (
     <Group gap="xs">
       {photos.map((p) => (
-        <PhotoThumb key={p.id} p={p} src={urlOf(p.id, p.blob)} sum={summaryOf(p)} shown={p.id === shownId} onShow={onShow} onRetry={onRetry} onRemove={onRemove} />
+        <PhotoThumb key={p.id} p={p} sum={summaryOf(p)} shown={p.id === shownId} onShow={onShow} onRetry={onRetry} onRemove={onRemove} />
       ))}
       {end}
     </Group>
@@ -75,7 +74,6 @@ export function PhotoStrip({ photos, shownId, onShow, urlOf, summaryOf, onRetry,
 
 interface PhotoThumbProps {
   p: StoredPhoto;
-  src: string;
   sum: PhotoSummary;
   shown: boolean;
   onShow: (id: string) => void;
@@ -88,7 +86,8 @@ interface PhotoThumbProps {
  * the same objects while they don't change (scan-session.ts keepUnchanged, scan-progress.ts photoSummary), and the
  * handlers stay the same.
  */
-const PhotoThumb = memo(function PhotoThumb({ p, src, sum, shown, onShow, onRetry, onRemove }: PhotoThumbProps) {
+const PhotoThumb = memo(function PhotoThumb({ p, sum, shown, onShow, onRetry, onRemove }: PhotoThumbProps) {
+  const src = usePicture(p.id);
   const look = PHOTO_LOOK[sum.state];
   const line = sum.state === 'review' ? `${sum.review} to review` : sum.state === 'toRead' || sum.state === 'reading' ? `${sum.pending} to read` : sum.state === 'sure' ? 'all sure' : sum.state === 'sent' ? 'all added' : null;
   return (

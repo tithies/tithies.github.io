@@ -5,7 +5,8 @@ import { scryfallImage } from '@/lib/f2f/links';
 import { FoilSheen } from '@/lib/ui/Foil';
 import { cardFinish, shownPrint, type CardStatus } from '../scan-export';
 import type { StoredCard } from '../scan-session';
-import { CardName, CardNumber, DeleteCard, FinishSelect, LangPrintNote, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, upright, type CardChange, type Checking } from './ScanCardParts';
+import { usePicture } from './pictures';
+import { CardName, CardNumber, cutKey, Cutout, DeleteCard, FinishSelect, LangPrintNote, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, type CardChange, type Checking } from './ScanCardParts';
 
 /** The picture's width in the panel (the panel's inner width), and the card in the photo's when shown. */
 const PIC_W = 280;
@@ -28,8 +29,8 @@ const FLOATING = (color: string): CSSProperties =>
 
 export interface ScanCardPanelProps {
   c: StoredCard;
-  /** The card's cut-out (its address). */
-  src: string;
+  /** Its photo (its cut-out's key). */
+  photoId: string;
   status: CardStatus;
   /** Being checked or named again: a ring around its number. */
   busy: boolean;
@@ -46,9 +47,10 @@ export interface ScanCardPanelProps {
  * then what its row in the table says and changes. It draws again only when its card or status changes (not as the
  * pointer moves over the photo).
  */
-export const ScanCardPanel = memo(function ScanCardPanel({ c, src, status, busy, checking, onEdit, onDelete, onPickPrint }: ScanCardPanelProps) {
+export const ScanCardPanel = memo(function ScanCardPanel({ c, photoId, status, busy, checking, onEdit, onDelete, onPickPrint }: ScanCardPanelProps) {
   // Its print in its language when Scryfall has it.
   const print = shownPrint(c);
+  const src = usePicture(cutKey(photoId, c));
   const pic = print ? scryfallImage(print.scryfallId, 'normal', print.back ? 'back' : 'front') : null;
   const edit = onEdit && ((change: CardChange) => onEdit(c.n, change));
   return (
@@ -67,7 +69,7 @@ export const ScanCardPanel = memo(function ScanCardPanel({ c, src, status, busy,
             <Image src={pic} w={PIC_W} radius={10} alt={print?.name ?? ''} />
           </FoilSheen>
         ) : (
-          <Image src={src} w={PIC_W} radius={6} alt={`Card ${c.n} in the photo`} style={upright(c)} />
+          <Cutout c={c} src={src} w={PIC_W} radius={6} />
         )}
         {/* Under the picture: the card as photographed on hover, and Delete on the right. */}
         {(pic || onDelete) && (
@@ -83,7 +85,7 @@ export const ScanCardPanel = memo(function ScanCardPanel({ c, src, status, busy,
                   </Group>
                 </HoverCard.Target>
                 <HoverCard.Dropdown p={4}>
-                  <Image src={src} w={CUT_W} radius="md" alt={`Card ${c.n} in the photo`} style={upright(c)} />
+                  <Cutout c={c} src={src} w={CUT_W} radius={8} />
                 </HoverCard.Dropdown>
               </HoverCard>
             ) : (

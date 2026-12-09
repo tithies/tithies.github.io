@@ -15,7 +15,7 @@ const hit = (name: string, set: string, cn: string, setName: string, score: numb
   ({ scryfallId: `${set}-${cn}`, name, set, setName, cn, lang: 'en', score, art: 1, finishes: 3, marks: 32, ...more }) as CardMatch;
 const result = (hits: CardMatch[]): MethodResult => ({ candidates: hits.slice(0, 5), more: hits, margin: 0.26, turned: false });
 type Print = NonNullable<NonNullable<StoredCard['check']>['print']>;
-const card = (hits: CardMatch[], print: Print, heightPx = 900): StoredCard => ({ n: 1, quad, heightPx, source: 'model', crop: new Blob(['c']), result: result(hits), check: { print, ms: 1, times: {} } });
+const card = (hits: CardMatch[], print: Print, heightPx = 900): StoredCard => ({ n: 1, quad, heightPx, source: 'model', result: result(hits), check: { print, ms: 1, times: {} } });
 
 const LTR = 'The Lord of the Rings: Tales of Middle-earth';
 

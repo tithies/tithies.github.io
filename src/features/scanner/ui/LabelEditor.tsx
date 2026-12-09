@@ -21,8 +21,8 @@ const PANEL_CLOSE_MS = 300;
 const PANEL_GAP = 8;
 
 export interface LabelEditorProps {
-  /** Object URL of the photo (the <img> applies its orientation, like the labels' corners). */
-  src: string;
+  /** Object URL of the photo (the <img> applies its orientation, like the labels' corners); none while it's read. */
+  src: string | undefined;
   /** Full-resolution size. */
   width: number;
   height: number;
@@ -95,7 +95,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   // card cut by the photo's edge shows its corners, and corners can be moved or placed outside it. It only grows while
   // this photo is shown: a far corner moved back in doesn't re-fit the photo under the pointer.
   const computed = photoArea(width, height, cards.flatMap((c) => (c.quad ? [c.quad] : [])));
-  const [kept, setKept] = useState<{ src: string; area: Area } | null>(null);
+  const [kept, setKept] = useState<{ src: string | undefined; area: Area } | null>(null);
   const area = kept && kept.src === src ? unionArea(kept.area, computed) : computed;
   useEffect(() => {
     if (!kept || kept.src !== src || !sameArea(kept.area, area)) setKept({ src, area });
@@ -354,6 +354,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
     >
       <div style={{ position: 'absolute', left: 0, top: 0, width: frame.baseW * view.z, height: frame.baseH * view.z, transform: `translate(${view.x}px, ${view.y}px)`, lineHeight: 0 }}>
         {/* The photo in its canvas, its edge outlined (the margin around it shows the frame's background). */}
+        {src && (
         <img
           src={src}
           alt=""
@@ -371,6 +372,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
           // A new photo doesn't hold the page's next frame back while it's decoded.
           decoding="async"
         />
+        )}
         <svg
           ref={svgRef}
           viewBox={`${area.x0} ${area.y0} ${cw} ${ch}`}

@@ -24,21 +24,25 @@ import {
   clearScannerSession,
   cropBlob,
   deleteSessionCard,
+  failSessionPhoto,
   keepUnchanged,
   keptAsIs,
   markSessionSent,
+  nameSessionPhoto,
+  photoFile,
+  prunePictures,
   putSessionCard,
   refindSessionPhoto,
   removeSessionPhoto,
-  replaceSessionPhoto,
-  saveSessionPhoto,
+  retrySessionPhoto,
   sessionPhotos,
+  sessionPictures,
   updateSessionCard,
   type Refound,
   type StoredCard,
   type StoredPhoto,
 } from '../scan-session';
-import { useBlobUrls } from './blob-urls';
+import { PicturesContext, usePicture, usePictures } from './pictures';
 import { PhotoStrip, plural } from './PhotoStrip';
 import { PASTE_MOD, usePhotoDrop } from './photo-drop';
 import { cutKey } from './ScanCardParts';
@@ -283,7 +287,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const latestOutline = useRef(new Map<string, number>());
   const outlineSeq = useRef(0);
   const [error, setError] = useState<string | null>(null);
-  const urlOf = useBlobUrls(photos);
+  const pictures = usePictures(photos);
   const { account } = useCurrentAccount();
   const site = siteOf(account?.type ?? 'moxfield');
   const canExport = site.capabilities.exportTo.collection || site.capabilities.exportTo.binders;
@@ -293,10 +297,17 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const [viewedExport, setViewedExport] = useState<number | null>(null);
 
   useEffect(() => {
-    void sessionPhotos().then((ps) => {
-      setPhotos(ps);
-      setShownId((id) => id ?? ps[0]?.id ?? null);
-    });
+    sessionPhotos()
+      .then((ps) => {
+        setPhotos(ps);
+        setShownId((id) => id ?? ps[0]?.id ?? null);
+        // Pictures no photo or card has any more (none, but for an interrupted change): deleted.
+        void prunePictures().catch((e) => console.error('Scanner: tidying the scan’s pictures', e));
+      })
+      .catch((e) => {
+        console.error('Scanner: opening the scan', e);
+        setError('The scan couldn’t be opened: reload the page.');
+      });
   }, []);
 
   /** A photo as saved: replaced in the page's list, its unchanged cards kept as they were (only what changed draws again). */
@@ -356,17 +367,25 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       try {
         if (next.kind === 'name') {
           const p = photos.find((x) => x.id === next.photoId)!;
-          const scan = await scanPhoto(engine, new File([p.blob], p.name, { type: p.type }), rt.namer, { scale: 1, modelThreshold: 0.2, cleanup: true, check: null, stop: () => !live() }, (done, total) =>
+          const file = await photoFile(p.id);
+          if (!file) throw new Error('The photo’s file is missing from the scan');
+          const scan = await scanPhoto(engine, new File([file], p.name, { type: p.type }), rt.namer, { scale: 1, modelThreshold: 0.2, cleanup: true, check: null, stop: () => !live() }, (done, total) =>
             setJob((j) => live() && j ? { ...j, done, total } : j),
           );
           try {
             const cards: StoredCard[] = [];
+            const crops = new Map<number, Blob>();
             for (const c of scan.cards) {
               const result = c.byMethod[CHECKED_METHOD];
-              if (result) cards.push({ n: c.n, quad: c.quad, heightPx: c.heightPx, source: c.source, crop: await cropBlob(c.crop), result });
+              if (!result) continue;
+              cards.push({ n: c.n, quad: c.quad, heightPx: c.heightPx, source: c.source, result });
+              crops.set(c.n, await cropBlob(c.crop));
             }
-            const named: StoredPhoto = { ...p, width: scan.width, height: scan.height, status: 'named', cards, ...(detector ? { detector } : {}) };
-            if (live() && (await replaceSessionPhoto(named))) show(named);
+            const named = live() ? await nameSessionPhoto(p.id, { width: scan.width, height: scan.height, cards, detector }, crops) : null;
+            if (named && live()) {
+              for (const c of named.cards) pictures.put(cutKey(p.id, c), crops.get(c.n)!);
+              show(named);
+            }
           } finally {
             disposePhoto(scan);
           }
@@ -374,7 +393,9 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
           // Found again with the new detector: a card the user hasn't made theirs takes the new outline when it
           // names the same card (scan-queue.ts takesNewOutline; a corrected outline fits the card better, and stays).
           const p = photos.find((x) => x.id === next.photoId)!;
-          const scan = await scanPhoto(engine, new File([p.blob], p.name, { type: p.type }), rt.namer, { scale: 1, modelThreshold: 0.2, cleanup: true, check: null, stop: () => !live() });
+          const file = await photoFile(p.id);
+          if (!file) throw new Error('The photo’s file is missing from the scan');
+          const scan = await scanPhoto(engine, new File([file], p.name, { type: p.type }), rt.namer, { scale: 1, modelThreshold: 0.2, cleanup: true, check: null, stop: () => !live() });
           try {
             const refound = new Map<number, { from: Quad; card: Refound }>();
             for (const c of p.cards) {
@@ -391,19 +412,28 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               if (!best || !result || !takesNewOutline(was, now) || sameQuad(best.quad, c.quad)) continue;
               refound.set(c.n, { from: c.quad, card: { quad: best.quad, heightPx: best.heightPx, crop: await cropBlob(best.crop), result } });
             }
-            if (live() && detector) show(await refindSessionPhoto(p.id, detector, refound));
+            if (live() && detector) {
+              const saved = await refindSessionPhoto(p.id, detector, refound);
+              // The new cut-outs are at hand (one not taken, its card changed meanwhile, is freed with the next change).
+              for (const [n, { card }] of refound) pictures.put(cutKey(p.id, { n, quad: card.quad }), card.crop);
+              show(saved);
+            }
           } finally {
             disposePhoto(scan);
           }
         } else if (checkOpts) {
           // Every photo with cards to check, in one job: the next photo's cards are read during a photo's last checks.
-          const todo = next.photos.flatMap(({ photoId, cards: ns }) => {
+          const files = await sessionPictures(next.photos.map((x) => x.photoId));
+          // A photo without its file (never seen) fails, as it would to be named: else it would be asked again and again.
+          for (const [i, { photoId }] of next.photos.entries()) if (!files[i] && live()) show(await failSessionPhoto(photoId, 'The photo’s file is missing from the scan'));
+          const todo = next.photos.flatMap(({ photoId, cards: ns }, i) => {
             const p = photos.find((x) => x.id === photoId);
-            return p ? [{ p, cards: p.cards.filter((c) => ns.includes(c.n)) }] : [];
+            const file = files[i];
+            return p && file ? [{ p, file, cards: p.cards.filter((c) => ns.includes(c.n)) }] : [];
           });
           await checkPhotos(
             engine,
-            todo.map(({ p, cards }) => ({ file: p.blob, cards: cards.map((c) => ({ quad: c.quad, result: c.result })) })),
+            todo.map(({ file, cards }) => ({ file, cards: cards.map((c) => ({ quad: c.quad, result: c.result })) })),
             checkOpts,
             async (i, k, { result, check }) => {
               if (!live()) return;
@@ -431,11 +461,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         const msg = (e as Error).message;
         // Plain words on the page, the details in the console.
         console.error(`Scanner: ${next.kind === 'name' ? 'naming a photo’s cards' : next.kind === 'refind' ? 'finding a photo’s cards again' : 'checking cards'}`, e);
-        if (next.kind === 'name') {
-          const p = photos.find((x) => x.id === next.photoId)!;
-          const failed: StoredPhoto = { ...p, status: 'failed', error: msg };
-          if (await replaceSessionPhoto(failed)) show(failed);
-        } else if (next.kind === 'refind') {
+        if (next.kind === 'name') show(await failSessionPhoto(next.photoId, msg));
+        else if (next.kind === 'refind') {
           // Its cards stay as they were, and it isn't tried again with this detector.
           if (detector) show(await refindSessionPhoto(next.photoId, detector, new Map()));
         } else setError('Some cards’ print and language couldn’t be read: the Scanner tries again. If this message keeps coming back, reload the page.');
@@ -449,6 +476,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     const images = files.filter((f) => f.type.startsWith('image/'));
     if (!images.length) return;
     const rows = await addSessionPhotos(images);
+    // Their files are at hand: shown without reading them back.
+    rows.forEach((r, i) => pictures.put(r.id, images[i]));
     setPhotos((ps) => [...(ps ?? []), ...rows]);
     setShownId((id) => id ?? rows[0].id);
   };
@@ -477,7 +506,9 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     }
     let id: string | null = null;
     try {
-      id = (await loadPhoto(engine, p.blob)).id;
+      const file = await photoFile(p.id);
+      if (!file) throw new Error('The photo’s file is missing from the scan');
+      id = (await loadPhoto(engine, file)).id;
       const [named] = await nameQuads(engine, id, [quad], rt.namer);
       const result = named.byMethod[CHECKED_METHOD];
       const crop = await cropBlob(named.crop);
@@ -487,8 +518,9 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       if (checkOpts && rt.textModels?.available && result.more) check = withoutLines((await checkCard(engine, checkOpts.models, id, quad, result, checkOpts)).check);
       if (!latest()) return;
       const old = n === null ? undefined : p.cards.find((c) => c.n === n);
-      const saved = await putSessionCard(p.id, { n: n ?? 0, quad, heightPx: named.heightPx, source: old?.source ?? 'user', crop, result, ...(check ? { check } : {}) }, { outline: true });
+      const saved = await putSessionCard(p.id, { n: n ?? 0, quad, heightPx: named.heightPx, source: old?.source ?? 'user', result, ...(check ? { check } : {}) }, crop, { outline: true });
       if (saved) {
+        pictures.put(cutKey(p.id, { n: saved.n, quad }), crop);
         show(saved.photo);
         setSelected(saved.n);
       }
@@ -607,11 +639,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setEditing(0);
     await clearScannerSession();
   };
-  const retryPhoto = async (p: StoredPhoto) => {
-    const again: StoredPhoto = { ...p, status: 'queued', error: undefined };
-    await saveSessionPhoto(again);
-    show(again);
-  };
+  const retryPhoto = async (p: StoredPhoto) => show(await retrySessionPhoto(p.id));
 
   // Kept running behind another page: its dialogs and modes close, its work goes on.
   useEffect(() => {
@@ -667,6 +695,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
 
   const jobPhoto = job?.kind === 'name' ? photos?.find((p) => p.id === job.photoId) : undefined;
   const pickingCard = shown && picking !== null ? shown.cards.find((c) => c.n === picking) : undefined;
+  const pickingCutout = usePicture(shown && pickingCard ? cutKey(shown.id, pickingCard) : null, pictures);
   const checkingShown: 'now' | 'waiting' | 'off' = !checkable ? 'off' : job?.kind === 'check' && job.photos.some((x) => x.photoId === shownId) ? 'now' : 'waiting';
 
   // The handlers given to the thumbnails and the shown photo stay the same from one render to the next (they call the
@@ -694,6 +723,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   if (rt.state !== 'ready') return visible ? <ScannerSetup rt={rt} error={error} /> : null;
 
   return (
+    <PicturesContext.Provider value={pictures}>
     <Stack style={visible ? undefined : { display: 'none' }}>
       <ScanHeader
         marks={!!rt.textModels?.hasMarks}
@@ -776,7 +806,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               photos={photos}
               shownId={shownId}
               onShow={showPhoto}
-              urlOf={urlOf}
               summaryOf={(p) =>
                 photoSummary(p, {
                   checking: checkable,
@@ -846,7 +875,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
           visible={visible}
           checking={checkingShown}
           recheck={recheck}
-          urlOf={urlOf}
           selected={selected}
           onSelect={setSelected}
           renaming={renaming}
@@ -860,7 +888,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       {shown && pickingCard && rt.printIndex && (
         <ScanPrintPicker
           card={pickingCard}
-          cutout={urlOf(cutKey(shown.id, pickingCard), pickingCard.crop)}
+          cutout={pickingCutout}
           prints={rt.printIndex.prints}
           onClose={() => setPicking(null)}
           // A finish picked with it (its foil or etched button), else the one read on the card.
@@ -930,5 +958,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         </Stack>
       </Modal>
     </Stack>
+    </PicturesContext.Provider>
   );
 }

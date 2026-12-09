@@ -131,6 +131,7 @@ describe('Remove all data', () => {
     for (const t of db.tables) expect(await t.count()).toBe(0);
     expect(await scannerDb.labels.count()).toBe(0);
     expect(await scannerDb.scanPhotos.count()).toBe(0);
+    expect(await scannerDb.scanPictures.count()).toBe(0);
     expect(await listAccounts()).toEqual([]);
     expect(await getCurrentAccount()).toBeNull();
     expect(Object.keys(await browser.storage.local.get(null))).toEqual([]);

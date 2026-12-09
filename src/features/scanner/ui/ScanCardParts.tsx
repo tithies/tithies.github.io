@@ -39,22 +39,23 @@ export function CardNumber({ n, color, busy }: { n: number; color: string; busy:
   );
 }
 
-/**
- * The key of a card's cut-out for its picture's address (useBlobUrls): the cut-out changes only with the card's corners,
- * so a card read again from storage (a new Blob) keeps its address.
- */
-export const cutKey = (photoId: string, c: StoredCard) => `${photoId}:${c.n}:${c.quad.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(';')}`;
+export { cutKey } from '../scan-pictures';
 
 /** The style that draws a card's cut-out upright (turned back when the search matched it turned). */
 export const upright = (c: StoredCard): CSSProperties | undefined => (c.result.turned ? { transform: 'rotate(180deg)' } : undefined);
 
+/** A cut-out's height for its width (488 × 680). */
+const CUT_RATIO = 680 / 488;
+
 /**
  * The card as it is in the photo, upright: the cut-out follows its corners' order (the short side on top), so a card
- * the search matched turned (upside down in the photo) is turned back. `zoom`: hovering shows it large.
+ * the search matched turned (upside down in the photo) is turned back. `zoom`: hovering shows it large. Until its
+ * picture is read (`src`), a box of its size.
  */
-export function Cutout({ c, src, w, zoom }: { c: StoredCard; src: string; w: number; zoom?: boolean }) {
+export function Cutout({ c, src, w, zoom, radius = 3 }: { c: StoredCard; src: string | undefined; w: number; zoom?: boolean; radius?: number }) {
   const turn = upright(c);
-  const img = <Image src={src} w={w} radius={3} alt={`Card ${c.n} in the photo`} style={turn} />;
+  if (!src) return <Box w={w} h={Math.round(w * CUT_RATIO)} bg="var(--mantine-color-default-hover)" style={{ borderRadius: radius }} />;
+  const img = <Image src={src} w={w} radius={radius} alt={`Card ${c.n} in the photo`} style={turn} decoding="async" />;
   if (!zoom) return img;
   return (
     <HoverCard openDelay={150} position="right" shadow="md" withinPortal>
