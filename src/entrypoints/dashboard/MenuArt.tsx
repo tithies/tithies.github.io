@@ -6,6 +6,12 @@ const CITY_FAR = buildSkyline(7, 668, 18, 80, 7, 18);
 const CITY_NEAR = buildSkyline(23, 702, 26, 120, 10, 26);
 /** The head is drawn upright, then tilted and enlarged around its centre. */
 const HEAD = 'translate(290 262) rotate(12) scale(1.18) translate(-290 -262)';
+/**
+ * The art is drawn about 20 times a second (the user's choice, 2026-12-09). At the screen's 60 it
+ * took an eighth of the page's time on every page, and over a quarter while the Scanner was
+ * reading cards (both draw on the graphics card).
+ */
+const FRAME_MS = 50;
 
 /**
  * The fire mage art at the bottom of the menu, painted live: two still SVG layers (the dusk sky
@@ -39,24 +45,31 @@ export function MenuArt() {
 
     // Animate only while the art is on screen (the menu slides out of view on small screens).
     let frameId = 0;
+    let timerId = 0;
     let lastTime = 0;
+    const stop = () => {
+      clearTimeout(timerId);
+      cancelAnimationFrame(frameId);
+    };
     const frame = (now: number) => {
       // The first frame's timestamp can be a little earlier than the performance.now() taken
       // when it was requested: never step back in time (particles would get a negative age).
-      scene.update(Math.max(0, Math.min(3, (now - lastTime) / 16.667)));
+      // The step is in 60ths of a second (3 at 20 frames a second), at most 4 after a late frame.
+      scene.update(Math.max(0, Math.min(4, (now - lastTime) / 16.667)));
       lastTime = now;
       scene.render();
-      frameId = requestAnimationFrame(frame);
+      // The next one about FRAME_MS later: a timer, then the screen's next refresh.
+      timerId = window.setTimeout(() => (frameId = requestAnimationFrame(frame)), FRAME_MS - 16);
     };
     const visibility = new IntersectionObserver(([entry]) => {
-      cancelAnimationFrame(frameId);
+      stop();
       if (!entry.isIntersecting) return;
       lastTime = performance.now();
       frameId = requestAnimationFrame(frame);
     });
     visibility.observe(stage);
     return () => {
-      cancelAnimationFrame(frameId);
+      stop();
       visibility.disconnect();
       resizeObserver.disconnect();
       sceneRef.current = null;
