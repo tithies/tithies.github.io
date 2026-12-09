@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Center, Group, Kbd, Loader, Modal, Progress, Stack, Text, Title, Tooltip, type ButtonProps, type KbdProps } from '@mantine/core';
 import { IconArrowRight, IconCamera, IconDragDrop, IconPhotoPlus, IconRefresh } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
 import { useRecentExports } from '@/lib/export/client';
 import { ExportDialog } from '@/lib/export/ui/ExportDialog';
@@ -313,7 +313,11 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       });
   }, []);
 
-  /** A photo as saved: replaced in the page's list, its unchanged cards kept as they were (only what changed draws again). */
+  /**
+   * A photo as saved: replaced in the page's list, its unchanged cards kept as they were (only what changed draws again).
+   * The work's results (cards named, read, thumbnails) come through startTransition: drawn when the page has time, so pointing,
+   * clicking and the user's own changes (shown at once) never wait for them.
+   */
   const show = useCallback((p: StoredPhoto | null) => {
     if (p) setPhotos((ps) => ps?.map((x) => (x.id === p.id ? keepUnchanged(x, p) : x)) ?? null);
   }, []);
@@ -337,7 +341,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         const saved = gen.current === my ? await saveSessionThumb(p.id, blob) : null;
         if (saved && gen.current === my) {
           pictures.put(thumbKey(p.id), blob);
-          show(saved);
+          startTransition(() => show(saved));
         }
       } catch (e) {
         console.error('Scanner: making a photo’s thumbnail', e);
@@ -368,7 +372,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         askedLang.current.add(key);
         void findLangPrint(want)
           .then((found) => updateSessionCard(p.id, c.n, (x) => withLangPrint(x, found)))
-          .then(show)
+          .then((saved) => startTransition(() => show(saved)))
           .catch((e) => console.error('Scanner: finding the print in the card’s language', want, e));
       }
     }
@@ -417,7 +421,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
             const named = live() ? await nameSessionPhoto(p.id, { width: scan.width, height: scan.height, cards, detector }, crops) : null;
             if (named && live()) {
               for (const c of named.cards) pictures.put(cutKey(p.id, c), crops.get(c.n)!);
-              show(named);
+              startTransition(() => show(named));
             }
           } finally {
             disposePhoto(scan);
@@ -449,7 +453,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               const saved = await refindSessionPhoto(p.id, detector, refound);
               // The new cut-outs are at hand (one not taken, its card changed meanwhile, is freed with the next change).
               for (const [n, { card }] of refound) pictures.put(cutKey(p.id, { n, quad: card.quad }), card.crop);
-              show(saved);
+              startTransition(() => show(saved));
             }
           } finally {
             disposePhoto(scan);
@@ -475,9 +479,12 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               // The card as it is now: an outline moved meanwhile is checked again on its own. Its top 20 as the check
               // saw them (an older scan's get their prints' marks).
               const more = result.more;
-              show(await updateSessionCard(p.id, card.n, (c) => (sameQuad(c.quad, card.quad) ? { ...c, check: withoutLines(check), ...(more && c.result.more ? { result: { ...c.result, more } } : {}) } : c)));
-              // Cards finish out of order (several are checked at once): counted.
-              setJob((j) => j && { ...j, done: j.done + 1 });
+              const saved = await updateSessionCard(p.id, card.n, (c) => (sameQuad(c.quad, card.quad) ? { ...c, check: withoutLines(check), ...(more && c.result.more ? { result: { ...c.result, more } } : {}) } : c));
+              // Cards finish out of order (several are checked at once): counted, with the card, in one update.
+              startTransition(() => {
+                show(saved);
+                setJob((j) => j && { ...j, done: j.done + 1 });
+              });
             },
             () => !live() || shouldYield(photosRef.current),
             // A card deleted meanwhile, or its photo removed: passed over if not started yet.
