@@ -14,8 +14,8 @@ import { loadDetector, runDetector } from '@/features/scanner/engine/detector';
 import { free, loadOpenCv, type CV, type Mat } from '@/features/scanner/engine/opencv';
 import { CHECK_H, CHECK_W, visualCheck } from '@/features/scanner/engine/print-visual';
 import { VisualPool } from '@/features/scanner/engine/visual-pool';
-import { benchText, cropBox, detectText, loadTextModel, readBottomAgain, recognize, warmText, type TextBox } from '@/features/scanner/engine/text';
-import { loadMarksModel, readMarks } from '@/features/scanner/engine/marks';
+import { benchShapes, benchText, cropBox, detectText, loadTextModel, readBottomAgain, recognize, warmText, type TextBox } from '@/features/scanner/engine/text';
+import { benchMarks, loadMarksModel, readMarks } from '@/features/scanner/engine/marks';
 import { Mutex, ortStats } from '@/features/scanner/engine/ort';
 import { quadSize } from '@/features/scanner/geometry';
 import { CHANNEL, type CardFeatures, type DetectedCard, type EngineCall, type EngineReply, type EngineRequest, type EngineResults, type Features } from '@/features/scanner/protocol';
@@ -147,7 +147,7 @@ async function cardFeatures(req: Extract<EngineRequest, { type: 'cardFeatures' }
       c.rotate(card, turned, c.ROTATE_180);
       mats.push(card, turned);
     }
-    const feats = await featuresMany(c, mats, req.runs, req.variants);
+    const feats = await featuresMany(c, mats, req.runs, req.variants, req.batch);
     const cards: CardFeatures[] = [];
     for (let i = 0; i < req.quads.length; i++) {
       const crop = await createImageBitmap(matToImageData(c, mats[2 * i]));
@@ -224,6 +224,10 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
       const o = { runs: req.runs, widths: req.widths ?? [480, 960], lines: req.lines ?? 10, model: req.model ?? 'latin', profile: req.profile };
       return { result: req.detailId ? await withDetail(req.detailId, (d) => benchText(needCv(), d.card, o)) : await benchText(needCv(), null, o) };
     }
+    case 'benchShapes':
+      return { result: await benchShapes(needCv(), req.model, req.shapes) };
+    case 'benchMarks':
+      return { result: await withDetail(req.detailId, (d) => benchMarks(needCv(), d.card, req.runs)) };
     case 'loadTextModel': {
       needCv();
       const t0 = performance.now();
@@ -314,7 +318,7 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
  * Requests that run alone: they load, replace or time a model, or change what every run reads (benchText's profiling).
  * They wait for the requests under way (their downloads included) and hold the next ones; the others run side by side.
  */
-const EXCLUSIVE = new Set<EngineRequest['type']>(['init', 'loadModel', 'loadDetector', 'loadTextModel', 'loadMarksModel', 'warmText', 'bench', 'benchText', 'visualWorkers']);
+const EXCLUSIVE = new Set<EngineRequest['type']>(['init', 'loadModel', 'loadDetector', 'loadTextModel', 'loadMarksModel', 'warmText', 'bench', 'benchText', 'benchShapes', 'benchMarks', 'visualWorkers']);
 /** Requests that wait for nothing (the visual check runs on its workers, and uses no model). */
 const ALONGSIDE = new Set<EngineRequest['type']>(['checkPrint', 'stats']);
 

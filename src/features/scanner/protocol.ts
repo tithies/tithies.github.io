@@ -106,7 +106,7 @@ export type EngineRequest =
   | { type: 'detect'; photoId: string; options: DetectOptions }
   /** `runs`: the model runs to make (models.ts RUNS ids; all of them by default); `variants`: the vectors wanted
    * (models.ts VARIANTS ids; all of those runs' by default). */
-  | { type: 'cardFeatures'; photoId: string; quads: Quad[]; runs?: string[]; variants?: string[] }
+  | { type: 'cardFeatures'; photoId: string; quads: Quad[]; runs?: string[]; variants?: string[]; batch?: number }
   | { type: 'releasePhoto'; photoId: string }
   /** An OCR model; a recognizer comes with its characters (its inference.yml's). */
   | { type: 'loadTextModel'; name: TextModelName; bytes: ArrayBuffer; chars?: string[]; prefer?: 'webgpu' | 'wasm' }
@@ -136,7 +136,11 @@ export type EngineRequest =
   | { type: 'stats'; reset?: boolean; timeline?: boolean }
   /** Prototype tuning, from the console: the visual check's workers started again, this many (0: on the engine thread). */
   | { type: 'visualWorkers'; count: number }
-  | { type: 'benchText'; runs: number; widths?: number[]; lines?: number; model?: Exclude<TextModelName, 'det'>; detailId?: string; profile?: boolean };
+  | { type: 'benchText'; runs: number; widths?: number[]; lines?: number; model?: Exclude<TextModelName, 'det'>; detailId?: string; profile?: boolean }
+  /** Prototype tuning, from the console: a recognizer run twice at each [lines, width] (the first run compiles a new shape). */
+  | { type: 'benchShapes'; model: Exclude<TextModelName, 'det'>; shapes: [number, number][] }
+  /** Prototype tuning, from the console: the marks model on a cut-out kept by cardDetail, on WebGPU and on the CPU. */
+  | { type: 'benchMarks'; detailId: string; runs: number };
 
 export interface EngineResults {
   init: EngineInfo;
@@ -162,6 +166,8 @@ export interface EngineResults {
    * model's runs (engine/ort.ts OrtStats: the time holding the run lock is the engine's real busy time). */
   stats: { since: number; byType: Record<string, { ms: number; calls: number }>; ort: Record<string, { runs: number; heldMs: number; waitMs: number; newShapes: number; newShapeMs: number }>; timeline?: [string, number, number][] };
   benchText: { det: { run: number; post: number; boxes: number }[]; rec: Record<string, number[]>; kernels: Record<string, number> };
+  benchShapes: { n: number; w: number; first: number; second: number }[];
+  benchMarks: { gpu: number[]; cpuCreate: number; cpu: number[]; maxDiff: number; gpuOut: number[]; cpuOut: number[] };
 }
 
 export interface EngineCall {

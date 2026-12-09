@@ -73,6 +73,15 @@ function session(name: TextModel): ort.InferenceSession {
 /** The recognizers' input widths (a batch is padded to the first that holds its widest line), and lines per run. */
 export const WIDTHS = [160, 320, 480, 640, 800, 960, 1280, 1600, 2400, 3200];
 export const BATCH = 16;
+/**
+ * A batch's lines go through the recognizer at most this many columns (lines × width) a run, each still padded to the
+ * batch's width: past about 10 500 columns a run gets 3–5 times slower on the test machine's GPU (16 lines at 960 px:
+ * 2.8 s, 10 lines: 0.4 s; 10 at 1280 px: 2.5 s, 8: 0.75 s; 2026-12-09), and a line reads the same whatever the
+ * other lines of its run (the same width and pixels: the same output, bit for bit).
+ */
+export const RUN_COLUMNS = 10240;
+/** Lines per recognizer run at width W. */
+export const runLines = (W: number) => Math.max(1, Math.floor(RUN_COLUMNS / W));
 
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
@@ -277,24 +286,52 @@ export async function recognize(cv: CV, name: TextModel, crops: Mat[], batch = B
         free(r);
       }
     });
-    const feeds = { [sess.inputNames[0]]: new ort.Tensor('float32', x, [rowsIn, 3, 48, W]) };
-    let best: ArrayLike<number | bigint>;
-    let prob: ArrayLike<number>;
-    let T: number;
-    if (head) {
-      // Each time step's best class and its probability, worked out on the GPU (engine/ctc-head.ts).
-      const res = await ort.runOrt(name, () => sess, feeds, undefined, (o) => head.run({ x: o[sess.outputNames[0]] }));
-      best = res.i.data as BigInt64Array;
-      prob = res.m.data as Float32Array;
-      T = res.m.dims[1];
-    } else {
-      const res = await ort.runOrt(name, () => sess, feeds);
-      const t = res[sess.outputNames[0]];
-      const [, steps, C] = t.dims as number[];
-      ({ best, prob } = bestClasses(t.data as Float32Array, rowsIn * steps, C));
-      T = steps;
+    // The batch in runs of at most RUN_COLUMNS columns, every line at the batch's width W.
+    const per = runLines(W);
+    for (let a = 0; a < rowsIn; a += per) {
+      const n = Math.min(per, rowsIn - a);
+      const feeds = { [sess.inputNames[0]]: new ort.Tensor('float32', x.slice(a * 3 * plane, (a + n) * 3 * plane), [n, 3, 48, W]) };
+      let best: ArrayLike<number | bigint>;
+      let prob: ArrayLike<number>;
+      let T: number;
+      if (head) {
+        // Each time step's best class and its probability, worked out on the GPU (engine/ctc-head.ts).
+        const res = await ort.runOrt(name, () => sess, feeds, undefined, (o) => head.run({ x: o[sess.outputNames[0]] }));
+        best = res.i.data as BigInt64Array;
+        prob = res.m.data as Float32Array;
+        T = res.m.dims[1];
+      } else {
+        const res = await ort.runOrt(name, () => sess, feeds);
+        const t = res[sess.outputNames[0]];
+        const [, steps, C] = t.dims as number[];
+        ({ best, prob } = bestClasses(t.data as Float32Array, n * steps, C));
+        T = steps;
+      }
+      for (let k = 0; k < n; k++) out[idx[a + k]] = decodeBest(best, prob, k, T, chars);
     }
-    idx.forEach((i, k) => (out[i] = decodeBest(best, prob, k, T, chars)));
+  }
+  return out;
+}
+
+/**
+ * Times a recognizer on blank lines at each [lines, width] shape, twice (developer tuning, from the console): on WebGPU
+ * the first run of a new shape compiles its shaders, so first − second is what the shape's first use costs.
+ */
+export async function benchShapes(cv: CV, model: Exclude<TextModel, 'det'>, shapes: readonly [number, number][]): Promise<{ n: number; w: number; first: number; second: number }[]> {
+  const out: { n: number; w: number; first: number; second: number }[] = [];
+  for (const [n, w] of shapes) {
+    const crops = Array.from({ length: n }, () => new cv.Mat(48, w, cv.CV_8UC4, new cv.Scalar(255, 255, 255, 255)));
+    try {
+      const times: number[] = [];
+      for (let i = 0; i < 2; i++) {
+        const t = performance.now();
+        await recognize(cv, model, crops);
+        times.push(Math.round(performance.now() - t));
+      }
+      out.push({ n, w, first: times[0], second: times[1] });
+    } finally {
+      free(...crops);
+    }
   }
   return out;
 }

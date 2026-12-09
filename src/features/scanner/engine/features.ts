@@ -153,7 +153,7 @@ function fillInput(cv: CV, card: Mat, mode: ModelRun['mode'], data: Float32Array
  * batches of BATCH pictures. When every variant wanted is a CLS one and the model has `pooler_output`, only that output
  * is fetched: the patch tokens (`last_hidden_state`, 16 × 257 × 384 floats a batch) stay on the GPU.
  */
-export async function featuresMany(cv: CV, cards: Mat[], runs?: readonly string[], variants?: readonly string[]): Promise<Features[]> {
+export async function featuresMany(cv: CV, cards: Mat[], runs?: readonly string[], variants?: readonly string[], batch = BATCH): Promise<Features[]> {
   if (!session) throw new Error('The model is not loaded');
   const s = session;
   const made = runs ? RUNS.filter((r) => runs.includes(r.id)) : RUNS;
@@ -162,8 +162,8 @@ export async function featuresMany(cv: CV, cards: Mat[], runs?: readonly string[
   const jobs = cards.flatMap((_, ci) => made.map((run) => ({ ci, run })));
   const vectors = cards.map((): Record<string, Float32Array> => ({}));
   const times: string[] = [];
-  for (let i = 0; i < jobs.length; i += BATCH) {
-    const chunk = jobs.slice(i, i + BATCH);
+  for (let i = 0; i < jobs.length; i += batch) {
+    const chunk = jobs.slice(i, i + batch);
     let clock = performance.now();
     const data = new Float32Array(chunk.length * 3 * PLANE);
     chunk.forEach((j, slot) => fillInput(cv, cards[j.ci], j.run.mode, data, slot));

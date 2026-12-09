@@ -22,12 +22,15 @@ const STD = [0.229, 0.224, 0.225];
 const NORM = normTable((v, c) => (v - MEAN[c]) / STD[c]);
 
 let session: { s: ort.InferenceSession; backend: 'webgpu' | 'wasm' } | null = null;
+/** The model's file, for benchMarks's CPU session. */
+let modelBytes: Uint8Array | null = null;
 
 export const hasMarksModel = () => !!session;
 
 export async function loadMarksModel(bytes: ArrayBuffer, prefer: 'webgpu' | 'wasm' = 'webgpu'): Promise<'webgpu' | 'wasm'> {
   await session?.s.release();
   session = null;
+  modelBytes = new Uint8Array(bytes.slice(0));
   const tries: ('webgpu' | 'wasm')[] = prefer === 'webgpu' && 'gpu' in navigator ? ['webgpu', 'wasm'] : ['wasm'];
   let lastError: unknown;
   for (const ep of tries) {
@@ -61,6 +64,51 @@ function rgbTensor(rgb: Mat, x0 = 0, y0 = 0, w: number = rgb.cols, h: number = r
     }
   }
   return new ort.Tensor('float32', t, [1, 3, h, w]);
+}
+
+/** The model's two inputs for a cut-out (RGBA, 672 × 936). */
+function marksInputs(cv: CV, card: Mat): { card: ort.Tensor; corner: ort.Tensor } {
+  const rgb = new cv.Mat();
+  const small = new cv.Mat();
+  try {
+    cv.cvtColor(card, rgb, cv.COLOR_RGBA2RGB);
+    cv.resize(rgb, small, new cv.Size(CARD_W, CARD_H), 0, 0, cv.INTER_AREA);
+    return { card: rgbTensor(small), corner: rgbTensor(rgb, ...CORNER) };
+  } finally {
+    free(rgb, small);
+  }
+}
+
+/**
+ * Times the marks model on a cut-out (developer tuning, from the console): `runs` runs on its own session (WebGPU), then
+ * on a CPU (WASM) session made for it, and the largest difference between their outputs.
+ */
+export async function benchMarks(cv: CV, card: Mat, runs: number): Promise<{ gpu: number[]; cpuCreate: number; cpu: number[]; maxDiff: number; gpuOut: number[]; cpuOut: number[] }> {
+  if (!session || !modelBytes) throw new Error('The marks model is not loaded');
+  const s = session.s;
+  const flat = (o: Record<string, ort.Output>) => [...(o.flags.data as Float32Array), ...(o.line.data as Float32Array)];
+  const gpu: number[] = [];
+  let gpuOut: number[] = [];
+  for (let i = 0; i < runs; i++) {
+    const t = performance.now();
+    gpuOut = flat(await ort.runOrt('marks', () => s, marksInputs(cv, card)));
+    gpu.push(Math.round(performance.now() - t));
+  }
+  let t = performance.now();
+  const c = await ort.InferenceSession.create(modelBytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all', logSeverityLevel: 3 });
+  const cpuCreate = Math.round(performance.now() - t);
+  const cpu: number[] = [];
+  let cpuOut: number[] = [];
+  try {
+    for (let i = 0; i < runs; i++) {
+      t = performance.now();
+      cpuOut = flat(await ort.runOrt('marks-cpu', () => c, marksInputs(cv, card)));
+      cpu.push(Math.round(performance.now() - t));
+    }
+  } finally {
+    await c.release();
+  }
+  return { gpu, cpuCreate, cpu, maxDiff: Math.max(...gpuOut.map((v, i) => Math.abs(v - cpuOut[i]))), gpuOut, cpuOut };
 }
 
 /** The marks read on a cut-out (RGBA, 672 × 936). */
