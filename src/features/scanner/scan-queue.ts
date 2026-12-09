@@ -30,10 +30,15 @@ export const checkVersion = (years: boolean, marks: number) => (years ? CHECK_NO
 let recheck = { marks: false, target: 0 };
 /** The marks model is installed (the Scanner page says so as it opens): checks made before it are read again once;
  * and with `years` (the open index has the prints' years), checks made before those too, and before the installed marks
- * model (`marks`, its version). */
-export function setMarksRecheck(on: boolean, years = false, marks = 1) {
+ * model (`marks`, its version). Returns recheckKey(). */
+export function setMarksRecheck(on: boolean, years = false, marks = 1): number {
   recheck = { marks: on, target: on ? checkVersion(years, marks) : 0 };
+  return recheck.target;
 }
+
+/** What needsCheck reads again (0: nothing): a card's status cached for one key is redone for another (scan-export.ts
+ * cardStatus, scan-progress.ts photoSummary), and the page's parts showing statuses render again when it changes. */
+export const recheckKey = (): number => recheck.target;
 
 /** The user corrected the card (cardStatus's 'user'): its check stays as it is. */
 const corrected = (c: StoredCard) => !!(c.edit?.print || c.edit?.lang || c.edit?.finish);

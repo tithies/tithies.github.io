@@ -328,7 +328,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const yearOf = useMemo(() => printField(rt.printIndex?.prints, 'year'), [rt.printIndex]);
   // With the marks model installed, cards checked before it are read again once, and before the prints' years too
   // (scan-queue.ts needsCheck).
-  setMarksRecheck(checkable && !!rt.textModels?.hasMarks, !!yearOf, rt.textModels?.marksVersion ?? 1);
+  const recheck = setMarksRecheck(checkable && !!rt.textModels?.hasMarks, !!yearOf, rt.textModels?.marksVersion ?? 1);
   const checkOpts = useMemo(() => (rt.textModels ? { models: rt.textModels, prints: true, language: true, marksOf, yearOf } : null), [rt.textModels, marksOf, yearOf]);
 
   // The installed detector: photos found with another (an older one) are found again once.
@@ -508,8 +508,14 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   // Cards to review, in photo order: "Next to review" goes through them.
   const listedCards = useMemo(() => (photos ?? []).flatMap((p) => p.cards.map((c) => ({ p, c }))), [photos]);
   const statusOf = (c: StoredCard) => cardStatus(c, { checking: checkable });
-  const toReview = listedCards.filter(({ c }) => !c.sentAt && (statusOf(c) === 'review' || statusOf(c) === 'unknown'));
-  const pending = listedCards.filter(({ c }) => statusOf(c) === 'pending').length;
+  const { toReview, pending } = useMemo(() => {
+    const status = (c: StoredCard) => cardStatus(c, { checking: checkable });
+    return {
+      toReview: listedCards.filter(({ c }) => !c.sentAt && (status(c) === 'review' || status(c) === 'unknown')),
+      pending: listedCards.filter(({ c }) => status(c) === 'pending').length,
+    };
+    // `recheck`: the statuses depend on it (cardStatus reads it).
+  }, [listedCards, checkable, recheck]); // eslint-disable-line react-hooks/exhaustive-deps
   const nextToReview = () => {
     if (!toReview.length) return;
     const at = toReview.findIndex(({ p, c }) => p.id === shownId && selected !== null && c.n === selected);
@@ -611,7 +617,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
 
   // The work left (scan-progress.ts): the progress bar, the menu's "Running" entry (scan-activity.ts), and closing
   // the Scanner once idle away.
-  const counts = useMemo(() => scanCounts(photos ?? [], checkable), [photos, checkable]);
+  const counts = useMemo(() => scanCounts(photos ?? [], checkable), [photos, checkable, recheck]); // eslint-disable-line react-hooks/exhaustive-deps
   const { toName, toCheck } = counts;
   const canRun = rt.state === 'starting' || rt.state === 'loading' || rt.state === 'ready';
   const toRefind = useMemo(() => (photos ?? []).filter((p) => needsRefind(p, detector)).length, [photos, detector]);

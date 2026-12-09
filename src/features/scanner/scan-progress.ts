@@ -4,7 +4,7 @@
  * photo, then reading their prints and languages, card by card.
  */
 import { cardStatus } from './scan-export';
-import { needsCheck } from './scan-queue';
+import { needsCheck, recheckKey } from './scan-queue';
 import type { StoredPhoto } from './scan-session';
 
 /**
@@ -26,8 +26,37 @@ export interface PhotoSummary {
   pending: number;
 }
 
+/**
+ * Each photo's summary and its cards read, by the options and recheckKey(): the page asks for every photo's on every
+ * render. A stored photo never changes in place (a change makes a new object), so they hold for their key. The same
+ * summary object comes back, so a photo's thumbnail can skip drawing again.
+ */
+const summaries = new WeakMap<StoredPhoto, Map<string, PhotoSummary>>();
+const checkedOf = new WeakMap<StoredPhoto, { key: number; n: number }>();
+
 /** `checking`: the scan reads its cards; `finding` / `reading`: this photo is being worked on now. */
 export function photoSummary(p: StoredPhoto, opts: { checking: boolean; finding?: boolean; reading?: boolean }): PhotoSummary {
+  const key = `${+opts.checking}${+!!opts.finding}${+!!opts.reading}:${recheckKey()}`;
+  let byKey = summaries.get(p);
+  const known = byKey?.get(key);
+  if (known) return known;
+  const s = summarize(p, opts);
+  if (!byKey) summaries.set(p, (byKey = new Map()));
+  byKey.set(key, s);
+  return s;
+}
+
+/** A photo's cards read (a card read again, the marks in 2026-12, has a check already: it counts once read again). */
+function cardsChecked(p: StoredPhoto): number {
+  const key = recheckKey();
+  const known = checkedOf.get(p);
+  if (known?.key === key) return known.n;
+  const n = p.cards.filter((c) => !!c.check && !needsCheck(c)).length;
+  checkedOf.set(p, { key, n });
+  return n;
+}
+
+function summarize(p: StoredPhoto, opts: { checking: boolean; finding?: boolean; reading?: boolean }): PhotoSummary {
   const { cards } = p;
   const open = cards.filter((c) => !c.sentAt);
   const pending = opts.checking ? open.filter(needsCheck).length : 0;
@@ -65,8 +94,7 @@ export function scanCounts(photos: readonly StoredPhoto[], checking: boolean) {
     toName: photos.filter((p) => p.status === 'queued').length,
     named: named.length,
     toCheck: states.reduce((n, s) => n + s.pending, 0),
-    // A card read again (the marks, 2026-12) has a check already: it counts once read again.
-    checked: photos.reduce((n, p) => n + p.cards.filter((c) => !!c.check && !needsCheck(c)).length, 0),
+    checked: photos.reduce((n, p) => n + cardsChecked(p), 0),
     /** Photos with cards still to read, and those fully read (cards found, none left to read). */
     toRead: states.filter((s) => s.pending > 0).length,
     read: states.filter((s) => s.cards > 0 && s.pending === 0).length,

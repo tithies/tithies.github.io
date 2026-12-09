@@ -10,7 +10,7 @@ import { nameFirst } from './name-check';
 import { confidence, type CardMatch, type Confidence, type MethodResult } from './pipeline';
 import { candidates, finishOf, MARK, printed, shows, type FinishHow, type PrintDecision, type PrintHow } from './print-check';
 import type { PrintInfo } from './reference';
-import { needsCheck } from './scan-queue';
+import { needsCheck, recheckKey } from './scan-queue';
 import type { LangPrint, StoredCard, StoredPhoto } from './scan-session';
 
 /** The finishes bitmask of the every-print index (index-file.ts): 1 non-foil, 2 foil, 4 etched (8 glossy is a kind of non-foil). */
@@ -122,12 +122,25 @@ export function finishDoubt(c: StoredCard): 'unread' | null {
   return r && r.finish === null ? 'unread' : null;
 }
 
+/** sameArtPrints by search answer, then by the name's pick: a card's status asks for it several times, on every render. */
+const sameArt = new WeakMap<MethodResult, Map<number | undefined, readonly number[]>>();
+const NONE: readonly number[] = [];
+
 /** The prints the check decides between: the same name and artwork among the search's top 20 (indices into `more`),
- * the name read on the card when the check read another one. */
-export function sameArtPrints(c: StoredCard): number[] {
-  if (!c.result.more) return [];
-  const { hits, orig } = nameFirst(c.result.more, c.check?.name?.pick);
-  return candidates(hits).map((i) => orig[i]);
+ * the name read on the card when the check read another one. Worked out once per search answer and name read: the
+ * list is shared, never to be changed. */
+export function sameArtPrints(c: StoredCard): readonly number[] {
+  const more = c.result.more;
+  if (!more) return NONE;
+  const pick = c.check?.name?.pick;
+  let byPick = sameArt.get(c.result);
+  const known = byPick?.get(pick);
+  if (known) return known;
+  const { hits, orig } = nameFirst(more, pick);
+  const out = candidates(hits).map((i) => orig[i]);
+  if (!byPick) sameArt.set(c.result, (byPick = new Map()));
+  byPick.set(pick, out);
+  return out;
 }
 
 /** A print and face, for comparing picks. */
@@ -278,9 +291,26 @@ export function nameConfidence(r: MethodResult): Confidence {
  */
 export type CardStatus = 'user' | 'pending' | 'sure' | 'review' | 'unknown';
 
+/**
+ * Each card's status by its options (0 without the check, else 1 + recheckKey()): the page asks for every card's on
+ * every render. A stored card never changes in place (a change makes a new object), so its status holds for its key.
+ */
+const statuses = new WeakMap<StoredCard, Map<number, CardStatus>>();
+
 export function cardStatus(c: StoredCard, opts: { checking?: boolean } = {}): CardStatus {
+  const key = opts.checking ? 1 + recheckKey() : 0;
+  let byKey = statuses.get(c);
+  const known = byKey?.get(key);
+  if (known) return known;
+  const status = statusOf(c, !!opts.checking);
+  if (!byKey) statuses.set(c, (byKey = new Map()));
+  byKey.set(key, status);
+  return status;
+}
+
+function statusOf(c: StoredCard, checking: boolean): CardStatus {
   if (c.edit?.print || c.edit?.lang || c.edit?.finish) return 'user';
-  if (opts.checking && needsCheck(c)) return 'pending';
+  if (checking && needsCheck(c)) return 'pending';
   const name = nameStatus(c);
   if (name !== 'sure') return name;
   if (!printSure(c)) return 'review';

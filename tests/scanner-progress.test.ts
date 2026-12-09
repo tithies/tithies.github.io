@@ -1,5 +1,7 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { FIND_WEIGHT, photoSummary, scanProgress } from '@/features/scanner/scan-progress';
+import { cardStatus } from '@/features/scanner/scan-export';
+import { FIND_WEIGHT, photoSummary, scanCounts, scanProgress } from '@/features/scanner/scan-progress';
+import { recheckKey, setMarksRecheck } from '@/features/scanner/scan-queue';
 import type { StoredCard, StoredPhoto } from '@/features/scanner/scan-session';
 
 const quad = [
@@ -38,6 +40,27 @@ describe('scanner photo states', () => {
     expect(state(photo('a', { cards: [card(1, { sentAt: 5 }), card(2, { sentAt: 5, result: result(0.5) })] }))).toBe('sent');
     // Some sent, the rest to review: to review.
     expect(state(photo('a', { cards: [card(1, { sentAt: 5 }), card(2, { result: result(0.5) })] }))).toBe('review');
+  });
+
+  it('gives the same summary for the same photo, worked out again when what is read again changes', () => {
+    const old = { check: { print: { pick: 0, how: 'only print' as const }, ms: 1, times: {}, v: 3 } };
+    const p = photo('a', { cards: [card(1, old), card(2)] });
+    const s = photoSummary(p, { checking: true });
+    expect(photoSummary(p, { checking: true })).toBe(s);
+    expect(photoSummary(p, { checking: true, reading: true })).not.toBe(s);
+    // The marks model installed: checks made before it (v 3) are read again once.
+    try {
+      setMarksRecheck(true, true, 1);
+      expect(recheckKey()).toBe(4);
+      expect(photoSummary(p, { checking: true })).toMatchObject({ pending: 2 });
+      expect(cardStatus(p.cards[0], { checking: true })).toBe('pending');
+      expect(scanCounts([p], true)).toMatchObject({ checked: 0, toCheck: 2 });
+    } finally {
+      setMarksRecheck(false);
+    }
+    expect(photoSummary(p, { checking: true })).toBe(s);
+    expect(cardStatus(p.cards[0], { checking: true })).toBe('sure');
+    expect(scanCounts([p], true)).toMatchObject({ checked: 2, toCheck: 0 });
   });
 });
 
