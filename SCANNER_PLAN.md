@@ -64,13 +64,18 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is released, at `da
 
 Each changes results, so each is measured in the trainer (`verify prints`) and built with the user's go.
 
-**Where it stands:** with detector v5 and marks v2, 25 of 168 same-art cards are still to review on the test photos (16 of them right), and 27 of 188 on the train photos.
+**Where it stands:** with detector v5 and marks v3, 27 of 168 same-art cards are still to review on the test photos (18 of them right), and 27 of 188 on the train photos.
 
-- **The marks, after v2:**
-  - **pale borderless cards:** the user's pasted Abundant Harvest (STA #111 JA) reads • 0.70 on its ★ (v1: ★ 0.96). It stays unread, not wrong;
-  - **small, soft ★s:** Vandalblast CMM #646 at 1,125 px reads • 0.97 on v5's outline, ★ on most nudged ones. It's the one finish shown wrong among the test photos;
+**Thresholds to revisit with more photos** (the rules review of 2026-12-09, v5 + marks v3, 356 same-art cards): every rule still holds (no wrong pick from any of them), and three look stricter than today's results need. Each would make more cards green with none wrong here, but on small samples:
+- the picture alone sure from a 0.40 lead (the user's choice): 0.30 would add 7, the biggest wrong lead being 0.11;
+- the search's own lead 0.15: 0.10 would add 5 (wrong leads 0.001);
+- a number read trusted from 400 px: 350 would add 5 (0 wrong of 5).
+
+- **The marks, after v3** (2026-12-09):
+  - **pale borderless cards:** the user's pasted Abundant Harvest (STA #111 JA) reads ★ 0.87 with v3 (v2: • 0.70), under the bar: unread. The text reader rarely reads a ★ on clean pictures (37 of 696), so few such pictures get a ★ label in training;
+  - **borderline ★/•:** Vandalblast's soft ★ (• 0.925 on v5's outline) and Xantcha's • on a macro photo (★ 0.917) are unread under the 0.95 bar, not wrong; a model sure of them would read them;
   - **other stamps** (store, event, "Love your LGS": Ranger Class's in-store PAFR #202a) and foil treatments (halo, surge, galaxy) of the same collector line.
-- **The finish's orange:** with marks v2 and "no shooting star", 10 of 254 test cards (4 %) have an unread finish, down from 13–18 %. Most of them are covered corners and small cards.
+- **The finish's orange:** with marks v3, the 0.95 bar and "no shooting star", 14 of 254 test cards (6 %) have an unread finish, down from 13–18 %: covered corners, small cards, and ★/• reads between 0.9 and 0.95.
 - **The bottom line's tiniest text** (Fog's "172/249" on the 2003 frame's pebbled border): B2, a reader trained on collector lines (Scryfall's bands "photographed", labels from the clean scans), if wanted. Its own plan.
 - **A print read beyond the 20 closest:** Path of Ancestry's print (CMM #423) isn't among them (lands have dozens of same-art prints). A set code and number read could take any print of that name.
 - **Small cards** (under about 450 px): their bottom line is misread or unreadable and the pictures are too close; they show orange.

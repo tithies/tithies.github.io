@@ -6,7 +6,7 @@
 
 ---
 
-## 1. Where it stands (2026-12-08)
+## 1. Where it stands (2026-12-09)
 
 **Built** (on master, released):
 - **The Scanner page** (`dashboard.html#/collection/scanner`; hidden from the menu for now, by the user's choice: one line in `Layout.tsx`'s NAV puts it back):
@@ -20,21 +20,21 @@
   - **the detector** (`card-detector.onnx`, v5) finds the cards' corners;
   - **the recognizer** (`card-recognizer.onnx`, v2, a fine-tuned DINOv2-small) names them against every print (about 105,000 pictures);
   - **PaddlePaddle's PP-OCRv5 models** read the card's text;
-  - **the marks model** (`card-marks.onnx`, v2) reads promo stamps, date stamps, serial numbers, The List's icon, the ★ or •, the shooting star, and whether the bottom corner is in view.
+  - **the marks model** (`card-marks.onnx`, v3) reads promo stamps, date stamps, serial numbers, The List's icon, the ★ or •, the shooting star, and whether the bottom corner is in view.
 - **The check** (section 2):
   - the name read on the card when the picture isn't sure;
   - the print among same-art reprints (bottom line, year, marks, picture), shown as sure only when it can be trusted;
   - the finish from the marks;
   - the language from the card's own text.
 
-**Measured on every labelled photo** (`python -m trainer verify prints`, detector v5 and marks v2, 2026-12-08). The test split holds 56 photos: 14 of promo, List and foil cards (`test-marks`) and 8 close-ups among them. The train split's cards were in marks v2's training.
+**Measured on every labelled photo** (`python -m trainer verify prints`, detector v5 and marks v3, the ★/• bar at 0.95, 2026-12-09). The test split holds 56 photos: 14 of promo, List and foil cards (`test-marks`) and 8 close-ups among them. The train split's cards were in the marks model's training.
 
 | | Test (255 cards) | Train (336 cards) |
 |---|---|---|
 | Prints right: search alone → full check | 190 → **243** (95.3 %) | 272 → **324** (96.4 %) |
 | Names right | 250 → 251 | 330 → 331 |
-| Cards with same-art prints shown sure (green) | 143 of 168, none wrong | 161 of 188, none wrong |
-| Finish, against the labelled ones | 237 right, 15 unread, 2 wrong (of 254) | 315 right, 18 unread, 2 wrong (of 335) |
+| Cards with same-art prints shown sure (green) | 141 of 168, none wrong | 161 of 188, none wrong |
+| Finish, against the labelled ones | 239 right, 14 unread, 1 wrong (of 254) | 327 right, 6 unread, 2 wrong (of 335) |
 
 - **Pictures that are only the card** (`evaluate pictures`: 150 Scryfall pictures, and the user's pasted Abundant Harvest):
   - edge to edge, 120 of 151 found within IoU 0.9, corners 2.9 % off;
@@ -51,7 +51,7 @@
     - pictures too alike (Suffer the Past C21 against M3C);
     - a special foil (Codsworth's surge foil, PIP #894);
   - **another artwork's print:** on small or mostly covered cards, the search can take another artwork of the same name (Static Snare at 410 px, Geistlight Snare at 375 px). That print has no twins, so only the name's certainty colours it;
-  - **finish:** Vandalblast CMM #646 at 1,125 px, its small ★ read as • (0.97) on v5's outline.
+  - **finish:** no ★ or • read wrong; the wrong finishes come from the print (Codsworth's surge foil, Green Sun's Twilight, Autarch Mammoth at 333 px).
 - **Index formats:** int8-384 gives exactly the f32 numbers (int8-256 loses 4 prints).
 
 **Languages:**
@@ -124,7 +124,7 @@
        - a mark counts only when a print left carries it;
        - seen (≥ 0.9) keeps the prints carrying it (and promos whose mark isn't known); absent (≤ 0.1) drops them;
        - The List's icon counts as absent only when a set code was read (a covered corner reads as "no icon", and v2 misses some icons outright);
-       - the ★ or • counts only between prints that all have the modern line, when the corner is seen: with marks v2 by its own "seen" (≥ 0.9, `cornerSeen`), with v1 when the line's number or set code was read (a finger once read as a ★ at 0.97);
+       - the ★ or • counts at 0.95 or more (`LINE_SURE`; 0.9 until marks v3, whose two wrong reads were at 0.917 and 0.925), only between prints that all have the modern line, when the corner is seen: with marks v2 by its own "seen" (≥ 0.9, `cornerSeen`), with v1 when the line's number or set code was read (a finger once read as a ★ at 0.97);
        - the shooting star counts only when seen;
      - **the outcome:** one print left gives "marked" or "read + marked" (sure); several go to the picture check among them; a mark that would drop every print is ignored and the card is orange ("marks");
      - **skipped** when it can't matter (`marksMatter`): a sure name, the only print with its artwork, and that print sold in one finish or showing no foil mark (the check says `marksSkipped`).
@@ -279,21 +279,23 @@ All trained in the trainer repo, on the user's PC, versioned there (`models/vN`,
 
 **Text (OCR):** not trained here: PaddlePaddle's PP-OCRv5 mobile models (Apache-2.0), pinned with their SHA-256 in the trainer's `trainer/ocr.py`. The text detector (4.8 MB) and the Latin recognizer (8.0 MB) come with the Scanner; the Chinese–Japanese (16.5 MB), Korean (13.4 MB) and Cyrillic (8.0 MB) recognizers come on first need, with their character lists.
 
-**Marks model** (v2, 2026-12-08; the trainer's `trainer/marks.py`, README section 10): MobileNetV3-Small (torchvision, ImageNet weights, BSD) over the whole card (448 × 624) and its bottom-left corner at full size (336 × 206), pooled by mean and max. It outputs 6 flags (stamp, date, serial, list, shoot, seen) and the line (dot, star, none); 6.1 MB.
+**Marks model** (v3, 2026-12-09; the trainer's `trainer/marks.py`, README section 10): MobileNetV3-Small (torchvision, ImageNet weights, BSD) over the whole card (448 × 624) and its bottom-left corner at full size (336 × 206), pooled by mean and max. It outputs 6 flags (stamp, date, serial, list, shoot, seen) and the line (dot, star, none); 6.1 MB.
 - **Why a model, and the whole card:** marks aren't always in one place (older prerelease dates on the right, sagas, classes, serial numbers: the user's point), and twins' scans differ all over, so comparing them doesn't find the mark (on 6 twin pairs the stamp was one patch of difference among 57–89).
 - **Training data:**
   - **Scryfall's `large` pictures,** about 18,000: each marked kind, every layout and era; a regular twin of each, the hard negatives; other cards; about 1,500 borderless, inverted and extended-art prints sold in one finish. They're "photographed" at 250–1,000 px with strong colour and sharpness changes, at outlines off like the detector's (corners up to 3.5 %, scale ±3 %);
   - **the training photos' own cards,** their finishes from the user's Moxfield collection;
   - **covered corners:** a finger or another card over the collector line on 15 % of examples ("seen" 0, the line unknown);
   - **dull shooting stars:** the star area greyed on half the shooting-star examples;
+  - **v3:** soft bottom-left corners (a photo's focus falling off), pictures that are only the card, borderless and showcase prints sold in several finishes, and labels from each picture read clean (`marks relabel`: the ★/• character read by the text reader, the shooting star by the previous model), so old-frame prints sold in both finishes are taught "no star";
   - **`marks clean`** left out 65 pictures the model judged wrong in the data (renders without their stamp, foil-only scans showing a •).
-- **Measured on the test photos' 250 cards** (`verify marks`):
-  - ★/• right 237, wrong 3, unsure 10;
+- **Measured on the test photos' 250 cards** (`verify marks`, v3):
+  - ★/• right 232, wrong 1, unsure 17 (v2: 237, 3, 10); on the detector's outlines, with the 0.95 bar, no ★/• read wrong on any labelled photo;
   - shooting stars 7 of 7, none false;
   - stamps 5 of 5;
   - List icons 15 of 19 (the misses covered);
-  - "seen" under 0.9 on 8 cards, the covered ones.
-  - On the detector's outlines nudged by 0.6 %, the ★/• answer changes on 15 cards of 223 (v1: 32).
+  - "seen" under 0.9 on 8 cards, the covered ones (0.98 on a picture that is only the card, where v2 said 0.85);
+  - the CMM Forests' sky streak reads 0.09 at most as a shooting star (v2: 0.23).
+  - **Versions:** v1 (2026-12-01) learned from Scryfall pictures only; v2 (2026-12-08) added the real cards, covered corners and "seen"; v3 (2026-12-09) the soft corners, pictures and clean-picture labels.
 
 ---
 

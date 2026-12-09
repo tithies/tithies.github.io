@@ -204,7 +204,9 @@ export const MARK = { stamp: 1, date: 2, list: 4, serial: 8, other: 16, line: 32
 export const SEEN = { stamp: 0.9, date: 0.9, serial: 0.9, list: 0.9, shoot: 0.9 };
 export const ABSENT = { stamp: 0.1, date: 0.1, serial: 0.1, list: 0.1, shoot: 0.1 };
 /** The ★ or the • read on the bottom line. */
-export const LINE_SURE = 0.9;
+// 0.95 since marks v3 (2026-12-09): its two wrong reads on the labelled photos were at 0.917 and 0.925 (Xantcha's • read
+// ★ on a macro photo, Vandalblast's soft ★ read •); at 0.95 none is left, 2 right reads become unread (trainer: verify.LINE_SURE).
+export const LINE_SURE = 0.95;
 
 type Hit = CardMatch & { finishes?: number; marks?: number; year?: number };
 const marksOf = (h: CardMatch) => (h as Hit).marks ?? 0;
