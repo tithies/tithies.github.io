@@ -21,6 +21,7 @@ import {
   refindSessionPhoto,
   removeSessionPhoto,
   retrySessionPhoto,
+  saveSessionThumb,
   saveSessionPhoto,
   sessionPhotos,
   sessionPictures,
@@ -99,7 +100,7 @@ describe('scanner session store', () => {
 
   it('fails a photo and queues it again, keeping what else it has', async () => {
     await addSessionPhotos([new File(['f'], 'f.jpg')], 1, () => 'f');
-    await scannerDb.scanPhotos.update('f', { thumb: true } as Partial<StoredPhoto>);
+    await scannerDb.scanPhotos.update('f', { thumb: true });
     expect(await failSessionPhoto('f', 'no luck')).toMatchObject({ status: 'failed', error: 'no luck', thumb: true });
     const again = await retrySessionPhoto('f');
     expect(again).toMatchObject({ status: 'queued', thumb: true });
@@ -126,6 +127,20 @@ describe('scanner session store', () => {
     expect(await deleteSessionCard('gone', 1)).toBeNull();
     // Photos saved before the delete existed have no lastN: their cards' numbers count.
     expect(nextCardNumber(photo('old', 1, { cards: [card(1), card(5)] }))).toBe(6);
+  });
+
+  it('keeps a photo’s thumbnail and marks the photo, kept by its later changes; none for a photo removed', async () => {
+    await addSessionPhotos([new File(['f'], 'f.jpg')], 1, () => 'f');
+    expect(await saveSessionThumb('f', new Blob(['small']))).toMatchObject({ id: 'f', thumb: true });
+    expect(await (await sessionPictures([thumbKey('f')]))[0]!.text()).toBe('small');
+    // Named after it: still marked, its thumbnail kept.
+    const named = await nameSessionPhoto('f', { width: 1, height: 1, cards: [card(1)] }, new Map([[1, new Blob(['c'])]]));
+    expect(named?.thumb).toBe(true);
+    expect(await sessionPictures([thumbKey('f')])).not.toEqual([undefined]);
+    expect(await saveSessionThumb('gone', new Blob(['x']))).toBeNull();
+    expect(await sessionPictures([thumbKey('gone')])).toEqual([undefined]);
+    await removeSessionPhoto('f');
+    expect(await scannerDb.scanPictures.count()).toBe(0);
   });
 
   it('deletes the pictures nothing has any more, and only those', async () => {

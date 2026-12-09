@@ -17,6 +17,7 @@ import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
 import { cardStatus, langPrintOf, langPrintWanted, moxfieldIdsToFind, toExportItems, withLangPrint } from '../scan-export';
 import { findLangPrint, findMoxfieldCards } from '../lang-prints';
 import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
+import { thumbKey } from '../scan-pictures';
 import { photoSummary, scanCounts, scanProgress, type RunBase, type ScanProgress } from '../scan-progress';
 import { needsRefind, nextJob, setMarksRecheck, shouldYield, takesNewOutline, type ScanJob } from '../scan-queue';
 import {
@@ -30,11 +31,13 @@ import {
   markSessionSent,
   nameSessionPhoto,
   photoFile,
+  photoThumb,
   prunePictures,
   putSessionCard,
   refindSessionPhoto,
   removeSessionPhoto,
   retrySessionPhoto,
+  saveSessionThumb,
   sessionPhotos,
   sessionPictures,
   updateSessionCard,
@@ -314,6 +317,36 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const show = useCallback((p: StoredPhoto | null) => {
     if (p) setPhotos((ps) => ps?.map((x) => (x.id === p.id ? keepUnchanged(x, p) : x)) ?? null);
   }, []);
+
+  // Each photo's small thumbnail for the strip, made once, one at a time (the photos added, and once those of a scan
+  // made before thumbnails). One that fails isn't tried again during this visit.
+  const thumbs = useRef({ busy: false, tried: new Set<string>() });
+  const [thumbTurn, setThumbTurn] = useState(0);
+  useEffect(() => {
+    const t = thumbs.current;
+    const p = t.busy ? undefined : photos?.find((x) => !x.thumb && !t.tried.has(x.id));
+    if (!p) return;
+    t.busy = true;
+    t.tried.add(p.id);
+    const my = gen.current;
+    void (async () => {
+      try {
+        const file = await photoFile(p.id);
+        if (!file || gen.current !== my) return;
+        const blob = await photoThumb(file);
+        const saved = gen.current === my ? await saveSessionThumb(p.id, blob) : null;
+        if (saved && gen.current === my) {
+          pictures.put(thumbKey(p.id), blob);
+          show(saved);
+        }
+      } catch (e) {
+        console.error('Scanner: making a photo’s thumbnail', e);
+      } finally {
+        t.busy = false;
+        setThumbTurn((k) => k + 1);
+      }
+    })();
+  }, [photos, thumbTurn, pictures, show]);
   const editCard = useCallback((photoId: string, n: number, change: (c: StoredCard) => StoredCard) => void updateSessionCard(photoId, n, change).then(show), [show]);
   /** A card deleted (not a card, or found twice): gone from the photo and the list, its number not given again. */
   const deleteCard = (photoId: string, n: number) => {

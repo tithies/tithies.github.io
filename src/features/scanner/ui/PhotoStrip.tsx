@@ -2,6 +2,7 @@ import { ActionIcon, Badge, Box, Card, Group, Image, Loader, Stack, Text, ThemeI
 import { IconAlertTriangle, IconCheck, IconHourglass, IconPhotoOff, IconRefresh, IconSend, IconTrash, IconX } from '@tabler/icons-react';
 import { memo, type ReactNode } from 'react';
 import type { PhotoState, PhotoSummary } from '../scan-progress';
+import { thumbKey } from '../scan-pictures';
 import type { StoredPhoto } from '../scan-session';
 import { usePicture } from './pictures';
 
@@ -87,7 +88,8 @@ interface PhotoThumbProps {
  * handlers stay the same.
  */
 const PhotoThumb = memo(function PhotoThumb({ p, sum, shown, onShow, onRetry, onRemove }: PhotoThumbProps) {
-  const src = usePicture(p.id);
+  // Its small thumbnail once made (never the full photo: decoding them all for the strip held the page's frames).
+  const src = usePicture(p.thumb ? thumbKey(p.id) : null);
   const look = PHOTO_LOOK[sum.state];
   const line = sum.state === 'review' ? `${sum.review} to review` : sum.state === 'toRead' || sum.state === 'reading' ? `${sum.pending} to read` : sum.state === 'sure' ? 'all sure' : sum.state === 'sent' ? 'all added' : null;
   return (
@@ -106,7 +108,11 @@ const PhotoThumb = memo(function PhotoThumb({ p, sum, shown, onShow, onRetry, on
       >
         <Stack gap={2} align="center">
           <Box pos="relative">
-            <Image src={src} h={64} w={86} fit="cover" radius={3} alt={p.name} decoding="async" />
+            {src ? (
+              <Image src={src} h={64} w={86} fit="cover" radius={3} alt={p.name} decoding="async" />
+            ) : (
+              <Box w={86} h={64} bg="var(--mantine-color-default-hover)" role="img" aria-label={p.name} style={{ borderRadius: 3 }} />
+            )}
             <PhotoStateIcon state={sum.state} />
           </Box>
           <Group gap={4}>

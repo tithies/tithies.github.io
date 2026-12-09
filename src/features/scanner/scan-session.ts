@@ -76,6 +76,8 @@ export interface StoredPhoto {
   cards: StoredCard[];
   /** The highest card number it has had: a deleted card's number isn't given again (absent before 2026-12-01). */
   lastN?: number;
+  /** Its small thumbnail is made (kept under thumbKey; absent before 2026-12-09, and until the page makes it). */
+  thumb?: true;
   /** The detector its cards were found with (its file's SHA-256; absent before 2026-12-07): a newer one finds them
    * again once (scan-queue.ts needsRefind). */
   detector?: string;
@@ -347,6 +349,43 @@ export async function measureScannerSession(): Promise<{ photos: number; cards: 
     bytes += x.blob.size;
   });
   return { photos, cards, bytes };
+}
+
+/** A photo's thumbnail made (photoThumb), kept under thumbKey: returns the photo as saved, marked `thumb`, or null when
+ * it was removed meanwhile. */
+export async function saveSessionThumb(photoId: string, blob: Blob): Promise<StoredPhoto | null> {
+  return scannerDb.transaction('rw', both(), async () => {
+    const p = await scannerDb.scanPhotos.get(photoId);
+    if (!p) return null;
+    await scannerDb.scanPictures.put({ key: thumbKey(photoId), photo: photoId, blob });
+    const next: StoredPhoto = { ...p, thumb: true };
+    await scannerDb.scanPhotos.put(next);
+    return next;
+  });
+}
+
+/** A thumbnail's least width and height: the photo strip's 86 × 64, at twice the pixels. */
+const THUMB_W = 172;
+const THUMB_H = 128;
+
+/**
+ * A photo's small thumbnail (WebP, a few KB), at least THUMB_W × THUMB_H, upright (browser only). The photo strip
+ * showed the full photos: as the shown photo changed, 21 of them were decoded again for 86 × 64 pixels (about 100 ms
+ * each, the page's frame held 1.6 s; 2026-12-09).
+ */
+export async function photoThumb(file: Blob): Promise<Blob> {
+  const opts = { imageOrientation: 'from-image', resizeQuality: 'medium' } as const;
+  // Its width first (the other side follows the photo's shape); a wide photo then by its height.
+  let bitmap = await createImageBitmap(file, { ...opts, resizeWidth: THUMB_W });
+  if (bitmap.height < THUMB_H) {
+    bitmap.close();
+    bitmap = await createImageBitmap(file, { ...opts, resizeHeight: THUMB_H });
+  }
+  try {
+    return await cropBlob(bitmap, 0.8);
+  } finally {
+    bitmap.close();
+  }
 }
 
 /** A card cut-out as a WebP Blob (browser only: OffscreenCanvas). */
