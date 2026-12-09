@@ -33,6 +33,12 @@ function mul3(a: number[], b: number[]): number[] {
 
 /** `moving` (RGBA) warped onto `ref` (RGBA), or null when ECC doesn't converge. */
 export function align(cv: CV, moving: Mat, ref: Mat): Mat | null {
+  const w = alignment(cv, moving, ref);
+  return w ? warpOnto(cv, moving, w) : null;
+}
+
+/** The homography ECC finds from `moving` (RGBA) onto `ref` (RGBA), or null when it doesn't converge. */
+export function alignment(cv: CV, moving: Mat, ref: Mat): number[] | null {
   let w = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   const gRef = gray(cv, ref);
   const gMov = gray(cv, moving);
@@ -60,6 +66,11 @@ export function align(cv: CV, moving: Mat, ref: Mat): Mat | null {
   } finally {
     free(gRef, gMov);
   }
+  return w;
+}
+
+/** `moving` (RGBA) warped by the homography `w` (alignment's) at the check's size. */
+export function warpOnto(cv: CV, moving: Mat, w: number[]): Mat {
   const m = cv.matFromArray(3, 3, cv.CV_32F, w);
   const out = new cv.Mat();
   try {
@@ -145,7 +156,20 @@ export function cardOnto(cv: CV, card: Mat, pic: Mat): { photo: Mat; ncc: Mat } 
  * `photoA` and `nccA` are picture A's from cardOnto. Null when the pictures don't differ there.
  */
 export function comparePair(cv: CV, picA: Mat, picB: Mat, photoA: Mat, nccA: Mat, diff = 0.08): [number, number, number] | null {
-  const pbOnA = align(cv, picB, picA) ?? picB.clone();
+  return comparePairWith(cv, picA, picB, photoA, nccA, diff).scores;
+}
+
+/**
+ * comparePair, given picture B's alignment onto picture A when known (`known`: alignment's result for that pair,
+ * null when it didn't converge; it depends on the two pictures only), and returning it for the next card with them.
+ */
+export function comparePairWith(cv: CV, picA: Mat, picB: Mat, photoA: Mat, nccA: Mat, diff = 0.08, known?: number[] | null): { scores: [number, number, number] | null; alignment: number[] | null } {
+  const w = known === undefined ? alignment(cv, picB, picA) : known;
+  return { scores: scorePair(cv, picA, w ? warpOnto(cv, picB, w) : picB.clone(), photoA, nccA, diff), alignment: w };
+}
+
+/** comparePair's scores with picture B already aligned onto A (`pbOnA`, freed here). */
+function scorePair(cv: CV, picA: Mat, pbOnA: Mat, photoA: Mat, nccA: Mat, diff: number): [number, number, number] | null {
   const ga = gray(cv, picA);
   const gb = gray(cv, pbOnA);
   const d = new cv.Mat();

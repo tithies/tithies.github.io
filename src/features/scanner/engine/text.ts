@@ -10,6 +10,8 @@
  *   width compiles new shaders); greedy CTC decoding (0 = blank).
  */
 import * as ort from './ort';
+import { bestClasses, ctcHeadModel, decodeBest } from './ctc-head';
+import { normTable } from './norm-table';
 import { free, type CV, type Mat } from './opencv';
 
 export type TextModel = 'det' | 'latin' | 'main' | 'korean' | 'cyrillic';
@@ -25,14 +27,21 @@ export interface TextLine {
   conf: number;
 }
 
-const sessions = new Map<TextModel, { s: ort.InferenceSession; backend: 'webgpu' | 'wasm' }>();
+/** Each model's session; a recognizer with a large alphabet has its decoding head (engine/ctc-head.ts) on WebGPU. */
+const sessions = new Map<TextModel, { s: ort.InferenceSession; backend: 'webgpu' | 'wasm'; head?: ort.InferenceSession }>();
+
+/** The recognizers decoded on the GPU, each with its head's keepDims (two heads must differ: engine/ctc-head.ts). The
+ * Latin and Cyrillic ones (838 and 852 characters, a few MB a batch) are decoded here. */
+const HEADS: Partial<Record<TextModel, 0 | 1>> = { main: 0, korean: 1 };
 const dictionaries = new Map<TextModel, string[]>();
 
 export const hasTextModel = (m: TextModel) => sessions.has(m);
 
 /** A recognizer's characters as its inference.yml lists them: CTC's blank comes first, a space last. */
 export async function loadTextModel(name: TextModel, bytes: ArrayBuffer, chars?: string[], prefer: 'webgpu' | 'wasm' = 'webgpu'): Promise<'webgpu' | 'wasm'> {
-  await sessions.get(name)?.s.release();
+  const old = sessions.get(name);
+  await old?.s.release();
+  await old?.head?.release();
   sessions.delete(name);
   if (name !== 'det') {
     if (!chars?.length) throw new Error(`No characters for the ${name} recognizer`);
@@ -43,8 +52,10 @@ export async function loadTextModel(name: TextModel, bytes: ArrayBuffer, chars?:
   for (const ep of tries) {
     try {
       // logSeverityLevel 3: the converted models' notices about unused weights are not errors.
-      const s = await ort.InferenceSession.create(new Uint8Array(bytes), { executionProviders: [ep], graphOptimizationLevel: 'all', logSeverityLevel: 3 });
-      sessions.set(name, { s, backend: ep });
+      const s = await ort.InferenceSession.create(new Uint8Array(bytes), { executionProviders: [ep], graphOptimizationLevel: 'all', logSeverityLevel: 3, ...ort.GPU_OUTPUTS(ep) });
+      const keep = HEADS[name];
+      const head = ep === 'webgpu' && keep !== undefined ? await ort.InferenceSession.create(ctcHeadModel(keep), { executionProviders: [ep], ...ort.GPU_OUTPUTS(ep) }) : undefined;
+      sessions.set(name, { s, backend: ep, ...(head ? { head } : {}) });
       return ep;
     } catch (e) {
       lastError = e;
@@ -65,9 +76,13 @@ export const BATCH = 16;
 
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
+/** The detector's normalization (ImageNet's) and the recognizers' ((x − 0.5) / 0.5), by channel 0 blue, 1 green, 2 red. */
+const DET_NORM = normTable((v, c) => (v - MEAN[c]) / STD[c]);
+const REC_NORM = normTable((v) => (v - 0.5) / 0.5);
 
-/** An RGBA Mat as a 1 × 3 × H × W float tensor in B, G, R order (the models were trained on BGR). */
-function bgrTensor(rgba: Mat, norm: (v: number, c: number) => number, out?: Float32Array, offset = 0, width = rgba.cols): Float32Array {
+/** An RGBA Mat as a 1 × 3 × H × W float tensor in B, G, R order (the models were trained on BGR), normalized by `norm`
+ * (a normTable). */
+function bgrTensor(rgba: Mat, norm: Float32Array, out?: Float32Array, offset = 0, width = rgba.cols): Float32Array {
   const { rows, cols } = rgba;
   const data: Uint8Array = rgba.data;
   const plane = rows * width;
@@ -77,9 +92,9 @@ function bgrTensor(rgba: Mat, norm: (v: number, c: number) => number, out?: Floa
       const i = (y * cols + x) * 4;
       const o = offset + y * width + x;
       // Channel 0 is blue, 1 green, 2 red.
-      t[o] = norm(data[i + 2] / 255, 0);
-      t[o + plane] = norm(data[i + 1] / 255, 1);
-      t[o + 2 * plane] = norm(data[i] / 255, 2);
+      t[o] = norm[data[i + 2]];
+      t[o + plane] = norm[256 + data[i + 1]];
+      t[o + 2 * plane] = norm[512 + data[i]];
     }
   }
   return t;
@@ -113,13 +128,11 @@ export async function detectText(cv: CV, card: Mat, limit = 960, thresh = 0.3, b
   let probMat: Mat | null = null;
   try {
     cv.resize(card, resized, new cv.Size(nw, nh), 0, 0, cv.INTER_LINEAR);
-    const input = new ort.Tensor('float32', bgrTensor(resized, (v, c) => (v - MEAN[c]) / STD[c]), [1, 3, nh, nw]);
+    const input = new ort.Tensor('float32', bgrTensor(resized, DET_NORM), [1, 3, nh, nw]);
     const sess = session('det');
     const t0 = performance.now();
-    const out = await sess.run({ [sess.inputNames[0]]: input });
-    const t = out[sess.outputNames[0]];
-    const prob = (await t.getData()) as Float32Array;
-    for (const v of Object.values(out)) v.dispose();
+    const out = await ort.runOrt('det', () => sess, { [sess.inputNames[0]]: input });
+    const prob = out[sess.outputNames[0]].data as Float32Array;
     const t1 = performance.now();
     probMat = cv.matFromArray(nh, nw, cv.CV_32F, prob);
     cv.threshold(probMat, bin, thresh, 1, cv.THRESH_BINARY);
@@ -241,6 +254,7 @@ export async function recognize(cv: CV, name: TextModel, crops: Mat[], batch = B
   const chars = dictionaries.get(name);
   if (!chars) throw new Error(`The ${name} recognizer is not loaded`);
   const sess = session(name);
+  const head = sessions.get(name)?.head;
   const out: { text: string; conf: number; chars: number[] }[] = new Array(crops.length);
   const ratio = (m: Mat) => m.cols / Math.max(1, m.rows);
   // Stable: equal ratios keep their order (as Python's sorted).
@@ -258,32 +272,29 @@ export async function recognize(cv: CV, name: TextModel, crops: Mat[], batch = B
       try {
         cv.resize(crops[i], r, new cv.Size(widths[k], 48), 0, 0, cv.INTER_LINEAR);
         // Written into this line's slot; the rest of the width stays 0 (the padding).
-        bgrTensor(r, (v) => (v - 0.5) / 0.5, x.subarray(k * 3 * plane, (k + 1) * 3 * plane), 0, W);
+        bgrTensor(r, REC_NORM, x.subarray(k * 3 * plane, (k + 1) * 3 * plane), 0, W);
       } finally {
         free(r);
       }
     });
-    const res = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', x, [rowsIn, 3, 48, W]) });
-    const t = res[sess.outputNames[0]];
-    const p = (await t.getData()) as Float32Array;
-    const [, T, C] = t.dims as number[];
-    for (const v of Object.values(res)) v.dispose();
-    idx.forEach((i, k) => {
-      let text = '';
-      const confs: number[] = [];
-      let prev = -1;
-      for (let s = 0; s < T; s++) {
-        const o = (k * T + s) * C;
-        let best = 0;
-        for (let c = 1; c < C; c++) if (p[o + c] > p[o + best]) best = c;
-        if (best !== prev && best !== 0 && best < chars.length) {
-          text += chars[best];
-          confs.push(p[o + best]);
-        }
-        prev = best;
-      }
-      out[i] = { text, conf: confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : 0, chars: confs.map((v) => Math.round(v * 1e4) / 1e4) };
-    });
+    const feeds = { [sess.inputNames[0]]: new ort.Tensor('float32', x, [rowsIn, 3, 48, W]) };
+    let best: ArrayLike<number | bigint>;
+    let prob: ArrayLike<number>;
+    let T: number;
+    if (head) {
+      // Each time step's best class and its probability, worked out on the GPU (engine/ctc-head.ts).
+      const res = await ort.runOrt(name, () => sess, feeds, undefined, (o) => head.run({ x: o[sess.outputNames[0]] }));
+      best = res.i.data as BigInt64Array;
+      prob = res.m.data as Float32Array;
+      T = res.m.dims[1];
+    } else {
+      const res = await ort.runOrt(name, () => sess, feeds);
+      const t = res[sess.outputNames[0]];
+      const [, steps, C] = t.dims as number[];
+      ({ best, prob } = bestClasses(t.data as Float32Array, rowsIn * steps, C));
+      T = steps;
+    }
+    idx.forEach((i, k) => (out[i] = decodeBest(best, prob, k, T, chars)));
   }
   return out;
 }

@@ -9,6 +9,7 @@ import { CARD_H, CARD_W, DIM, INPUT, MEAN, RUNS, STD, VARIANTS, type ModelRun } 
 import { l2normalize } from '../match';
 import type { Features } from '../protocol';
 import { free, type CV, type Mat } from './opencv';
+import { normTable } from './norm-table';
 
 let session: ort.InferenceSession | null = null;
 let backend: 'webgpu' | 'wasm' | null = null;
@@ -78,7 +79,7 @@ export async function loadModel(bytes: ArrayBuffer): Promise<'webgpu' | 'wasm'> 
   for (const ep of tries) {
     try {
       // logSeverityLevel 3: onnxruntime's notice that shape ops run on the CPU is not an error.
-      session = await ort.InferenceSession.create(modelBytes, { executionProviders: [ep], graphOptimizationLevel: 'all', logSeverityLevel: 3 });
+      session = await ort.InferenceSession.create(modelBytes, { executionProviders: [ep], graphOptimizationLevel: 'all', logSeverityLevel: 3, ...ort.GPU_OUTPUTS(ep) });
       backend = ep;
       return ep;
     } catch (e) {
@@ -121,6 +122,9 @@ export function matToImageData(cv: CV, rgba: Mat): ImageData {
 export const BATCH = 16;
 const PLANE = INPUT * INPUT;
 
+/** DINOv2's normalization (ImageNet's), R, G, B. */
+const NORM = normTable((v, c) => (v - MEAN[c]) / STD[c]);
+
 /** Writes one card into `data` at picture `slot`: NCHW, normalized for DINOv2; padding is 0 (the mean colour). */
 function fillInput(cv: CV, card: Mat, mode: ModelRun['mode'], data: Float32Array, slot: number) {
   const h = INPUT;
@@ -135,20 +139,26 @@ function fillInput(cv: CV, card: Mat, mode: ModelRun['mode'], data: Float32Array
       for (let x = 0; x < w; x++) {
         const p = (y * w + x) * 4;
         const i = base + y * INPUT + x + left;
-        data[i] = (px[p] / 255 - MEAN[0]) / STD[0];
-        data[PLANE + i] = (px[p + 1] / 255 - MEAN[1]) / STD[1];
-        data[2 * PLANE + i] = (px[p + 2] / 255 - MEAN[2]) / STD[2];
+        data[i] = NORM[px[p]];
+        data[PLANE + i] = NORM[256 + px[p + 1]];
+        data[2 * PLANE + i] = NORM[512 + px[p + 2]];
       }
   } finally {
     free(resized);
   }
 }
 
-/** The vectors of 488 × 680 RGBA cards (the variants of `runs`, every run by default), in batches of BATCH pictures. */
-export async function featuresMany(cv: CV, cards: Mat[], runs?: readonly string[]): Promise<Features[]> {
+/**
+ * The vectors of 488 × 680 RGBA cards (the variants of `runs`, every run by default; only `variants` when given), in
+ * batches of BATCH pictures. When every variant wanted is a CLS one and the model has `pooler_output`, only that output
+ * is fetched: the patch tokens (`last_hidden_state`, 16 × 257 × 384 floats a batch) stay on the GPU.
+ */
+export async function featuresMany(cv: CV, cards: Mat[], runs?: readonly string[], variants?: readonly string[]): Promise<Features[]> {
   if (!session) throw new Error('The model is not loaded');
   const s = session;
   const made = runs ? RUNS.filter((r) => runs.includes(r.id)) : RUNS;
+  const wanted = VARIANTS.filter((v) => made.some((r) => r.id === v.run) && (!variants || variants.includes(v.id)));
+  const clsOnly = wanted.every((v) => v.pooling === 'cls') && s.outputNames.includes('pooler_output');
   const jobs = cards.flatMap((_, ci) => made.map((run) => ({ ci, run })));
   const vectors = cards.map((): Record<string, Float32Array> => ({}));
   const times: string[] = [];
@@ -157,26 +167,27 @@ export async function featuresMany(cv: CV, cards: Mat[], runs?: readonly string[
     let clock = performance.now();
     const data = new Float32Array(chunk.length * 3 * PLANE);
     chunk.forEach((j, slot) => fillInput(cv, cards[j.ci], j.run.mode, data, slot));
-    const input = new ort.Tensor('float32', data, [chunk.length, 3, INPUT, INPUT]);
     times.push(`prep ${Math.round(performance.now() - clock)}`);
     clock = performance.now();
-    const out = await s.run({ [s.inputNames[0]]: input });
+    const out = await ort.runOrt('recognizer', () => s, { [s.inputNames[0]]: new ort.Tensor('float32', data, [chunk.length, 3, INPUT, INPUT]) }, clsOnly ? ['pooler_output'] : undefined);
     times.push(`run ${chunk.length}: ${Math.round(performance.now() - clock)}`);
-    input.dispose();
     const tokens = out.last_hidden_state;
-    if (!tokens) throw new Error(`The model has no last_hidden_state output (it has ${Object.keys(out).join(', ')})`);
-    const t = tokens.data as Float32Array;
-    const n = tokens.dims[1];
+    if (!tokens && !clsOnly) throw new Error(`The model has no last_hidden_state output (it has ${Object.keys(out).join(', ')})`);
+    const t = tokens?.data as Float32Array | undefined;
+    const n = tokens?.dims[1] ?? 0;
     const pooled = out.pooler_output?.data as Float32Array | undefined;
     chunk.forEach((j, slot) => {
       const o = slot * n * DIM;
       // CLS: pooler_output when the model has it (DINOv2: the layer-normed CLS token), else token 0.
-      const cls = pooled ? pooled.slice(slot * DIM, (slot + 1) * DIM) : t.slice(o, o + DIM);
-      const mean = new Float32Array(DIM);
-      for (let k = 1; k < n; k++) for (let d = 0; d < DIM; d++) mean[d] += t[o + k * DIM + d];
-      for (const v of VARIANTS) if (v.run === j.run.id) vectors[j.ci][v.id] = l2normalize(v.pooling === 'cls' ? cls : mean);
+      const cls = pooled ? pooled.slice(slot * DIM, (slot + 1) * DIM) : t!.slice(o, o + DIM);
+      let mean: Float32Array | null = null;
+      const meanOf = () => {
+        const m = new Float32Array(DIM);
+        for (let k = 1; k < n; k++) for (let d = 0; d < DIM; d++) m[d] += t![o + k * DIM + d];
+        return m;
+      };
+      for (const v of wanted) if (v.run === j.run.id) vectors[j.ci][v.id] = l2normalize(v.pooling === 'cls' ? cls : (mean ??= meanOf()));
     });
-    for (const v of Object.values(out)) v.dispose();
   }
   if (timingLogs-- > 0) console.info(`[scanner] ${cards.length} cards (${backend}): ${times.join(', ')} ms`);
   return cards.map((_, ci) => ({ vectors: vectors[ci] }));

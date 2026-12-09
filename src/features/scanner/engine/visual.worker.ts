@@ -4,7 +4,7 @@
  * as plain arrays: RGBA pictures at the check's size, the photo's grey and correlation maps as floats.
  */
 import { free, loadOpenCv, type CV, type Mat } from './opencv';
-import { CHECK_H, CHECK_W, cardOnto, comparePair } from './print-visual';
+import { CHECK_H, CHECK_W, cardOnto, comparePairWith } from './print-visual';
 import type { VisualReply, VisualRequest } from './visual-pool';
 
 const ready = loadOpenCv();
@@ -42,7 +42,7 @@ self.onmessage = async (e: MessageEvent<VisualRequest>) => {
     const photoA = floats(cv, task.photoA);
     const nccA = floats(cv, task.nccA);
     mats.push(picA, picB, photoA, nccA);
-    return post({ id, ok: true, result: comparePair(cv, picA, picB, photoA, nccA, task.diff) });
+    return post({ id, ok: true, result: comparePairWith(cv, picA, picB, photoA, nccA, task.diff, task.known) });
   } catch (err) {
     post({ id, ok: false, error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });
   } finally {

@@ -8,12 +8,16 @@ import VisualWorker from './visual.worker?worker&inline';
 import { free, type CV, type Mat } from './opencv';
 import { decide, pairsOf, toCheckSize, type VisualCheck } from './print-visual';
 
+/** Pairs' alignments kept (the pictures' keys → the homography, or null), at most this many. */
+const PAIRS_KEPT = 4000;
+
 export type VisualTask =
   | { kind: 'hello' }
   /** A picture's first step: the cut-out (RGBA) aligned onto the picture (RGBA), both at the check's size. */
   | { kind: 'card'; card: Uint8Array; pic: Uint8Array }
-  /** A pair's step: picture B onto picture A, with picture A's photo grey and correlation from its first step. */
-  | { kind: 'pair'; picA: Uint8Array; picB: Uint8Array; photoA: Float32Array; nccA: Float32Array; diff: number };
+  /** A pair's step: picture B onto picture A, with picture A's photo grey and correlation from its first step, and
+   * picture B's alignment onto A when an earlier card had the same two pictures (`known`). */
+  | { kind: 'pair'; picA: Uint8Array; picB: Uint8Array; photoA: Float32Array; nccA: Float32Array; diff: number; known?: number[] | null };
 
 export interface VisualRequest {
   id: number;
@@ -33,6 +37,8 @@ export class VisualPool {
   private readonly queue: Job[] = [];
   private nextId = 1;
   private closed = false;
+  /** Picture B's alignment onto picture A, by both pictures' keys ("A>B"): the same for every card showing them. */
+  private readonly alignments = new Map<string, number[] | null>();
   /** Every worker started and answered (false when workers can't start here). */
   readonly ready: Promise<boolean>;
 
@@ -103,8 +109,9 @@ export class VisualPool {
     else this.pump();
   }
 
-  /** Compares a card cut-out (RGBA, 672 × 936) with each candidate's picture (RGBA, any size): visualCheck's result. */
-  async check(cv: CV, card: Mat, pictures: Mat[], diff = 0.08): Promise<VisualCheck> {
+  /** Compares a card cut-out (RGBA, 672 × 936) with each candidate's picture (RGBA, any size): visualCheck's result.
+   * `keys`: each picture's content key (its file's SHA-256), so a pair of pictures seen before skips its alignment. */
+  async check(cv: CV, card: Mat, pictures: Mat[], diff = 0.08, keys?: readonly string[]): Promise<VisualCheck> {
     const pics = pictures.map((p) => {
       const m = toCheckSize(cv, p);
       try {
@@ -118,8 +125,14 @@ export class VisualPool {
     const pairs = await Promise.all(
       pairsOf(pics.length).map(async ([i, j]) => {
         const s = await steps[i];
-        const r = await this.run<[number, number, number] | null>({ kind: 'pair', picA: pics[i], picB: pics[j], photoA: s.photo, nccA: s.ncc, diff });
-        return r ? [i, j, ...r] : [i, j];
+        const key = keys?.[i] && keys[j] ? `${keys[i]}>${keys[j]}` : null;
+        const known = key ? this.alignments.get(key) : undefined;
+        const { scores, alignment } = await this.run<{ scores: [number, number, number] | null; alignment: number[] | null }>({ kind: 'pair', picA: pics[i], picB: pics[j], photoA: s.photo, nccA: s.ncc, diff, ...(known !== undefined ? { known } : {}) });
+        if (key && known === undefined) {
+          this.alignments.set(key, alignment);
+          if (this.alignments.size > PAIRS_KEPT) this.alignments.delete(this.alignments.keys().next().value!);
+        }
+        return scores ? [i, j, ...scores] : [i, j];
       }),
     );
     // Pictures with no pair (a single one) still wait for their first step, as on one thread.

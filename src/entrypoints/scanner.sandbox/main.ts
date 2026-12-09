@@ -2,9 +2,12 @@
  * The Scanner's engine: a sandboxed page (manifest `sandbox.pages`) the Scanner page loads in a
  * hidden iframe. Sandboxed pages may build functions from strings, which OpenCV.js and
  * onnxruntime-web need; they have no storage, no extension APIs and an opaque origin, so the page
- * sends every byte in (photos, model, WebAssembly) and keeps every result. Requests run one at a
- * time, in order, except the visual print check: it runs on its own workers (engine/visual-pool.ts)
- * while the GPU reads the next cards' text.
+ * sends every byte in (photos, model, WebAssembly) and keeps every result.
+ *
+ * Requests run side by side: while one waits for the GPU, another prepares its input or reads its results (OpenCV,
+ * JavaScript). The models' runs go one at a time through engine/ort.ts runOrt; the requests that load or replace a
+ * model, warm one up or time one wait for the others and run alone (EXCLUSIVE); the visual print check runs on its own
+ * workers (engine/visual-pool.ts). A photo or cut-out released while a request uses it is freed when that request ends.
  */
 import { bench, currentBackend, featuresMany, initOrt, loadModel, matToImageData, ortVersion, warpCard } from '@/features/scanner/engine/features';
 import { loadDetector, runDetector } from '@/features/scanner/engine/detector';
@@ -13,10 +16,18 @@ import { CHECK_H, CHECK_W, visualCheck } from '@/features/scanner/engine/print-v
 import { VisualPool } from '@/features/scanner/engine/visual-pool';
 import { benchText, cropBox, detectText, loadTextModel, readBottomAgain, recognize, warmText, type TextBox } from '@/features/scanner/engine/text';
 import { loadMarksModel, readMarks } from '@/features/scanner/engine/marks';
+import { Mutex, ortStats } from '@/features/scanner/engine/ort';
 import { quadSize } from '@/features/scanner/geometry';
 import { CHANNEL, type CardFeatures, type DetectedCard, type EngineCall, type EngineReply, type EngineRequest, type EngineResults, type Features } from '@/features/scanner/protocol';
 
-interface Photo {
+/** Something a request may use across its awaits: freed once released and no request holds it. */
+interface Held {
+  pins: number;
+  released: boolean;
+  free: () => void;
+}
+
+interface Photo extends Held {
   full: Mat;
   width: number;
   height: number;
@@ -24,20 +35,42 @@ interface Photo {
 
 const photos = new Map<string, Photo>();
 
-/** Cards cut out for the print and language checks: the 672 × 936 cut-out, its text lines once found, and the
- * lines straightened out as they're read (crops[i] for boxes[i]). */
-interface Detail {
+/** Cards cut out for the print and language checks: the 672 × 936 cut-out, its text boxes once found (`found`: the
+ * text detector's run, shared by the requests asking), and the lines straightened out as they're read (crops[i] for
+ * box i). */
+interface Detail extends Held {
   card: Mat;
-  boxes?: TextBox[];
-  crops?: (Mat | undefined)[];
+  found?: Promise<TextBox[]>;
+  crops: (Mat | undefined)[];
 }
 const details = new Map<string, Detail>();
 
-function detail(id: string): Detail {
-  const d = details.get(id);
-  if (!d) throw new Error(`Unknown card cut-out ${id}`);
-  return d;
+/** Runs `fn` with the photo or cut-out `id` held (not freed meanwhile, even if released). */
+async function holding<T extends Held, R>(map: Map<string, T>, id: string, what: string, fn: (x: T) => Promise<R> | R): Promise<R> {
+  const x = map.get(id);
+  if (!x) throw new Error(`Unknown ${what} ${id}`);
+  x.pins++;
+  try {
+    return await fn(x);
+  } finally {
+    if (--x.pins === 0 && x.released) x.free();
+  }
 }
+
+/** Forgets a photo or cut-out: freed now, or when the last request holding it ends. */
+function release<T extends Held>(map: Map<string, T>, id: string) {
+  const x = map.get(id);
+  if (!x) return;
+  map.delete(id);
+  x.released = true;
+  if (!x.pins) x.free();
+}
+
+const withPhoto = <R>(id: string, fn: (p: Photo) => Promise<R> | R) => holding(photos, id, 'photo', fn);
+const withDetail = <R>(id: string, fn: (d: Detail) => Promise<R> | R) => holding(details, id, 'card cut-out', fn);
+
+/** The other scripts' recognizers read one card at a time: their outputs are hundreds of MB on the GPU. */
+const otherScripts = new Mutex();
 
 /** A box's place on the cut-out, as shares of it (the trainer's: y the mean, x the leftmost, h left side's height). */
 function boxGeo(p: [number, number][]) {
@@ -48,11 +81,22 @@ function boxGeo(p: [number, number][]) {
   };
 }
 
-function dropDetail(id: string) {
-  const d = details.get(id);
-  if (d) free(d.card, ...(d.crops ?? []));
-  details.delete(id);
+const dropDetail = (id: string) => release(details, id);
+
+function newDetail(card: Mat): Detail {
+  const d: Detail = { card, crops: [], pins: 0, released: false, free: () => free(d.card, ...d.crops) };
+  return d;
 }
+
+/** The cut-out's text boxes: found once (the requests asking meanwhile wait for the same run). */
+function foundBoxes(c: CV, d: Detail): Promise<TextBox[]> {
+  d.found ??= detectText(c, d.card).catch((e) => {
+    d.found = undefined;
+    throw e;
+  });
+  return d.found;
+}
+
 let cv: CV | null = null;
 /** The visual check's workers (null: none could start here, so it runs on this thread). */
 let pool: Promise<VisualPool | null> = Promise.resolve(null);
@@ -80,12 +124,6 @@ function needCv(): CV {
   return cv;
 }
 
-function photo(id: string): Photo {
-  const p = photos.get(id);
-  if (!p) throw new Error(`Unknown photo ${id}`);
-  return p;
-}
-
 const featureBuffers = (f: Features): ArrayBuffer[] => Object.values(f.vectors).map((v) => v.buffer as ArrayBuffer);
 
 /** Time spent on each request type, and calls (the developer page's 'stats', to see what sets the pace). */
@@ -95,6 +133,32 @@ let statsSince = performance.now();
 let timeline: [string, number, number][] | null = null;
 
 type Handled<T extends EngineRequest['type']> = { result: EngineResults[T]; transfer?: Transferable[] };
+
+/** The cards' flattened pictures and their vectors, upright and turned 180°, from a loaded photo (`full`). */
+async function cardFeatures(req: Extract<EngineRequest, { type: 'cardFeatures' }>, full: Mat): Promise<Handled<'cardFeatures'>> {
+  const c = needCv();
+  const t0 = performance.now();
+  const mats: Mat[] = [];
+  try {
+    // Each card upright and turned 180°: [card 1, card 1 turned, card 2, …].
+    for (const quad of req.quads) {
+      const card = warpCard(c, full, quad);
+      const turned = new c.Mat();
+      c.rotate(card, turned, c.ROTATE_180);
+      mats.push(card, turned);
+    }
+    const feats = await featuresMany(c, mats, req.runs, req.variants);
+    const cards: CardFeatures[] = [];
+    for (let i = 0; i < req.quads.length; i++) {
+      const crop = await createImageBitmap(matToImageData(c, mats[2 * i]));
+      cards.push({ crop, heightPx: quadSize(req.quads[i]).h, upright: feats[2 * i], turned: feats[2 * i + 1] });
+    }
+    const transfer = cards.flatMap((x) => [x.crop, ...featureBuffers(x.upright), ...featureBuffers(x.turned)]);
+    return { result: { cards, ms: performance.now() - t0 }, transfer };
+  } finally {
+    free(...mats);
+  }
+}
 
 async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']>> {
   switch (req.type) {
@@ -123,45 +187,23 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
     }
     case 'loadPhoto': {
       const c = needCv();
-      const old = photos.get(req.photoId);
-      if (old) free(old.full);
+      release(photos, req.photoId);
       const { width, height } = req.bitmap;
-      photos.set(req.photoId, { full: bitmapToMat(c, req.bitmap), width, height });
+      const p: Photo = { full: bitmapToMat(c, req.bitmap), width, height, pins: 0, released: false, free: () => free(p.full) };
+      photos.set(req.photoId, p);
       return { result: { width, height } };
     }
     case 'detect': {
       const c = needCv();
       const t0 = performance.now();
-      const p = photo(req.photoId);
-      const cards: DetectedCard[] = (await runDetector(c, p.full, req.options.modelThreshold)).map((f) => ({ quad: f.quad, score: f.score, source: 'model' }));
-      const result: EngineResults['detect'] = { width: p.width, height: p.height, cards, ms: performance.now() - t0 };
-      return { result };
+      return withPhoto(req.photoId, async (p) => {
+        const cards: DetectedCard[] = (await runDetector(c, p.full, req.options.modelThreshold)).map((f) => ({ quad: f.quad, score: f.score, source: 'model' }));
+        const result: EngineResults['detect'] = { width: p.width, height: p.height, cards, ms: performance.now() - t0 };
+        return { result };
+      });
     }
-    case 'cardFeatures': {
-      const c = needCv();
-      const t0 = performance.now();
-      const full = photo(req.photoId).full;
-      const mats: Mat[] = [];
-      try {
-        // Each card upright and turned 180°: [card 1, card 1 turned, card 2, …].
-        for (const quad of req.quads) {
-          const card = warpCard(c, full, quad);
-          const turned = new c.Mat();
-          c.rotate(card, turned, c.ROTATE_180);
-          mats.push(card, turned);
-        }
-        const feats = await featuresMany(c, mats, req.runs);
-        const cards: CardFeatures[] = [];
-        for (let i = 0; i < req.quads.length; i++) {
-          const crop = await createImageBitmap(matToImageData(c, mats[2 * i]));
-          cards.push({ crop, heightPx: quadSize(req.quads[i]).h, upright: feats[2 * i], turned: feats[2 * i + 1] });
-        }
-        const transfer = cards.flatMap((x) => [x.crop, ...featureBuffers(x.upright), ...featureBuffers(x.turned)]);
-        return { result: { cards, ms: performance.now() - t0 }, transfer };
-      } finally {
-        free(...mats);
-      }
-    }
+    case 'cardFeatures':
+      return withPhoto(req.photoId, (p) => cardFeatures(req, p.full));
     case 'bench':
       return { result: await bench(req) };
     case 'visualWorkers': {
@@ -170,7 +212,7 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
       return { result: { workers: (await pool)?.size ?? 0 } };
     }
     case 'stats': {
-      const result = { since: Math.round(performance.now() - statsSince), byType: Object.fromEntries(Object.entries(stats).map(([k, v]) => [k, { ms: Math.round(v.ms), calls: v.calls }])), timeline: timeline ?? undefined };
+      const result = { since: Math.round(performance.now() - statsSince), byType: Object.fromEntries(Object.entries(stats).map(([k, v]) => [k, { ms: Math.round(v.ms), calls: v.calls }])), ort: ortStats(req.reset), timeline: timeline ?? undefined };
       if (req.reset) {
         stats = {};
         statsSince = performance.now();
@@ -178,8 +220,10 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
       }
       return { result };
     }
-    case 'benchText':
-      return { result: await benchText(needCv(), req.detailId ? detail(req.detailId).card : null, { runs: req.runs, widths: req.widths ?? [480, 960], lines: req.lines ?? 10, model: req.model ?? 'latin', profile: req.profile }) };
+    case 'benchText': {
+      const o = { runs: req.runs, widths: req.widths ?? [480, 960], lines: req.lines ?? 10, model: req.model ?? 'latin', profile: req.profile };
+      return { result: req.detailId ? await withDetail(req.detailId, (d) => benchText(needCv(), d.card, o)) : await benchText(needCv(), null, o) };
+    }
     case 'loadTextModel': {
       needCv();
       const t0 = performance.now();
@@ -189,49 +233,49 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
     case 'cardDetail': {
       const c = needCv();
       const t0 = performance.now();
+      const card = await withPhoto(req.photoId, (p) => warpCard(c, p.full, req.quad, CHECK_W, CHECK_H));
       dropDetail(req.detailId);
-      details.set(req.detailId, { card: warpCard(c, photo(req.photoId).full, req.quad, CHECK_W, CHECK_H) });
+      details.set(req.detailId, newDetail(card));
       return { result: { ms: performance.now() - t0 } };
     }
     case 'findText': {
       const c = needCv();
       const t0 = performance.now();
-      const d = detail(req.detailId);
-      if (!d.boxes) {
-        d.boxes = await detectText(c, d.card);
-        d.crops = [];
-      }
-      return { result: { boxes: d.boxes.map((b) => boxGeo(b.pts)), ms: performance.now() - t0 } };
+      const boxes = await withDetail(req.detailId, (d) => foundBoxes(c, d));
+      return { result: { boxes: boxes.map((b) => boxGeo(b.pts)), ms: performance.now() - t0 } };
     }
     case 'readText': {
       const c = needCv();
       const t0 = performance.now();
-      const d = detail(req.detailId);
-      if (!d.boxes || !d.crops) throw new Error('findText first');
-      const crops = d.crops;
-      const boxes = d.boxes;
-      const reads = await recognize(c, req.model, req.lines.map((i) => (crops[i] ??= cropBox(c, d.card, boxes[i].pts))));
-      const lines = req.lines.map((i, k) => ({ ...boxGeo(d.boxes![i].pts), text: reads[k].text, conf: reads[k].conf, ...(reads[k].chars.length === reads[k].text.length ? { chars: reads[k].chars } : {}) }));
+      const lines = await withDetail(req.detailId, async (d) => {
+        if (!d.found) throw new Error('findText first');
+        const boxes = await d.found;
+        const crops = d.crops;
+        const read = () => recognize(c, req.model, req.lines.map((i) => (crops[i] ??= cropBox(c, d.card, boxes[i].pts))));
+        const reads = req.model === 'latin' ? await read() : await otherScripts.run(read);
+        return req.lines.map((i, k) => ({ ...boxGeo(boxes[i].pts), text: reads[k].text, conf: reads[k].conf, ...(reads[k].chars.length === reads[k].text.length ? { chars: reads[k].chars } : {}) }));
+      });
       return { result: { lines, ms: performance.now() - t0 } };
     }
     case 'readBottomAgain': {
       const c = needCv();
       const t0 = performance.now();
-      const lines = await readBottomAgain(c, detail(req.detailId).card);
+      const lines = await withDetail(req.detailId, (d) => readBottomAgain(c, d.card));
       return { result: { lines, ms: performance.now() - t0 } };
     }
     case 'checkPrint': {
       const c = needCv();
       const t0 = performance.now();
-      const d = detail(req.detailId);
       const pics = req.pictures.map((b) => bitmapToMat(c, b));
       try {
-        const workers = await pool;
-        let r: ReturnType<typeof visualCheck> | null = null;
-        if (workers) r = await workers.check(c, d.card, pics).catch(() => null);
-        // No workers (or they failed): the same check on this thread.
-        r ??= visualCheck(c, d.card, pics);
-        return { result: { ...r, ms: performance.now() - t0 } };
+        return await withDetail(req.detailId, async (d) => {
+          const workers = await pool;
+          let r: ReturnType<typeof visualCheck> | null = null;
+          if (workers) r = await workers.check(c, d.card, pics, 0.08, req.keys).catch(() => null);
+          // No workers (or they failed): the same check on this thread.
+          r ??= visualCheck(c, d.card, pics);
+          return { result: { ...r, ms: performance.now() - t0 } };
+        });
       } finally {
         free(...pics);
       }
@@ -251,7 +295,7 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
     case 'readMarks': {
       const c = needCv();
       const t0 = performance.now();
-      const r = await readMarks(c, detail(req.detailId).card);
+      const r = await withDetail(req.detailId, (d) => readMarks(c, d.card));
       return { result: { ...r, ms: performance.now() - t0 } };
     }
     case 'releaseDetail': {
@@ -260,19 +304,54 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
       return { result: null };
     }
     case 'releasePhoto': {
-      const p = photos.get(req.photoId);
-      if (p) free(p.full);
-      photos.delete(req.photoId);
+      release(photos, req.photoId);
       return { result: null };
     }
   }
 }
 
-let queue: Promise<unknown> = Promise.resolve();
+/**
+ * Requests that run alone: they load, replace or time a model, or change what every run reads (benchText's profiling).
+ * They wait for the requests under way (their downloads included) and hold the next ones; the others run side by side.
+ */
+const EXCLUSIVE = new Set<EngineRequest['type']>(['init', 'loadModel', 'loadDetector', 'loadTextModel', 'loadMarksModel', 'warmText', 'bench', 'benchText', 'visualWorkers']);
+/** Requests that wait for nothing (the visual check runs on its workers, and uses no model). */
+const ALONGSIDE = new Set<EngineRequest['type']>(['checkPrint', 'stats']);
 
-/** Requests that don't wait their turn: the visual check runs on the workers while the GPU reads other cards. */
-const ALONGSIDE = new Set<EngineRequest['type']>(['checkPrint']);
+/** Side by side or alone: a readers-writer gate, the exclusive requests in their order and before the requests after them. */
+class Gate {
+  private running = 0;
+  private writer: Promise<void> | null = null;
+  private idle: (() => void)[] = [];
 
+  async shared<T>(fn: () => Promise<T>): Promise<T> {
+    while (this.writer) await this.writer;
+    this.running++;
+    try {
+      return await fn();
+    } finally {
+      if (--this.running === 0) this.idle.splice(0).forEach((r) => r());
+    }
+  }
+
+  exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const before = this.writer ?? Promise.resolve();
+    const run = before.then(async () => {
+      while (this.running) await new Promise<void>((r) => this.idle.push(r));
+      return fn();
+    });
+    const done = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.writer = done;
+    void done.then(() => {
+      if (this.writer === done) this.writer = null;
+    });
+    return run;
+  }
+}
+const gate = new Gate();
 
 window.addEventListener('message', (e: MessageEvent) => {
   if (e.source !== window.parent) return;
@@ -298,8 +377,9 @@ window.addEventListener('message', (e: MessageEvent) => {
     // The parent is the Scanner page; a sandboxed page has an opaque origin, so '*' is the only target it can name.
     window.parent.postMessage(reply, '*', transfer);
   };
-  if (ALONGSIDE.has(msg.request.type) || msg.request.type === 'stats') void work();
-  else queue = queue.then(work);
+  if (ALONGSIDE.has(msg.request.type)) void work();
+  else if (EXCLUSIVE.has(msg.request.type)) void gate.exclusive(work);
+  else void gate.shared(work);
 });
 
 window.parent.postMessage({ channel: CHANNEL, hello: true }, '*');

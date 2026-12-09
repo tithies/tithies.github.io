@@ -8,9 +8,12 @@ import * as ort from './ort';
 import { scaleQuad } from '../geometry';
 import { decodeDetector, type DecodedCard } from '../detector-decode';
 import { free, type CV, type Mat } from './opencv';
+import { normTable } from './norm-table';
 
 const STRIDE = 4;
 const PAD = 114;
+/** Pixels as 0…1. */
+const NORM = normTable((v) => v);
 
 let session: ort.InferenceSession | null = null;
 let inputSize = 0;
@@ -26,7 +29,7 @@ export async function loadDetector(bytes: ArrayBuffer): Promise<{ size: number; 
   for (const ep of tries) {
     try {
       // logSeverityLevel 3: onnxruntime's notice that shape ops run on the CPU is not an error.
-      const s = await ort.InferenceSession.create(new Uint8Array(bytes), { executionProviders: [ep], graphOptimizationLevel: 'all', logSeverityLevel: 3 });
+      const s = await ort.InferenceSession.create(new Uint8Array(bytes), { executionProviders: [ep], graphOptimizationLevel: 'all', logSeverityLevel: 3, ...ort.GPU_OUTPUTS(ep) });
       const meta = s.inputMetadata?.[0];
       const shape = meta && 'shape' in meta ? meta.shape : [];
       const size = Number(shape[2]);
@@ -60,18 +63,17 @@ export async function runDetector(cv: CV, full: Mat, threshold: number): Promise
       for (let x = 0; x < w; x++) {
         const p = (y * w + x) * 4;
         const i = y * S + x;
-        data[i] = px[p] / 255;
-        data[plane + i] = px[p + 1] / 255;
-        data[2 * plane + i] = px[p + 2] / 255;
+        data[i] = NORM[px[p]];
+        data[plane + i] = NORM[256 + px[p + 1]];
+        data[2 * plane + i] = NORM[512 + px[p + 2]];
       }
-    const input = new ort.Tensor('float32', data, [1, 3, S, S]);
-    const out = await session.run({ [session.inputNames[0]]: input });
-    input.dispose();
+    const s = session;
+    // Both outputs come back together (runOrt), not one after the other.
+    const out = await ort.runOrt('detector', () => s, { [s.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, S, S]) });
     const heat = out.heat;
     const corners = out.corners;
     const [gh, gw] = [heat.dims[2], heat.dims[3]];
     const cards = decodeDetector(heat.data as Float32Array, corners.data as Float32Array, gw, gh, { stride: STRIDE, threshold });
-    for (const v of Object.values(out)) v.dispose();
     return cards.map((c) => ({ quad: scaleQuad(c.quad, 1 / scale), score: c.score }));
   } finally {
     free(small);

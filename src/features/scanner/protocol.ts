@@ -104,8 +104,9 @@ export type EngineRequest =
   | { type: 'loadDetector'; bytes: ArrayBuffer }
   | { type: 'loadPhoto'; photoId: string; bitmap: ImageBitmap }
   | { type: 'detect'; photoId: string; options: DetectOptions }
-  /** `runs`: the model runs to make (models.ts RUNS ids; all of them by default). */
-  | { type: 'cardFeatures'; photoId: string; quads: Quad[]; runs?: string[] }
+  /** `runs`: the model runs to make (models.ts RUNS ids; all of them by default); `variants`: the vectors wanted
+   * (models.ts VARIANTS ids; all of those runs' by default). */
+  | { type: 'cardFeatures'; photoId: string; quads: Quad[]; runs?: string[]; variants?: string[] }
   | { type: 'releasePhoto'; photoId: string }
   /** An OCR model; a recognizer comes with its characters (its inference.yml's). */
   | { type: 'loadTextModel'; name: TextModelName; bytes: ArrayBuffer; chars?: string[]; prefer?: 'webgpu' | 'wasm' }
@@ -117,8 +118,9 @@ export type EngineRequest =
   | { type: 'readText'; detailId: string; model: Exclude<TextModelName, 'det'>; lines: number[] }
   /** The cut-out's bottom band found and read again, enlarged (engine/text.ts readBottomAgain; the Latin recognizer loaded). */
   | { type: 'readBottomAgain'; detailId: string }
-  /** Which of the candidates' pictures (same art) the cut-out is (engine/print-visual.ts). */
-  | { type: 'checkPrint'; detailId: string; pictures: ImageBitmap[] }
+  /** Which of the candidates' pictures (same art) the cut-out is (engine/print-visual.ts). `keys`: each picture's file
+   * SHA-256, so the workers reuse the alignments of pairs of pictures seen before. */
+  | { type: 'checkPrint'; detailId: string; pictures: ImageBitmap[]; keys?: string[] }
   /** Runs the detector and a recognizer once on blank input (WebGPU compiles their shaders now). */
   | { type: 'warmText'; model: Exclude<TextModelName, 'det'>; widths?: number[] }
   /** The marks model (engine/marks.ts: trainer/marks.py's card-marks.onnx). */
@@ -156,7 +158,9 @@ export interface EngineResults {
   warmText: { ms: number };
   bench: { create: number; runs: number[]; reads: number[] };
   visualWorkers: { workers: number };
-  stats: { since: number; byType: Record<string, { ms: number; calls: number }>; timeline?: [string, number, number][] };
+  /** byType: each request type's time (requests overlap, so these add up to more than the time passed); ort: each
+   * model's runs (engine/ort.ts OrtStats: the time holding the run lock is the engine's real busy time). */
+  stats: { since: number; byType: Record<string, { ms: number; calls: number }>; ort: Record<string, { runs: number; heldMs: number; waitMs: number; newShapes: number; newShapeMs: number }>; timeline?: [string, number, number][] };
   benchText: { det: { run: number; post: number; boxes: number }[]; rec: Record<string, number[]>; kernels: Record<string, number> };
 }
 
