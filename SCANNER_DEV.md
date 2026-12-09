@@ -85,6 +85,8 @@
   | Developer page, the whole run (cards checked photo by photo) | 235 s | 138 s |
 
   While cards are read, the page draws at 26–39 fps, its longest frame 0.35 s (34 fps before).
+
+  Then the recognizer's runs capped at 10,240 columns (the same results, bit for bit, on the 85 cards): the check 124 → 109 s on the Scanner page, the developer page's run about 138 → 120 s.
 - **Finding and naming:** about 4.5 s per photo of 11 cards (the rows show then).
 - **The check:** about 1.5 s per card in all, several at once, set by the GPU's text reading (finding about 0.4 s, reading 0.6–1 s a card), the second read of the bottom line (on 1 card in 8 now) and the marks (0.2 s, skipped when they can't change anything). The picture check runs beside it on 4 workers.
 - **In a background tab,** Chrome slows the page 5–10 times (12 s a card): time measurements need the Scanner's tab in front.
@@ -113,7 +115,7 @@
   - then 45–90 % only while the language is unclear;
   - then the name line (above 12 %) only for the name read on the card or the printed-name lookup.
 
-  Lines are 48 px tall, read 16 at a time, padded to fixed widths (`WIDTHS`: each new width compiles shaders on WebGPU). Each character's confidence is kept (the year needs it). The Chinese–Japanese and Korean recognizers (18,385 and 11,947 characters) are decoded on the GPU (`engine/ctc-head.ts`: each step's best character and its probability, a few KB read back instead of up to 165 MB); the Latin and Cyrillic ones in JavaScript, the same way.
+  Lines are 48 px tall, read 16 at a time, padded to fixed widths (`WIDTHS`: each new width compiles shaders on WebGPU), each batch in runs of at most 10,240 columns (lines × width, `RUN_COLUMNS`) at the batch's width: past about 10,500 a run gets 3–5 times slower here, and a line reads the same whatever the other lines of its run. Each character's confidence is kept (the year needs it). The Chinese–Japanese and Korean recognizers (18,385 and 11,947 characters) are decoded on the GPU (`engine/ctc-head.ts`: each step's best character and its probability, a few KB read back instead of up to 165 MB); the Latin and Cyrillic ones in JavaScript, the same way.
 - **The bottom line read a second time** (`readAgain`, the engine's `readBottomAgain` in `engine/text.ts`):
   - **when:** no number was read on it, and it can change a decision (`againMatters`): not with a single same-art print when the marks give "seen" or weren't read;
   - **how:** the cut-out's band from y 0.86, enlarged twice (cubic), its lines found again (up to 2,000 px) and read with the Latin recognizer;
@@ -391,6 +393,12 @@ Format 2:
 - **The picture check is CPU work** (OpenCV.js): 65 % of it is the ECC alignments (21 with 6 pictures). On 4 workers, 6 pictures take 4.0 s instead of 10.9 s. A pair's alignment (picture B onto picture A) depends on the two pictures only: the pool keeps it by both files' SHA-256 (a third of the pairs repeat in a real scan), and the page keeps the pictures for the session by URL.
 - **Read-backs** (2026-12-09): with CPU outputs, onnxruntime reads each output back inside its run, one after the other, and the engine waited for each before the next request; with GPU outputs (`preferredOutputLocation`) a download starts by submitting its copy at once (`downloadGpuData`), so it can be started under the lock and awaited after it. The JSEP backend submits its work every 16 dispatches and on a download, not at a run's end.
 - **onnxruntime-web 1.31's ArgMax and ReduceMax** write the reduced axis's size into their shader but key the shader cache on the input's rank and their attributes only: two of them on different alphabet sizes with the same attributes would share one shader. The decoding heads differ by `keepdims` for that.
+- **The text recognizer's runs slow down past about 10,500 columns** (lines × padded width) on the Radeon 680M (2026-12-09, `benchShapes`): 10 lines at 960 px 0.4 s, 12 lines 1.05 s, 16 lines 2.8 s; 8 at 1280 px 0.75 s, 10 at 1280 px 2.5 s; 16 at 640 px 0.4–0.6 s, 16 at 800 px 1.8–2.4 s. Hence `RUN_COLUMNS`.
+- **What didn't pay** (measured 2026-12-09):
+  - **warming shapes up:** a new input shape's first run costs about as much as the next (30 ms more at most): the shaders compile fast, or Chrome keeps them;
+  - **the recognizer in one run per photo:** bit for bit the same vectors as groups of 16 pictures, but slower (4.3–5.5 s against 2.9–3.3 s for 14 cards' groups asked at once);
+  - **more picture-check workers:** the picture checks end before the reading does (13 s before on 85 cards), so they don't set the pace.
+- **The marks model on the CPU** (`benchMarks`): 140–220 ms a card against 90–150 ms on WebGPU, outputs within 9e-8 of WebGPU's. In a worker of its own it would free the GPU of about 5 % of the check (not built).
 - **React 19 renders each transition lane on its own** (`getHighestPriorityLanes`: lowest lane first), not all pending transitions together: a job's end (urgent) was committed before its results (a transition), and the next job read photos still to name. The page's jobs now decide from the stored scan.
 - **The text detector's post-processing** scores each contour on its bounding box (13 times faster than a full-size mask, the same means).
 - **A terminated Web Worker never answers:** the clients refuse calls once closed (`ClosedError`).
