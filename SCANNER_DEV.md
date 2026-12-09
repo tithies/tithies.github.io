@@ -13,7 +13,7 @@
   - photos in, one row per card (name, print, language, finish);
   - the user's corrections, in the table or in a card's panel beside it on the photo;
   - the cards added to a Moxfield binder or collection.
-  - The scan is kept in IndexedDB until "Clear scan", goes on behind the dashboard's other pages (the menu's "Running" list), and a second tab watches it. Photos found with an older detector are found again once, and cards checked before a new ability of the check are read again once.
+  - The scan is kept in IndexedDB until "Clear scan" (asked first), goes on behind the dashboard's other pages (the menu's "Running" list), and a second tab watches it. Photos found with an older detector are found again once, and cards checked before a new ability of the check are read again once.
 - **The developer page** (`#/collection/scanner/dev`, not in the menu): dropped model and index files, "Only my prints", the labelling mode, the scores table, "Copy results JSON".
 - **Engines:** OpenCV.js 4.12 and onnxruntime-web 1.31.1 (JSEP) on WebGPU (WASM otherwise), in a sandboxed iframe.
 - **Models** (section 3), published on Hugging Face (`tithies/card-scanner`) with the every-print index, which the trainer's daily job keeps current:
@@ -192,6 +192,7 @@
   - A card takes the new outline when the user didn't correct it (print, language, finish or corners) and didn't send it, the new outline overlaps the old one (IoU ≥ 0.5), and it names the same card, its match at most 0.05 lower (`takesNewOutline`: requiring it at least as high kept most older outlines, the score moving about 0.01 with any small change of outline). Its check is then dropped, so it's read again.
   - New shapes and lost cards are ignored; corrected or sent cards are never touched.
 - **Read again once** (`needsCheck`, `setMarksRecheck`, `checkVersion`): a card is read again when its check is older than what the install allows, unless the user corrected it (print, language or finish) or it was sent. The versions: with the prints' years, 3 + the marks model's version (v1 4, v2 5, v3 6), so each new marks model reads the cards again once; 3 without the years. A check that tried the marks writes its version even when the model failed, so nothing is read twice.
+- **Pictures missed, read again** (`missedPictures`, `retrySessionPictures`, `PICTURES_RETRY_MS`): a card whose candidates' pictures couldn't be fetched ("no pictures") and that the user didn't correct or send is marked `check.retry`, and `needsCheck` takes it again (it shows violet meanwhile; its next check replaces the mark). The page marks them once its work is done: 30 s, then 2 min, then 10 min after (counted from the page's opening), and at once when the connection comes back (`online`); a hidden tab waits to be shown.
 - **Stopping:** a generation counter is bumped when the page goes and on "Clear scan" (any time). The running job stops at its next card and its results are dropped; calls to a closed engine or worker fail at once (`ClosedError`); the same install keeps its object, so the open index isn't reopened under a running search.
 - **One tab runs it** (Web Lock `tithies-scanner-page`); another tab watches (`ScanWatch`): the same scan live from IndexedDB, read-only; it takes over when the first closes.
 - **Behind the other pages** (`Layout.tsx`): once visited, the page stays mounted (hidden): its work, engine and lock go on; a minute after its work is done away from it (`onIdleAway`), it closes and frees the GPU.
@@ -402,7 +403,7 @@ Format 2:
 - **React 19 renders each transition lane on its own** (`getHighestPriorityLanes`: lowest lane first), not all pending transitions together: a job's end (urgent) was committed before its results (a transition), and the next job read photos still to name. The page's jobs now decide from the stored scan.
 - **The text detector's post-processing** scores each contour on its bounding box (13 times faster than a full-size mask, the same means).
 - **A terminated Web Worker never answers:** the clients refuse calls once closed (`ClosedError`).
-- **Background tabs:** Chrome slows a hidden Scanner tab 5–10 times, and a picture fetch can then fail ("no pictures").
+- **Background tabs:** Chrome slows a hidden Scanner tab 5–10 times, and a picture fetch can then fail ("no pictures"): the card is read again later, the tab in view.
 - **Playwright and file pickers:** while the browser tool is attached to the user's Chrome, it intercepts native file dialogs, so "Add photos" looks dead to the user; drag and drop, Ctrl+V and the tool's file upload work.
 - **Size:** the unpacked extension is about 51 MB (OpenCV.js 10.9 MB twice, onnxruntime's WebAssembly 29.5 MB); the models aren't bundled.
 

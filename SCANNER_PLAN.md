@@ -133,15 +133,15 @@ Left, measured, not started (each the user's call):
 - **Changing photo** still renders the new table's rows (two dropdowns each): ~130 ms of script per change. Mounting the dropdowns on first use would cut it.
 - **The first zoom** on a photo decodes it larger (up to 160 ms a step, then 48 ms).
 
-1. **One row per print with a quantity:** today one row per card, tied to its outline (the export merges the same print, finish and language).
-2. **Several scan sessions,** named (one per binder): today there's one, until "Clear scan".
-3. **The Scanner's files in Settings** (version, date, size, "Check for update"): today on the Scanner page, the size in Settings → Stored data.
-4. **A Selling run from a scanned list** (F2F buy prices).
-5. **"Clear scan" asks nothing:** one click empties the session; a confirmation would guard it.
-6. **"No pictures":** a card whose candidates' pictures couldn't be fetched (a passing network failure, a slowed background tab) keeps "no pictures" and stays orange. It could be read again later by itself.
-7. **The website** (`site/`) doesn't mention the Scanner yet; the user updates it.
-8. **The developer page's "Method shown"** defaults to the search alone, so its top 5 hides the check's pick (the scores table shows both). One line.
-9. **The developer page in release builds:** the user wants it only in development builds, not shipped (their todo list).
+Done 2026-12-09: "Clear scan…" asks first (what goes, and how many cards weren't added yet); a "no pictures" card (its candidates' pictures couldn't be fetched: a passing network failure, a slowed background tab) is read again by itself (`SCANNER_DEV.md` section 2, "Pictures missed, read again").
+
+1. **The Scanner's files in Settings** (version, date, size, "Check for update"): today on the Scanner page, the size in Settings → Stored data.
+2. **A Selling run from a scanned list** (F2F buy prices).
+3. **The website** (`site/`) doesn't mention the Scanner yet; the user updates it.
+4. **The developer page's "Method shown"** defaults to the search alone, so its top 5 hides the check's pick (the scores table shows both). One line.
+5. **The developer page in release builds:** the user wants it only in development builds, not shipped (their todo list).
+
+Dropped (the user's choice, 2026-12-09): one row per print with a quantity (a row stays a card, tied to its outline; the export merges the same print, finish and language); several named scan sessions (one scan until "Clear scan").
 
 ### 4. Measurements and models
 
