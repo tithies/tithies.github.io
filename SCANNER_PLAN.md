@@ -26,7 +26,7 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is released, at `da
   - deleting a card deletes it, no undo;
   - a second tab only watches;
   - the scan is kept until "Clear scan".
-- **Speed:** exact speed-ups only. Options that change results wait (section 2 below).
+- **Speed:** exact speed-ups, or the same decisions with tiny score differences (measured; the user's choice, 2026-12-09). Options that change results wait (section 2 below).
 - **The name read on the card:** only on names not sure. Green from the set code and number, orange from the name line alone.
 - **Green only when it can be trusted:**
   - the picture alone makes a print sure only from a 0.40 lead, or when the search leads the other same-art prints by 0.15 on a card of 400 px or more (frames that really differ);
@@ -98,20 +98,22 @@ Each changes results, so each is measured in the trainer (`verify prints`) and b
 - **Small cards** (under about 450 px): their bottom line is misread or unreadable and the pictures are too close; they show orange.
 - **Another artwork's print:** on small or mostly covered cards (Static Snare at 410 px, Geistlight Snare at 375 px), the search can pick another artwork of the same name. That print has no same-art twins, so only the name's certainty colours it.
 
-### 2. Speed of the check
+### 2. Speed
 
-About 1.1 s a card in all, several at once:
-- **The GPU's text reading:** finding 0.33–0.38 s, reading 0.6–1 s.
-- **The second read of the bottom line:** about as long as finding, on 1 card in 4.
-- **The marks:** 0.2 s.
-- **The picture check:** beside the rest, on 4 workers.
+**Done 2026-12-09 (exact, bit for bit; numbers in `SCANNER_DEV.md` section 1):** the engine's requests side by side (one lock for onnxruntime only, outputs downloaded while the next run is queued); every photo was named twice (fixed: a job decides from the stored scan); the next photo found while one is saved; the CLS vector only; the big alphabets decoded on the GPU; the second bottom read skipped where it can't change anything; cards checking their pictures leave their place; pictures and pairs' alignments kept; normalization tables. Scanner page, 8 photos: 250 → 161 s of engine time.
 
-The options left all change the results slightly, so each needs measuring and the user's go:
-- **B.** The candidates' pictures aligned onto one of them instead of pair by pair (11 alignments instead of 21 with 6 pictures).
-- **C.** At most 4 pictures instead of 6 (the right print could be 5th or 6th).
-- **E.** Each line read at its own width (a batch is padded to its widest line today).
-- **F.** Half-precision OCR models (the GPU has `shader-f16`): likely the biggest gain, but new published files and new numbers.
-- **The marks model** on WASM instead of WebGPU, or batched over several cards: not measured.
+The check is now set by the GPU's work itself: on 85 cards the engine held the lock about 13 s in all and waited on the GPU the rest. Left:
+- **Exact, measured next:**
+  - **shader warm-up:** a run's first input shape compiles shaders on WebGPU (41 new Latin recognizer shapes on 85 cards just after a reload: batch sizes × widths); warming the common ones while the engine is idle would speed up the first minutes;
+  - **CPU workers for the picture check:** 4 today; 6 not measured.
+- **Same decisions, tiny score differences (the user's go, 2026-12-09):** measured on the labelled test photos before keeping:
+  - one recognizer run per photo instead of batches of 16 pictures (≈ 0.65 s fixed cost per run): first checked bit for bit, it may be exact;
+  - the marks model in its own worker on the CPU, beside the GPU's work.
+- **Options that change results** (each needs measuring in the trainer and the user's go):
+  - **B.** The candidates' pictures aligned onto one of them instead of pair by pair (11 alignments instead of 21 with 6 pictures).
+  - **C.** At most 4 pictures instead of 6 (the right print could be 5th or 6th).
+  - **E.** Each line read at its own width (a batch is padded to its widest line today).
+  - **F.** Half-precision OCR models (the GPU has `shader-f16`): likely the biggest gain, but new published files and new numbers.
 
 ### 3. The Scanner page
 
@@ -164,7 +166,7 @@ Left, measured, not started (each the user's call):
 ## Open decisions
 
 1. **Part 1's next steps,** and their order: the user's call.
-2. **Speed:** whether any of options B, C, E, F (section 2) is worth measuring.
+2. **Speed:** the shader warm-up and the same-decision items (section 2) next; whether any of options B, C, E, F is worth measuring.
 3. **The finish's orange:** kept as chosen; with marks v2 it's 6 % of cards.
 
 **Prices** for token estimates: Opus 5.5 list prices, $20 per million output tokens, $5 per million cache writes, $0.20 per million cache reads. Actual billing depends on the plan.

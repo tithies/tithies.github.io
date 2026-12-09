@@ -75,16 +75,27 @@
 
 **Time, in the user's Chrome** (a laptop's Radeon 680M, integrated):
 - **Opening:** ready about 8 s after a reload. The first download (models, index, OCR: about 195 MB) took about 10 s; the marks model (6 MB) downloads on first use.
-- **Finding and naming:** 2.2 s per photo: the rows show then. Finding a photo again (a newer detector): about 5 s.
-- **The check:** about 1.1 s per card in all, several at once. That's the GPU's text reading (finding 0.33–0.38 s, reading 0.6–1 s a card), the second read of the bottom line on 1 card in 4 (about as long as finding), and the marks' 0.2 s (skipped when they can't change anything). The picture check runs beside it on 4 workers.
-- **A whole run:** 24 photos in about 208 s of work.
+- **The speed round (2026-12-09),** measured on 8 labelled photos (85 cards), the Scanner's tab in front. Every card came out the same, bit for bit (outlines, top-20 scores, each line's text and confidences, the marks, the picture check, every decision); the one difference is a stored `lineSeen` no finish reads (a card whose marks weren't read):
+
+  | Engine time | Before | After |
+  |---|---|---|
+  | Scanner page, the whole run | 250 s | 161 s |
+  | naming the 8 photos | 87 s (each named twice: a bug, fixed) | 36 s |
+  | checking the 85 cards | 162 s | 124 s (just after a reload: shaders compiled on the way) |
+  | Developer page, the whole run (cards checked photo by photo) | 235 s | 138 s |
+
+  While cards are read, the page draws at 26–39 fps, its longest frame 0.35 s (34 fps before).
+- **Finding and naming:** about 4.5 s per photo of 11 cards (the rows show then).
+- **The check:** about 1.5 s per card in all, several at once, set by the GPU's text reading (finding about 0.4 s, reading 0.6–1 s a card), the second read of the bottom line (on 1 card in 8 now) and the marks (0.2 s, skipped when they can't change anything). The picture check runs beside it on 4 workers.
 - **In a background tab,** Chrome slows the page 5–10 times (12 s a card): time measurements need the Scanner's tab in front.
 
 ---
 
 ## 2. How it works
 
-**Per photo** (`pipeline.ts`; the heavy work runs in the sandboxed engine, `engine/`, one request at a time except the picture check, on its workers):
+**The engine's scheduling** (`scanner.sandbox/main.ts`, `engine/ort.ts`): requests run side by side; only onnxruntime's WebAssembly calls go one at a time, under one lock (Asyncify isn't reentrant). A run leaves its outputs on the GPU and starts their downloads before letting go of the lock (`runOrt`), so the next request's run is queued on the GPU while this one's results come back, and each request's OpenCV and JavaScript work runs in between. Model loads, warm-up and benches run alone (`EXCLUSIVE`); a photo or cut-out released while a request uses it is freed when that request ends; the other scripts' recognizers read one card at a time (outputs of hundreds of MB on the GPU).
+
+**Per photo** (`pipeline.ts`; the heavy work runs in the sandboxed engine, `engine/`; the picture check on its workers):
 1. **Find the cards** (`engine/detector.ts`, `detector-decode.ts`): the photo (orientation applied) shrunk to fit 768 px at the top-left of a grey (114) square; a heat map of card centres on 4-pixel cells with each cell's 4 corners; local maxima ≥ 0.2, convex shapes of area ≥ 16, overlaps merged (IoU > 0.5); the corners scaled back to the full photo.
 2. **Flatten** each card from the **full-resolution** photo (`warpCard`: warped at up to 2×, then shrunk with area averaging), both ways up.
 3. **Name it** (`models.ts`, `engine/features.ts`, `match.ts`):
@@ -95,16 +106,16 @@
 5. **Confidence** (`NAME_LIMITS` in `name-check.ts`): "sure" from 0.6 with a lead of 0.08 over the first other name of the top 20, "review" from 0.4, else "not recognized".
 
 **The check** (`scanner-check.ts`, `name-check.ts`, `print-check.ts`, `language.ts`; in the engine `engine/text.ts`, `engine/marks.ts`, `engine/print-visual.ts`). The same rules as the trainer's `trainer/verify.py`, kept equal by the shared test cases.
-- **When:** after naming, for each card, once the index and the OCR files are installed. Up to 4 cards at a time (`checkPhotos`), those with other prints first; the order changes no result.
+- **When:** after naming, for each card, once the index and the OCR files are installed. Up to 4 cards reading at a time (`checkPhotos`), 8 in all with those checking their pictures (a card leaves its place as it starts on them), those with other prints first; the order changes no result. The next photo loads as the one before starts its last card.
 - **The cut-out:** 672 × 936 from the full photo, the size of Scryfall's `large` pictures.
 - **The text** (PP-OCRv5 mobile, Apache-2.0): the detector finds the boxes, placed by their height on the card. The Latin recognizer reads them in stages:
   - first the bottom band (from 86 %) and 45–72 % (type line, first rules lines);
   - then 45–90 % only while the language is unclear;
   - then the name line (above 12 %) only for the name read on the card or the printed-name lookup.
 
-  Lines are 48 px tall, read 16 at a time, padded to fixed widths (`WIDTHS`: each new width compiles shaders on WebGPU). Each character's confidence is kept (the year needs it).
+  Lines are 48 px tall, read 16 at a time, padded to fixed widths (`WIDTHS`: each new width compiles shaders on WebGPU). Each character's confidence is kept (the year needs it). The Chinese–Japanese and Korean recognizers (18,385 and 11,947 characters) are decoded on the GPU (`engine/ctc-head.ts`: each step's best character and its probability, a few KB read back instead of up to 165 MB); the Latin and Cyrillic ones in JavaScript, the same way.
 - **The bottom line read a second time** (`readAgain`, the engine's `readBottomAgain` in `engine/text.ts`):
-  - **when:** no number was read on it;
+  - **when:** no number was read on it, and it can change a decision (`againMatters`): not with a single same-art print when the marks give "seen" or weren't read;
   - **how:** the cut-out's band from y 0.86, enlarged twice (cubic), its lines found again (up to 2,000 px) and read with the Latin recognizer;
   - **used for:** the print and the finish (`check.again`, not stored). A small card's number boxes are often missed or merged at the card's size.
 - **The name read on the card** (only when the search's name isn't sure):
@@ -170,7 +181,7 @@
 - **Adding photos** (`photo-drop.ts`): the photos panel is a drop place at all times; photos dropped anywhere on the page are taken; Ctrl+V pastes them ("Pasted at 21:04:33.png"). Neither works while a dialog is open.
 - **Deleting a card** (its trash button) removes it at once, no undo (the user's choice); the others keep their numbers.
 - **Job order** (`scan-queue.ts`, `nextJob`), one engine job at a time:
-  1. every queued photo found and named;
+  1. every queued photo found and named (the next one loaded and its cards found while one is searched and saved);
   2. then the photos found with an older detector, found again;
   3. then one check job over every photo with cards left, oldest first.
 
@@ -377,7 +388,10 @@ Format 2:
   - runs are batched (16 pictures), but bigger OCR batches gain nothing;
   - each new input width compiles shaders (0.2–3 s), hence the fixed widths, the common ones compiled when the page opens.
 - **onnxruntime's native WebGPU build** gave the same results and was no faster (slower on wide lines). The JSEP build stays (`engine/ort.ts`), single-threaded: threads would need cross-origin isolation, which breaks the card thumbnails elsewhere.
-- **The picture check is CPU work** (OpenCV.js): 65 % of it is the ECC alignments (21 with 6 pictures). On 4 workers, 6 pictures take 4.0 s instead of 10.9 s.
+- **The picture check is CPU work** (OpenCV.js): 65 % of it is the ECC alignments (21 with 6 pictures). On 4 workers, 6 pictures take 4.0 s instead of 10.9 s. A pair's alignment (picture B onto picture A) depends on the two pictures only: the pool keeps it by both files' SHA-256 (a third of the pairs repeat in a real scan), and the page keeps the pictures for the session by URL.
+- **Read-backs** (2026-12-09): with CPU outputs, onnxruntime reads each output back inside its run, one after the other, and the engine waited for each before the next request; with GPU outputs (`preferredOutputLocation`) a download starts by submitting its copy at once (`downloadGpuData`), so it can be started under the lock and awaited after it. The JSEP backend submits its work every 16 dispatches and on a download, not at a run's end.
+- **onnxruntime-web 1.31's ArgMax and ReduceMax** write the reduced axis's size into their shader but key the shader cache on the input's rank and their attributes only: two of them on different alphabet sizes with the same attributes would share one shader. The decoding heads differ by `keepdims` for that.
+- **React 19 renders each transition lane on its own** (`getHighestPriorityLanes`: lowest lane first), not all pending transitions together: a job's end (urgent) was committed before its results (a transition), and the next job read photos still to name. The page's jobs now decide from the stored scan.
 - **The text detector's post-processing** scores each contour on its bounding box (13 times faster than a full-size mask, the same means).
 - **A terminated Web Worker never answers:** the clients refuse calls once closed (`ClosedError`).
 - **Background tabs:** Chrome slows a hidden Scanner tab 5–10 times, and a picture fetch can then fail ("no pictures").
