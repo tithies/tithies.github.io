@@ -1,7 +1,7 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
 import { cardStatus } from '@/features/scanner/scan-export';
 import { FIND_WEIGHT, photoSummary, scanCounts, scanProgress } from '@/features/scanner/scan-progress';
-import { recheckKey, setMarksRecheck } from '@/features/scanner/scan-queue';
+import { recheckKey, setMarksRecheck, setRecheckKey } from '@/features/scanner/scan-queue';
 import type { StoredCard, StoredPhoto } from '@/features/scanner/scan-session';
 
 const quad = [
@@ -61,6 +61,19 @@ describe('scanner photo states', () => {
     expect(photoSummary(p, { checking: true })).toBe(s);
     expect(cardStatus(p.cards[0], { checking: true })).toBe('sure');
     expect(scanCounts([p], true)).toMatchObject({ checked: 2, toCheck: 0 });
+  });
+
+  it('reads again in a watching tab what the working tab reads again', () => {
+    const p = photo('a', { cards: [card(1, { check: { print: { pick: 0, how: 'only print' }, ms: 1, times: {}, v: 4 } })] });
+    try {
+      // The working tab with marks v2 and the prints' years: 3 + 2.
+      expect(setRecheckKey(5)).toBe(5);
+      expect(photoSummary(p, { checking: true }).pending).toBe(1);
+      expect(setRecheckKey(0)).toBe(0);
+      expect(photoSummary(p, { checking: true }).pending).toBe(0);
+    } finally {
+      setMarksRecheck(false);
+    }
   });
 });
 

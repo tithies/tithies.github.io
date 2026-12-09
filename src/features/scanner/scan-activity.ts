@@ -21,6 +21,9 @@ export interface ScanActivity {
   card?: { at: number; of: number };
   /** The photos being worked on now (their session ids): the tab watching the scan shows them as such. */
   photoIds?: string[];
+  /** What the working tab reads again (scan-queue.ts recheckKey): the tab watching shows the same cards as still to read
+   * (it doesn't open the prints file that tells it). */
+  recheck?: number;
   at: number;
 }
 

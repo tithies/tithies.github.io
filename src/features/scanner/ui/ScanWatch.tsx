@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { longDate } from '@/lib/format';
 import { JobProgress } from '@/lib/ui/JobProgress';
 import { hasMarks, hasOcr, installedFiles } from '../published';
-import { setMarksRecheck } from '../scan-queue';
+import { setRecheckKey } from '../scan-queue';
 import { readScanActivity, scanActivityText } from '../scan-activity';
 import { cardStatus } from '../scan-export';
 import { photoSummary } from '../scan-progress';
@@ -36,8 +36,8 @@ export function ScanWatch({ visible }: { visible: boolean }) {
   const installed = useLiveQuery(installedFiles, []) ?? null;
   const checkable = !!installed && hasOcr(installed);
   const marks = !!installed && hasMarks(installed);
-  // The same cards still to read as the tab that works (scan-queue.ts needsCheck).
-  const recheck = setMarksRecheck(checkable && marks);
+  // The same cards still to read as the tab that works (scan-queue.ts needsCheck): it says what it reads again.
+  const recheck = setRecheckKey(checkable && marks ? (activity?.recheck ?? 0) : 0);
   const pictures = usePictures(photos);
   const [shownId, setShownId] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);

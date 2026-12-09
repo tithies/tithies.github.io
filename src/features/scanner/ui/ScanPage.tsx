@@ -712,7 +712,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   // The entry is written when the progress changes (not on every render).
   // The photos being worked on, for a tab watching the scan.
   const workingOn = job ? (job.kind === 'check' ? job.photos.map((x) => x.photoId) : [job.photoId]) : [];
-  const progressKey = JSON.stringify([progress, workingOn, refinding]);
+  const progressKey = JSON.stringify([progress, workingOn, refinding, recheck]);
   useEffect(() => {
     if (!busy) {
       runBase.current = null;
@@ -722,8 +722,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     runBase.current ??= base;
     const at = Date.now();
     if (rt.state !== 'ready') void setScanActivity({ phase: 'starting', done: 0, total: 0, at });
-    else if (refinding) void setScanActivity({ phase: 'refind', done: refinding.at - 1, total: refinding.of, photo: refinding, photoIds: workingOn, at });
-    else if (progress) void setScanActivity({ phase: progress.step === 1 ? 'name' : 'check', done: progress.done, total: progress.total, photo: progress.photo, card: progress.card, photoIds: workingOn, at });
+    else if (refinding) void setScanActivity({ phase: 'refind', done: refinding.at - 1, total: refinding.of, photo: refinding, photoIds: workingOn, recheck, at });
+    else if (progress) void setScanActivity({ phase: progress.step === 1 ? 'name' : 'check', done: progress.done, total: progress.total, photo: progress.photo, card: progress.card, photoIds: workingOn, recheck, at });
   }, [busy, rt.state, progressKey]);
   useEffect(() => () => void setScanActivity(null), []);
   useIdleAway(visible, !busy && editing === 0, onIdleAway);

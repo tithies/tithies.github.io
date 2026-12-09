@@ -36,6 +36,12 @@ export function setMarksRecheck(on: boolean, years = false, marks = 1): number {
   return recheck.target;
 }
 
+/** The tab watching another tab's scan: what that tab reads again (its recheckKey). Returns it. */
+export function setRecheckKey(target: number): number {
+  recheck = { marks: target > 0, target };
+  return target;
+}
+
 /** What needsCheck reads again (0: nothing): a card's status cached for one key is redone for another (scan-export.ts
  * cardStatus, scan-progress.ts photoSummary), and the page's parts showing statuses render again when it changes. */
 export const recheckKey = (): number => recheck.target;
