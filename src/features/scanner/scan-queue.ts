@@ -4,7 +4,7 @@
  * order they were added, in one job: a photo's last visual checks run while the next photo's cards are read
  * (pipeline.ts checkPhotos). A check job stops between two cards when a new photo waits to be named.
  */
-import { keptAsIs, type StoredCard, type StoredPhoto } from './scan-session';
+import { keptAsIs, missedPictures, type StoredCard, type StoredPhoto } from './scan-session';
 
 export type ScanJob = { kind: 'name'; photoId: string } | { kind: 'refind'; photoId: string } | { kind: 'check'; photos: { photoId: string; cards: number[] }[] };
 
@@ -50,13 +50,15 @@ export const recheckKey = (): number => recheck.target;
 const corrected = (c: StoredCard) => !!(c.edit?.print || c.edit?.lang || c.edit?.finish);
 
 /**
- * A card still to check, with the every-print index's top 20 to check among: not checked yet; or, once the marks model
- * is installed, checked before it (no `v`; the user's choice, 2026-12-01: read again once), unless the user corrected
- * it or it was sent. A check that tried the marks model writes `v` even when the model failed, so it isn't read again.
+ * A card still to check, with the every-print index's top 20 to check among: not checked yet; or one whose prints'
+ * pictures couldn't be loaded, marked to be read again (`retry`); or, once the marks model is installed, checked before
+ * it (no `v`; the user's choice, 2026-12-01: read again once), unless the user corrected it or it was sent. A check
+ * that tried the marks model writes `v` even when the model failed, so it isn't read again.
  */
 export const needsCheck = (c: StoredCard): boolean => {
   if (!c.result.more) return false;
   if (!c.check) return true;
+  if (c.check.retry && missedPictures(c)) return true;
   return recheck.marks && (c.check.v ?? 0) < recheck.target && !c.sentAt && !corrected(c);
 };
 
@@ -84,6 +86,13 @@ export function nextJob(photos: readonly StoredPhoto[], opts: { check: boolean; 
   });
   return toCheck.length ? { kind: 'check', photos: toCheck } : null;
 }
+
+/**
+ * The waits before the cards that missed their pictures are read again by themselves (ScanPage), the scan idle: 30 s,
+ * then 2 min, then 10 min; after that, when the connection comes back or the page is opened again. A hidden tab waits
+ * to be shown (Chrome slows it, and its picture fetches can fail).
+ */
+export const PICTURES_RETRY_MS = [30_000, 120_000, 600_000];
 
 /** Whether a running check job should stop: a photo is waiting to be named. */
 export const shouldYield = (photos: readonly StoredPhoto[]): boolean => photos.some((p) => p.status === 'queued');

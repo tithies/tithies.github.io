@@ -13,6 +13,7 @@ import {
   keptAsIs,
   markSessionSent,
   measureScannerSession,
+  missedPictures,
   nameSessionPhoto,
   nextCardNumber,
   photoFile,
@@ -21,6 +22,7 @@ import {
   refindSessionPhoto,
   removeSessionPhoto,
   retrySessionPhoto,
+  retrySessionPictures,
   saveSessionThumb,
   saveSessionPhoto,
   sessionPhotos,
@@ -96,6 +98,34 @@ describe('scanner session store', () => {
     expect(await scannerDb.scanPictures.where('photo').equals('id2').count()).toBe(4);
     await clearScannerSession();
     expect([await scannerDb.scanPhotos.count(), await scannerDb.scanPictures.count()]).toEqual([0, 0]);
+  });
+
+  it('marks the cards that missed their pictures to be read again, until their next check', async () => {
+    const noPictures = { ms: 1, times: {}, v: CHECK_VERSION, print: { pick: 0, how: 'no pictures' as const } };
+    const missed = card(1, { check: noPictures });
+    const checked = card(2, { check: { ...noPictures, print: { pick: 0, how: 'checked: kept' as const } } });
+    const sent = card(3, { check: noPictures, sentAt: 5 });
+    const corrected = card(4, { check: noPictures, edit: { print: hit('tdc', '216', 0.83) } });
+    expect([missed, checked, sent, corrected].map(missedPictures)).toEqual([true, false, false, false]);
+    await saveSessionPhoto(photo('p', 1, { cards: [missed, checked, sent, corrected] }));
+    // A photo that couldn't be scanned isn't read: its cards stay.
+    await saveSessionPhoto(photo('f', 2, { status: 'failed', cards: [card(1, { check: noPictures })] }));
+    await saveSessionPhoto(photo('q', 3, { cards: [checked] }));
+    const changed = await retrySessionPictures();
+    expect(changed.map((p) => p.id)).toEqual(['p']);
+    expect(changed[0].cards.map((c) => c.check?.retry ?? null)).toEqual([true, null, null, null]);
+    expect(changed[0].cards.map(needsCheck)).toEqual([true, false, false, false]);
+    expect(nextJob(changed, { check: true })).toEqual({ kind: 'check', photos: [{ photoId: 'p', cards: [1] }] });
+    expect(cardStatus(changed[0].cards[0], { checking: true })).toBe('pending');
+    // Marked already: nothing more to change.
+    expect(await retrySessionPictures()).toEqual([]);
+    // Corrected while waiting: its check stays as it is.
+    const fixed = await updateSessionCard('p', 1, (c) => ({ ...c, edit: { finish: 'foil' } }));
+    expect(needsCheck(fixed!.cards[0])).toBe(false);
+    // Its next check replaces the mark.
+    const read = await updateSessionCard('p', 1, ({ edit: _edit, ...c }) => ({ ...c, check: { ...noPictures, print: { pick: 1, how: 'checked' } } }));
+    expect(read!.cards[0].check).not.toHaveProperty('retry');
+    expect(needsCheck(read!.cards[0])).toBe(false);
   });
 
   it('fails a photo and queues it again, keeping what else it has', async () => {

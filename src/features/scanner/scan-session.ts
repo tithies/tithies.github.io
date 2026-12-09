@@ -34,8 +34,9 @@ export interface StoredCard {
   /** Its flattened picture (488 × 680, WebP) is kept apart, under cutKey (scan-pictures.ts). */
   /** The search's answer (padded · CLS), with the every-print index's top 20 (`more`) for the check and the print picker. */
   result: MethodResult;
-  /** The print and language check (phase 3), once done; the text lines read are not kept. */
-  check?: Omit<CardCheck, 'lines'>;
+  /** The print and language check (phase 3), once done; the text lines read are not kept. `retry`: its prints'
+   * pictures couldn't be loaded ("no pictures"), it's waiting to be read again (retrySessionPictures). */
+  check?: Omit<CardCheck, 'lines'> & { retry?: true };
   edit?: CardEdit;
   /** When it went out in an export (it isn't sent twice). */
   sentAt?: number;
@@ -228,6 +229,26 @@ export type Refound = Pick<StoredCard, 'quad' | 'heightPx' | 'result'> & { crop:
 
 /** The user made the card theirs (corrected, moved its corners, drew it) or sent it: a newer detector leaves it. */
 export const keptAsIs = (c: StoredCard): boolean => !!(c.edit?.print || c.edit?.lang || c.edit?.finish || c.edit?.outline || c.sentAt || c.source === 'user');
+
+/** The pictures of the card's prints couldn't be loaded to compare them ("no pictures": a passing network failure, or
+ * a slowed background tab), and the user hasn't corrected or sent it: it's read again by itself (ScanPage). */
+export const missedPictures = (c: StoredCard): boolean => c.check?.print?.how === 'no pictures' && !c.sentAt && !(c.edit?.print || c.edit?.lang || c.edit?.finish);
+
+/** Every card that missed its pictures (missedPictures) is read again: marked `retry` (scan-queue.ts needsCheck), until
+ * its next check replaces it. Returns the photos changed. */
+export async function retrySessionPictures(): Promise<StoredPhoto[]> {
+  return scannerDb.transaction('rw', scannerDb.scanPhotos, async () => {
+    const out: StoredPhoto[] = [];
+    const again = (c: StoredCard) => missedPictures(c) && !c.check!.retry;
+    for (const p of await scannerDb.scanPhotos.toArray()) {
+      if (p.status !== 'named' || !p.cards.some(again)) continue;
+      const next = { ...p, cards: p.cards.map((c) => (again(c) ? { ...c, check: { ...c.check!, retry: true as const } } : c)) };
+      await scannerDb.scanPhotos.put(next);
+      out.push(next);
+    }
+    return out;
+  });
+}
 
 const sameCorners = (a: Quad, b: Quad) => a.every((p, i) => p.x === b[i].x && p.y === b[i].y);
 

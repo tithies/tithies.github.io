@@ -175,7 +175,7 @@ export function doubtWords(c: StoredCard, doubt: PrintDoubt | 'unsure' | 'no pic
       return {
         text: 'Not compared: check the print',
         reason: 'its prints couldn’t be compared',
-        detail: `The pictures of its prints couldn’t be loaded to compare them (no connection?), so it’s taken for the closest match, ${taken}.${same} ${check} ${TO_CONFIRM}`,
+        detail: `The pictures of its prints couldn’t be loaded to compare them (no connection?), so it’s taken for the closest match, ${taken}. The Scanner tries again by itself.${same} ${check} ${TO_CONFIRM}`,
       };
     default: {
       // The picture alone chose ('picture', 'unsure'): the bottom line wasn't read, or not clearly.

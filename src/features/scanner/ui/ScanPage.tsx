@@ -20,7 +20,7 @@ import { findLangPrint, findMoxfieldCards } from '../lang-prints';
 import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
 import { thumbKey } from '../scan-pictures';
 import { photoSummary, scanCounts, scanProgress, type RunBase, type ScanProgress } from '../scan-progress';
-import { needsRefind, nextJob, setMarksRecheck, shouldYield, takesNewOutline, type ScanJob } from '../scan-queue';
+import { needsRefind, nextJob, PICTURES_RETRY_MS, setMarksRecheck, shouldYield, takesNewOutline, type ScanJob } from '../scan-queue';
 import {
   addSessionPhotos,
   clearScannerSession,
@@ -30,6 +30,7 @@ import {
   keepUnchanged,
   keptAsIs,
   markSessionSent,
+  missedPictures,
   nameSessionPhoto,
   photoFile,
   photoThumb,
@@ -38,6 +39,7 @@ import {
   refindSessionPhoto,
   removeSessionPhoto,
   retrySessionPhoto,
+  retrySessionPictures,
   saveSessionThumb,
   sessionPhotos,
   sessionPictures,
@@ -565,6 +567,51 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     })();
   }, [rt.state, rt.engine, rt.namer, job, photos, checkable, checkOpts, show]);
 
+  // The cards whose prints' pictures couldn't be loaded ("no pictures") are read again by themselves once the work is
+  // done: after PICTURES_RETRY_MS's waits (counted from this opening), at once when the connection comes back, the tab
+  // in view. `queued`: marked to be read again, not read yet.
+  const missed = useMemo(() => {
+    let open = 0;
+    let queued = 0;
+    for (const p of photos ?? []) for (const c of p.cards) if (missedPictures(c)) c.check!.retry ? queued++ : open++;
+    return { open, queued };
+  }, [photos]);
+  const picturesTries = useRef(0);
+  const idle = !job;
+  useEffect(() => {
+    if (!missed.open) {
+      // Every such card read with its pictures (or gone): the waits start over.
+      if (!missed.queued) picturesTries.current = 0;
+      return;
+    }
+    if (rt.state !== 'ready' || !checkable || !idle || missed.queued) return;
+    let due = false;
+    let timer: number | undefined;
+    const stop = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', whenDue);
+      document.removeEventListener('visibilitychange', onShown);
+    };
+    const retry = () => {
+      stop();
+      picturesTries.current++;
+      void retrySessionPictures()
+        .then((changed) => changed.forEach(show))
+        .catch((e) => console.error('Scanner: marking the cards without pictures to be read again', e));
+    };
+    // A hidden tab waits to be shown: Chrome slows it, and its picture fetches can fail.
+    const whenDue = () => {
+      due = true;
+      if (document.visibilityState === 'visible') retry();
+    };
+    const onShown = () => due && document.visibilityState === 'visible' && retry();
+    const wait = PICTURES_RETRY_MS[picturesTries.current];
+    if (wait !== undefined) timer = window.setTimeout(whenDue, wait);
+    window.addEventListener('online', whenDue);
+    document.addEventListener('visibilitychange', onShown);
+    return stop;
+  }, [missed.open, missed.queued, idle, rt.state, checkable, show]);
+
   const addFiles = async (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith('image/'));
     if (!images.length) return;
@@ -658,9 +705,12 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setSelected(c.n);
   };
   const items = useMemo(() => toExportItems(photos ?? []), [photos]);
+  const unsent = useMemo(() => listedCards.filter(({ c }) => !c.sentAt).length, [listedCards]);
   const reviewPhotos = new Set(toReview.map(({ p }) => p.id)).size;
   /** "Add to …" with cards still being read or to review: asked first. */
   const [confirmExport, setConfirmExport] = useState(false);
+  /** "Clear scan…": asked first. */
+  const [confirmClear, setConfirmClear] = useState(false);
   /** Moxfield's cards for the prints in another language being found, before the export opens. */
   const [findingCards, setFindingCards] = useState(false);
   /**
@@ -693,7 +743,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     else setExporting(true);
   };
   /** Photos dropped anywhere on the page or pasted are added, unless a dialog is open. */
-  const dialogOpen = picking !== null || exporting || confirmExport || pickingExport || viewedExport !== null;
+  const dialogOpen = picking !== null || exporting || confirmExport || confirmClear || pickingExport || viewedExport !== null;
   const dropping = usePhotoDrop(visible && rt.state === 'ready', !dialogOpen, (files) => void addFiles(files));
 
   // Keys: A adds a missed card, Esc stops (or lets go of the selected card), N goes to the next card to review (only
@@ -706,7 +756,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       if (e.key === 'Escape') {
         // Stops adding a card, else lets go of the selected one (its panel closes), unless it closes a dialog.
         if (adding) setAdding(false);
-        else if (picking === null && !exporting && !confirmExport) setSelected(null);
+        else if (picking === null && !exporting && !confirmExport && !confirmClear) setSelected(null);
       } else if (e.key === 'a' || e.key === 'A') shown?.status === 'named' && setAdding(true);
       else if (e.key === 'n' || e.key === 'N') nextToReview();
     };
@@ -743,6 +793,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setPicking(null);
     setExporting(false);
     setConfirmExport(false);
+    setConfirmClear(false);
     setPickingExport(false);
     setViewedExport(null);
   }, [visible]);
@@ -932,8 +983,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                   </Button>
                 )}
                 <Tooltip label="Stops the scan and empties it: photos, cards and corrections" withinPortal>
-                  <Button size="xs" variant="default" color="red" onClick={() => void clearScan()}>
-                    Clear scan
+                  <Button size="xs" variant="default" color="red" onClick={() => setConfirmClear(true)}>
+                    Clear scan…
                   </Button>
                 </Tooltip>
                 <AddPhotosButton size="xs" variant="light" onFiles={(files) => void addFiles(files)} />
@@ -1048,6 +1099,32 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               }}
             >
               Add anyway
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+      <Modal opened={confirmClear} onClose={() => setConfirmClear(false)} title="Clear the scan?" centered>
+        <Stack>
+          <Text size="sm">
+            Its {plural(photos?.length ?? 0, 'photo')} and {plural(listedCards.length, 'card')} go, with your corrections{busy ? ', and the work under way stops' : ''}. This can’t be undone.
+          </Text>
+          {canExport && unsent > 0 && (
+            <Text size="sm">
+              {unsent === listedCards.length ? `None of them has been added to ${site.label} yet.` : `${plural(unsent, 'card')} ${unsent === 1 ? 'hasn’t' : 'haven’t'} been added to ${site.label} yet.`}
+            </Text>
+          )}
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setConfirmClear(false)}>
+              Cancel
+            </Button>
+            <Button
+              color="red"
+              onClick={() => {
+                setConfirmClear(false);
+                void clearScan();
+              }}
+            >
+              Clear scan
             </Button>
           </Group>
         </Stack>
