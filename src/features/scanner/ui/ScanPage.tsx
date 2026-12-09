@@ -10,7 +10,8 @@ import { longDate } from '@/lib/format';
 import { JobProgress } from '@/lib/ui/JobProgress';
 import { siteOf } from '@/lib/sites/registry';
 import { quadIoU, type Quad } from '../geometry';
-import { checkPhotos, disposePhoto, loadPhoto, nameQuads, scanPhoto, ScanStopped, type CardMatch } from '../pipeline';
+import type { ScannerEngine } from '../engine-client';
+import { checkPhotos, disposePhoto, findCards, loadPhoto, nameQuads, scanPhoto, ScanStopped, type CardMatch, type FoundPhoto } from '../pipeline';
 import type { IndexPrint } from '../index-file';
 import { ClosedError } from '../protocol';
 import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
@@ -390,38 +391,90 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
 
   // The installed detector: photos found with another (an older one) are found again once.
   const detector = rt.installed?.manifest.files.detector.sha256;
+
+  /**
+   * The next photo to name, loaded in the engine and its cards found while the one before is searched and saved: its
+   * name job starts there (the engine doesn't wait for the page between two photos). For this engine and scan only.
+   */
+  const prefetch = useRef<{ photoId: string; engine: ScannerEngine; gen: number; found: Promise<FoundPhoto | null> } | null>(null);
+  const dropPrefetch = () => {
+    const x = prefetch.current;
+    prefetch.current = null;
+    if (x) void x.found.then((f) => f && x.engine.call({ type: 'releasePhoto', photoId: f.id }).catch(() => undefined));
+  };
+  /** Starts on the oldest photo still to name after `currentId`. */
+  const prefetchAfter = (engine: ScannerEngine, currentId: string, my: number) => {
+    if (prefetch.current || gen.current !== my) return;
+    const q = photosRef.current.filter((x) => x.status === 'queued' && x.id !== currentId).sort((a, b) => a.addedAt - b.addedAt)[0];
+    if (!q) return;
+    const found = (async () => {
+      const file = await photoFile(q.id);
+      return file && gen.current === my ? await findCards(engine, new File([file], q.name, { type: q.type }), { scale: 1, modelThreshold: 0.2 }) : null;
+    })().catch(() => null);
+    prefetch.current = { photoId: q.id, engine, gen: my, found };
+  };
   // The work, one job at a time: every photo named first, then the outlines of photos found with an older detector,
   // then the checks.
   useEffect(() => {
     if (rt.state !== 'ready' || job || !photos || !rt.engine) return;
-    const next = nextJob(photos, { check: checkable, detector });
-    if (!next) return;
+    const shown = nextJob(photos, { check: checkable, detector });
+    if (!shown) return;
     const engine = rt.engine;
     const my = gen.current;
     const live = () => gen.current === my;
-    setJob({ ...next, done: 0, total: next.kind === 'check' ? next.photos.reduce((n, x) => n + x.cards.length, 0) : 0 });
+    const started = (j: ScanJob) => ({ ...j, done: 0, total: j.kind === 'check' ? j.photos.reduce((n, x) => n + x.cards.length, 0) : 0 });
+    setJob(started(shown));
+    /** The job under way (the stored scan's, once read), for its error. */
+    let current: ScanJob = shown;
     void (async () => {
       try {
+        // The job as the stored scan has it. The page draws a job's last results as a transition, after the job's end:
+        // its photos could still show them to do, and the same photo was named twice (2026-12-09).
+        const stored = await sessionPhotos();
+        if (!live()) return;
+        const found = nextJob(stored, { check: checkable, detector });
+        if (!found) {
+          // Nothing left: the page catches up with the stored scan now (with the job's end, in one render).
+          for (const x of stored) show(x);
+          return;
+        }
+        if (JSON.stringify(found) !== JSON.stringify(shown)) setJob(started(found));
+        const next = (current = found);
+        // A photo found ahead for another job than this one (removed, cleared, another engine) goes.
+        const pre = prefetch.current;
+        const mine = pre && next.kind === 'name' && pre.photoId === next.photoId && pre.engine === engine && pre.gen === my ? pre : null;
+        if (mine) prefetch.current = null;
+        else dropPrefetch();
         if (next.kind === 'name') {
-          const p = photos.find((x) => x.id === next.photoId)!;
+          const p = stored.find((x) => x.id === next.photoId)!;
           const file = await photoFile(p.id);
-          if (!file) throw new Error('The photo’s file is missing from the scan');
-          const scan = await scanPhoto(engine, new File([file], p.name, { type: p.type }), rt.namer, { scale: 1, modelThreshold: 0.2, cleanup: true, check: null, stop: () => !live() }, (done, total) =>
-            setJob((j) => live() && j ? { ...j, done, total } : j),
+          if (!file) {
+            if (mine) void mine.found.then((f) => f && engine.call({ type: 'releasePhoto', photoId: f.id }).catch(() => undefined));
+            throw new Error('The photo’s file is missing from the scan');
+          }
+          // Found ahead (null when that failed: found here, and its error shows as usual).
+          const found = (await mine?.found) ?? undefined;
+          const scan = await scanPhoto(
+            engine,
+            new File([file], p.name, { type: p.type }),
+            rt.namer,
+            { scale: 1, modelThreshold: 0.2, cleanup: true, check: null, stop: () => !live(), found, onFeatures: () => prefetchAfter(engine, p.id, my) },
+            (done, total) => setJob((j) => (live() && j ? { ...j, done, total } : j)),
           );
           try {
             const cards: StoredCard[] = [];
+            const named = scan.cards.filter((c) => c.byMethod[CHECKED_METHOD]);
+            // The cut-outs encoded together.
+            const blobs = await Promise.all(named.map((c) => cropBlob(c.crop)));
             const crops = new Map<number, Blob>();
-            for (const c of scan.cards) {
-              const result = c.byMethod[CHECKED_METHOD];
-              if (!result) continue;
-              cards.push({ n: c.n, quad: c.quad, heightPx: c.heightPx, source: c.source, result });
-              crops.set(c.n, await cropBlob(c.crop));
-            }
-            const named = live() ? await nameSessionPhoto(p.id, { width: scan.width, height: scan.height, cards, detector }, crops) : null;
-            if (named && live()) {
-              for (const c of named.cards) pictures.put(cutKey(p.id, c), crops.get(c.n)!);
-              startTransition(() => show(named));
+            named.forEach((c, i) => {
+              cards.push({ n: c.n, quad: c.quad, heightPx: c.heightPx, source: c.source, result: c.byMethod[CHECKED_METHOD] });
+              crops.set(c.n, blobs[i]);
+            });
+            const saved = live() ? await nameSessionPhoto(p.id, { width: scan.width, height: scan.height, cards, detector }, crops) : null;
+            if (saved && live()) {
+              for (const c of saved.cards) pictures.put(cutKey(p.id, c), crops.get(c.n)!);
+              startTransition(() => show(saved));
             }
           } finally {
             disposePhoto(scan);
@@ -429,7 +482,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         } else if (next.kind === 'refind') {
           // Found again with the new detector: a card the user hasn't made theirs takes the new outline when it
           // names the same card (scan-queue.ts takesNewOutline; a corrected outline fits the card better, and stays).
-          const p = photos.find((x) => x.id === next.photoId)!;
+          const p = stored.find((x) => x.id === next.photoId)!;
           const file = await photoFile(p.id);
           if (!file) throw new Error('The photo’s file is missing from the scan');
           const scan = await scanPhoto(engine, new File([file], p.name, { type: p.type }), rt.namer, { scale: 1, modelThreshold: 0.2, cleanup: true, check: null, stop: () => !live() });
@@ -464,7 +517,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
           // A photo without its file (never seen) fails, as it would to be named: else it would be asked again and again.
           for (const [i, { photoId }] of next.photos.entries()) if (!files[i] && live()) show(await failSessionPhoto(photoId, 'The photo’s file is missing from the scan'));
           const todo = next.photos.flatMap(({ photoId, cards: ns }, i) => {
-            const p = photos.find((x) => x.id === photoId);
+            const p = stored.find((x) => x.id === photoId);
             const file = files[i];
             return p && file ? [{ p, file, cards: p.cards.filter((c) => ns.includes(c.n)) }] : [];
           });
@@ -500,11 +553,11 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         if (!live() || e instanceof ScanStopped || e instanceof ClosedError) return;
         const msg = (e as Error).message;
         // Plain words on the page, the details in the console.
-        console.error(`Scanner: ${next.kind === 'name' ? 'naming a photo’s cards' : next.kind === 'refind' ? 'finding a photo’s cards again' : 'checking cards'}`, e);
-        if (next.kind === 'name') show(await failSessionPhoto(next.photoId, msg));
-        else if (next.kind === 'refind') {
+        console.error(`Scanner: ${current.kind === 'name' ? 'naming a photo’s cards' : current.kind === 'refind' ? 'finding a photo’s cards again' : 'checking cards'}`, e);
+        if (current.kind === 'name') show(await failSessionPhoto(current.photoId, msg));
+        else if (current.kind === 'refind') {
           // Its cards stay as they were, and it isn't tried again with this detector.
-          if (detector) show(await refindSessionPhoto(next.photoId, detector, new Map()));
+          if (detector) show(await refindSessionPhoto(current.photoId, detector, new Map()));
         } else setError('Some cards’ print and language couldn’t be read: the Scanner tries again. If this message keeps coming back, reload the page.');
       } finally {
         if (live()) setJob(null);
@@ -662,6 +715,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   });
 
   const removePhoto = async (id: string) => {
+    if (prefetch.current?.photoId === id) dropPrefetch();
     await removeSessionPhoto(id);
     setPhotos((ps) => ps?.filter((p) => p.id !== id) ?? null);
     if (shownId === id) setShownId(photosRef.current.find((p) => p.id !== id)?.id ?? null);
@@ -669,6 +723,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   /** Stops everything (the running job stops at its next card) and empties the scan. */
   const clearScan = async () => {
     gen.current++;
+    dropPrefetch();
     setJob(null);
     setPhotos([]);
     setShownId(null);
