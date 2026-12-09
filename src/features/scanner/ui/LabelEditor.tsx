@@ -368,6 +368,8 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
             outline: '1px solid var(--mantine-color-default-border)',
           }}
           draggable={false}
+          // A new photo doesn't hold the page's next frame back while it's decoded.
+          decoding="async"
         />
         <svg
           ref={svgRef}
@@ -412,11 +414,6 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
                   {!panel && <title>{`#${numberOf(c, i)} ${c.name}${c.set ? ` (${c.set.toUpperCase()} #${c.cn})` : ''}`}</title>}
                 </polygon>
                 <circle cx={center.x} cy={center.y} r={font * 0.9} fill={color} pointerEvents="none" />
-                {busy?.(c) && (
-                  <circle cx={center.x} cy={center.y} r={font * 1.3} fill="none" stroke={color} strokeWidth={stroke * 1.5} strokeLinecap="round" strokeDasharray={`${font * 2} ${font * 6.2}`} pointerEvents="none">
-                    <animateTransform attributeName="transform" type="rotate" from={`0 ${center.x} ${center.y}`} to={`360 ${center.x} ${center.y}`} dur="1s" repeatCount="indefinite" />
-                  </circle>
-                )}
                 <text x={center.x} y={center.y} fill="white" fontSize={font} fontWeight={700} textAnchor="middle" dominantBaseline="central" pointerEvents="none">
                   {numberOf(c, i)}
                 </text>
@@ -454,6 +451,35 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
             </>
           )}
         </svg>
+        {/* The rings around the cards being worked on, spinning: each apart from the photo, turned by the browser's
+            compositor (an SVG animation drew the photo's whole layer again on the page's thread, every frame). */}
+        {drawn &&
+          busy &&
+          cards.map((c) => {
+            if (!c.quad || !busy(c)) return null;
+            const center = centroid(drag && drag.id === c.id ? drag.quad : c.quad);
+            const r = font * 1.3;
+            const half = r + stroke;
+            return (
+              <div
+                key={c.id}
+                className="ti-spin"
+                style={{
+                  position: 'absolute',
+                  left: `${((center.x - half - area.x0) / cw) * 100}%`,
+                  top: `${((center.y - half - area.y0) / ch) * 100}%`,
+                  width: `${((2 * half) / cw) * 100}%`,
+                  aspectRatio: '1',
+                  animationDuration: '1s',
+                  pointerEvents: 'none',
+                }}
+              >
+                <svg viewBox={`${-half} ${-half} ${2 * half} ${2 * half}`} style={{ display: 'block', width: '100%', height: '100%', overflow: 'visible' }}>
+                  <circle r={r} fill="none" stroke={colorOf(c)} strokeWidth={stroke * 1.5} strokeLinecap="round" strokeDasharray={`${font * 2} ${font * 6.2}`} />
+                </svg>
+              </div>
+            );
+          })}
       </div>
       {/* The panel of the selected card, or of the card under the pointer, beside it (data-portal: it floats like
           Mantine's dropdowns, dashboard.css, and a press in it isn't "outside"). Under dialogs (200) and dropdowns. */}

@@ -107,7 +107,7 @@ const PhotoThumb = memo(function PhotoThumb({ p, src, sum, shown, onShow, onRetr
       >
         <Stack gap={2} align="center">
           <Box pos="relative">
-            <Image src={src} h={64} w={86} fit="cover" radius={3} alt={p.name} />
+            <Image src={src} h={64} w={86} fit="cover" radius={3} alt={p.name} decoding="async" />
             <PhotoStateIcon state={sum.state} />
           </Box>
           <Group gap={4}>
