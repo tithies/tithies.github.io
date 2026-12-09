@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { bottomCode, boxesWhere, languageOf, linesOf, nearCode, scriptOf, similarity, stageFirst, type OtherReading, type TextState } from '@/features/scanner/language';
 import type { CardMatch } from '@/features/scanner/pipeline';
 import { checkName, nameByCode, nameByLine, nameFirst, nameSure } from '@/features/scanner/name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, codeRead, cornerCovered, cornerSeen, MARK, digits, finishOf, keptByYear, marksMatter, ocrAgrees, printed, printedCodes, printedYear, readAgain, readBottom, shows } from '@/features/scanner/print-check';
+import { afterVisual, againMatters, beforeVisual, bottomSeen, candidates, codeRead, cornerCovered, cornerSeen, MARK, digits, finishOf, keptByYear, marksMatter, ocrAgrees, printed, printedCodes, printedYear, readAgain, readBottom, shows } from '@/features/scanner/print-check';
 import type { MarksRead, TextBoxGeo, TextLineRead } from '@/features/scanner/protocol';
 
 // Written by the trainer from real readings: python -m trainer verify fixture --out tests/fixtures/scanner-check.
@@ -90,6 +90,28 @@ describe('phase 3 rules decide as the trainer does', () => {
       const { state, readLatin } = staged(c);
       await readLatin(c.first);
       if (readAgain(linesOf(state)) !== (c.again != null)) diff.push(`${label(c)}: read again ${readAgain(linesOf(state))}`);
+    }
+    expect(diff).toEqual([]);
+  });
+
+  it('skips the second read only where it changes nothing: the same print and finish without it', async () => {
+    const skipped = cases.filter((c) => c.print && c.again && !againMatters(c.print.hits, c.print.marks ?? null, true));
+    expect(skipped.length).toBeGreaterThan(0);
+    const diff: string[] = [];
+    for (const c of skipped) {
+      const { state, readLatin } = staged(c);
+      await readLatin(c.first);
+      const hits = c.print!.hits;
+      const marks = c.print!.marks ?? null;
+      const decide = (lines: TextLineRead[]) => {
+        const b = beforeVisual(hits, lines, marks);
+        const d = b.decided ?? afterVisual(b.pool, b.narrowed, c.print!.used, c.print!.visual, b.read, b);
+        const cands = candidates(hits);
+        const { lineSeen } = cornerSeen(marks, bottomSeen((cands.length ? cands : [0]).map((i) => hits[i]), lines));
+        // The finish of every print of the top 20, as the page works it out again when the user picks another.
+        return JSON.stringify({ d, finishes: hits.map((h) => finishOf(h, marks, lineSeen)) });
+      };
+      if (decide(printLines(c, state)) !== decide(linesOf(state))) diff.push(`${label(c)}: decides otherwise without the second read`);
     }
     expect(diff).toEqual([]);
   });

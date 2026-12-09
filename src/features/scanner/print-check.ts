@@ -120,6 +120,16 @@ export function readBottom(lines: readonly TextLineRead[]): BottomRead {
  * lines are added to the card's for the print and the finish. */
 export const readAgain = (lines: readonly TextLineRead[]) => readBottom(lines).numbers.size === 0;
 
+/**
+ * Whether that second read can change anything for a card, else it's skipped (about half a second): only when its print
+ * is chosen among two or more same-art candidates (`prints`: the print is checked), or when the finish takes `lineSeen`
+ * from the lines (marks read without their own "seen": marks v1). With one candidate the print is that one whatever the
+ * lines say; from marks v2 on, `lineSeen` is the marks' "seen"; without marks, no finish reads it (finishOf). The
+ * language never reads it, and it isn't stored. `hits`: the hits the print is chosen among (the name read first).
+ */
+export const againMatters = (hits: readonly CardMatch[], marks: MarksRead | null | undefined, prints: boolean): boolean =>
+  (prints && candidates(hits).length >= 2) || (!!marks && marks.seen === undefined);
+
 const oneOff = (a: string, b: string) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A set code at a word's start in the bottom line's text (letters and digits only). */

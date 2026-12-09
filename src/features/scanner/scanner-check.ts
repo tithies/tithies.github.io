@@ -11,7 +11,7 @@ import type { Quad } from './geometry';
 import { boxesWhere, languageOf, linesOf, otherScripts, stageFirst, type LanguageResult, type TextState } from './language';
 import type { CardMatch, MethodResult } from './pipeline';
 import { checkName, nameFirst, nameSure, type NameDecision } from './name-check';
-import { afterVisual, beforeVisual, bottomSeen, candidates, cornerSeen, finishOf, marksMatter, MAX_PICTURES, printedCodes, readAgain, type Finish, type FinishHow, type PrintDecision } from './print-check';
+import { afterVisual, againMatters, beforeVisual, bottomSeen, candidates, cornerSeen, finishOf, marksMatter, MAX_PICTURES, printedCodes, readAgain, type Finish, type FinishHow, type PrintDecision } from './print-check';
 import type { MarksRead, TextLineRead, TextModelName } from './protocol';
 import { ensureFile, hasMarks, hasOcr, marksVersion, MARKS_ROLE, type Installed, type OcrRole } from './published';
 import { CHECK_VERSION, checkVersion } from './scan-queue';
@@ -80,14 +80,41 @@ export function printedNames(name: string, fetchFn: typeof fetch = fetch): Promi
   return p;
 }
 
-/** A print's Scryfall 'large' picture (672 × 936), or null. */
-async function picture(hit: CardMatch, fetchFn: typeof fetch = fetch): Promise<ImageBitmap | null> {
+/** The pictures fetched this session by URL, with their files' SHA-256 (the visual check's key for them), the most
+ * recent PICTURES_KEPT: the cards of a scan often share their twins. A failed fetch isn't kept. */
+const PICTURES_KEPT = 200;
+const fetched = new Map<string, Promise<{ blob: Blob; key: string } | null>>();
+
+const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+/** A print's Scryfall 'large' picture (672 × 936) and its file's SHA-256, or null. */
+async function picture(hit: CardMatch, fetchFn: typeof fetch = fetch): Promise<{ bitmap: ImageBitmap; key: string } | null> {
   const id = hit.scryfallId;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const url = `https://cards.scryfall.io/large/${hit.back ? 'back' : 'front'}/${id[0]}/${id[1]}/${id}.jpg`;
+  let file = fetched.get(url);
+  if (file) {
+    // The most recently used last.
+    fetched.delete(url);
+    fetched.set(url, file);
+  } else {
+    const p = (async () => {
+      const res = (await scryfall.add(() => fetchFn(url))) as Response;
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return { blob, key: hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())) };
+    })().catch(() => null);
+    file = p;
+    fetched.set(url, p);
+    void p.then((r) => {
+      if (!r && fetched.get(url) === p) fetched.delete(url);
+    });
+    while (fetched.size > PICTURES_KEPT) fetched.delete(fetched.keys().next().value!);
+  }
+  const f = await file;
+  if (!f) return null;
   try {
-    const res = (await scryfall.add(() => fetchFn(url))) as Response;
-    return res.ok ? await createImageBitmap(await res.blob()) : null;
+    return { bitmap: await createImageBitmap(f.blob), key: f.key };
   } catch {
     return null;
   }
@@ -187,7 +214,14 @@ export async function checkCard(
   photoId: string,
   quad: Quad,
   result: MethodResult,
-  opts: { prints: boolean; language: boolean; marksOf?: (h: CardMatch) => number | undefined; yearOf?: (h: CardMatch) => number | undefined },
+  opts: {
+    prints: boolean;
+    language: boolean;
+    marksOf?: (h: CardMatch) => number | undefined;
+    yearOf?: (h: CardMatch) => number | undefined;
+    /** Called as the card starts on its candidates' pictures (downloads, then the visual check on the workers). */
+    onPictures?: () => void;
+  },
 ): Promise<{ result: MethodResult; check: CardCheck }> {
   const t0 = performance.now();
   // Hits stored before the prints file had marks or years get them from the open index (a scan made before 2026-12).
@@ -255,8 +289,9 @@ export async function checkCard(
         named = nameFirst(hits, n.pick);
       }
     }
-    // The bottom line read again, enlarged, when no number was read on it: for the print and the finish.
-    if ((opts.prints || check.v) && readAgain(linesOf(state))) {
+    // The bottom line read again, enlarged, when no number was read on it: for the print and the finish, when it can
+    // change them (print-check.ts againMatters).
+    if ((opts.prints || check.v) && readAgain(linesOf(state)) && againMatters(named.hits, marks, opts.prints)) {
       check.again = (await engine.call({ type: 'readBottomAgain', detailId })).lines;
       lap('again');
     }
@@ -266,12 +301,14 @@ export async function checkCard(
       let d = b.decided;
       if (!d) {
         const pool = b.pool.slice(0, MAX_PICTURES);
+        opts.onPictures?.();
         const pics = await Promise.all(pool.map((i) => picture(named.hits[i])));
         const used = pool.filter((_, k) => pics[k]);
-        const bitmaps = pics.filter((x): x is ImageBitmap => !!x);
+        const got = pics.filter((x): x is { bitmap: ImageBitmap; key: string } => !!x);
+        const bitmaps = got.map((x) => x.bitmap);
         lap('pictures');
         let visual: { winner: number | null; margin: number } | null = null;
-        if (bitmaps.length >= 2) visual = await engine.call({ type: 'checkPrint', detailId, pictures: bitmaps }, bitmaps);
+        if (bitmaps.length >= 2) visual = await engine.call({ type: 'checkPrint', detailId, pictures: bitmaps, keys: got.map((x) => x.key) }, bitmaps);
         else bitmaps.forEach((x) => x.close());
         lap('visual');
         d = afterVisual(b.pool, b.narrowed, used, visual, b.read, b);
