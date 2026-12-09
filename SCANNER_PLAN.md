@@ -55,10 +55,27 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is released, at `da
 - **Relaxing the "line read" rule for the ★** (Abundant Harvest's 0.994 ★): undone for marks v2's "seen".
 - **Marks v2's "seen" alone for The List's icon's absence:** it made Guided Passage and Funeral Charm sure and wrong (their icons missed).
 - **Reading "S" after digits as 5** (Geistlight Snare's "40S"): right on 4 of 13 such reads only. Instead, a number glued to a letter is never one digit off.
+- **The text reader as a second witness for the ★/•** (2026-12-08):
+  - where it reads the character between the set code and the language, it agrees with marks v2 194 times and contradicts it once (wrongly);
+  - it rescues 1 of 10 unread finishes;
+  - it read nothing on Vandalblast.
+
+  It's used instead to label training pictures (`marks relabel`), where its ★ is never wrong, but it rarely reads a ★ on clean pictures (37 of 696).
+- **Marks v3 at the 0.9 bar:** two wrong reads at 0.917 and 0.925; the bar became 0.95 (v2 would have needed 0.98).
 
 ---
 
 ## Remaining work
+
+### 0. In progress (2026-12-09): publishing marks v3
+- **Done:**
+  - marks v3 is trained and released in the trainer (`models/marks-v3`) and measured (`SCANNER_DEV.md` section 3, the trainer's README section 10);
+  - the page for it is pushed (the ★/• bar at 0.95, each new marks model reading the cards again once).
+- **To do:**
+  1. On the PC, `python -m trainer refresh --dry-run`, then `python -m trainer refresh`. That publishes marks v3 alone; the detector stays v5. It must come after the page's release with the 0.95 bar: at the old 0.9, v3 makes two wrong reads.
+  2. Build into the user's Chrome (`npm run build:win`, reload the extension when nothing runs), click the Scanner's **Update**, and let the scan's cards be read again once.
+  3. Compare the page with the trainer (`work/marks/prints-*-v5-marks-v3.json`; the method is in `SCANNER_DEV.md` section 5). The user's pasted Abundant Harvest should no longer say "Corner covered".
+  4. Then update `SCANNER_DEV.md` section 1 and this section.
 
 ### 1. Prints and finishes the check still misses
 
@@ -74,7 +91,7 @@ Each changes results, so each is measured in the trainer (`verify prints`) and b
 - **The marks, after v3** (2026-12-09):
   - **pale borderless cards:** the user's pasted Abundant Harvest (STA #111 JA) reads ★ 0.87 with v3 (v2: • 0.70), under the bar: unread. The text reader rarely reads a ★ on clean pictures (37 of 696), so few such pictures get a ★ label in training;
   - **borderline ★/•:** Vandalblast's soft ★ (• 0.925 on v5's outline) and Xantcha's • on a macro photo (★ 0.917) are unread under the 0.95 bar, not wrong; a model sure of them would read them;
-  - **other stamps** (store, event, "Love your LGS": Ranger Class's in-store PAFR #202a) and foil treatments (halo, surge, galaxy) of the same collector line.
+  - **other stamps** (store, event, "Love your LGS": Ranger Class's in-store PAFR #202a) and foil treatments (halo, surge, galaxy) of the same collector line: **their own round** (the user's choice, 2026-12-08). It starts with a survey of what Scryfall's data (`promo_types`) and scans can teach, then new outputs on the marks model, and new rules and texts in the page.
 - **The finish's orange:** with marks v3, the 0.95 bar and "no shooting star", 14 of 254 test cards (6 %) have an unread finish, down from 13–18 %: covered corners, small cards, and ★/• reads between 0.9 and 0.95.
 - **The bottom line's tiniest text** (Fog's "172/249" on the 2003 frame's pebbled border): B2, a reader trained on collector lines (Scryfall's bands "photographed", labels from the clean scans), if wanted. Its own plan.
 - **A print read beyond the 20 closest:** Path of Ancestry's print (CMM #423) isn't among them (lands have dozens of same-art prints). A set code and number read could take any print of that name.
