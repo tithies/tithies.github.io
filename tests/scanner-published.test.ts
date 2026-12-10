@@ -1,4 +1,4 @@
-import { checkLatest, downloadPublished, eagerRoles, ensureFile, fileKey, indexOnlyUpdate, installDropped, installedFiles, MANIFEST_URL, measurePublished, missingFiles, parseManifest, readFile, sha256Hex, type Manifest } from '@/features/scanner/published';
+import { bytesNeeded, checkLatest, downloadPublished, eagerRoles, ensureFile, fileKey, indexOnlyUpdate, installDropped, installedFiles, MANIFEST_URL, measurePublished, missingFiles, parseManifest, readFile, sha256Hex, updateKind, type Manifest } from '@/features/scanner/published';
 import { MODEL_CACHE } from '@/features/scanner/model-cache';
 import { scannerDb } from '@/features/scanner/store';
 
@@ -167,6 +167,26 @@ describe('index-only updates', () => {
     expect(indexOnlyUpdate(installed, { at: 2, error: 'offline' })).toBe(false);
     // Files dropped on the page stay until the user updates.
     expect(indexOnlyUpdate({ ...installed, commit: null }, { at: 2, manifest: m2, commit: COMMIT2 })).toBe(false);
+  });
+
+  it('tells Settings what the latest check found: nothing newer, newer cards, or a new version', async () => {
+    const files = v1files();
+    const m1 = await manifestFor(files);
+    const installed = { manifest: m1, commit: COMMIT, installedAt: 1 };
+    const m2 = await manifestFor({ ...files, 'index-1.bin': file('index two'), 'prints-1.json.gz': file('prints two') });
+    const m3 = await manifestFor({ ...files, 'card-recognizer.onnx': file('recognizer v3'), 'index-1.bin': file('index three') });
+    expect(updateKind(installed, { at: 2, manifest: m1, commit: COMMIT })).toBe('none');
+    expect(updateKind(installed, { at: 2, error: 'offline' })).toBe('none');
+    expect(updateKind(installed, null)).toBe('none');
+    expect(updateKind(null, { at: 2, manifest: m2, commit: COMMIT2 })).toBe('none');
+    expect(updateKind(installed, { at: 2, manifest: m2, commit: COMMIT2 })).toBe('cards');
+    expect(updateKind(installed, { at: 2, manifest: m3, commit: COMMIT2 })).toBe('version');
+    // Files dropped on the page: the published ones are a new version (the Update button).
+    expect(updateKind({ ...installed, commit: null }, { at: 2, manifest: m2, commit: COMMIT2 })).toBe('version');
+    // Nothing stored here: the whole download.
+    store.clear();
+    const all = Object.values(m3.files).reduce((s, f) => s + (f?.bytes ?? 0), 0);
+    expect(await bytesNeeded(m3)).toBe(all);
   });
 });
 

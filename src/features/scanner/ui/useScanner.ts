@@ -5,11 +5,12 @@
  * models of the print and language check, and the updates (a new index alone downloads by itself and replaces the
  * open one between jobs; new models wait for the user's "Update").
  */
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScannerEngine } from '../engine-client';
 import { dropOldModelFiles } from '../model-cache';
 import { printIndexNamer, openPrintIndex, type PrintIndex } from '../print-index';
-import { checkLatest, downloadPublished, eagerRoles, indexOnlyUpdate, installedFiles, missingFiles, readFile, type Installed, type LatestCheck, type Manifest } from '../published';
+import { bytesNeeded, checkLatest, downloadPublished, installedFiles, lastCheck, missingFiles, readFile, updateKind, type Installed, type LatestCheck } from '../published';
 import type { Namer } from '../pipeline';
 import { TextModels } from '../scanner-check';
 
@@ -43,12 +44,6 @@ export interface ScannerRuntime {
 
 /** The same install (read again from storage): kept as is, so what depends on it (the open index) stays. */
 const sameInstall = (a: Installed | null, b: Installed | null) => !!a && !!b && a.commit === b.commit && a.installedAt === b.installedAt && a.manifest.created === b.manifest.created;
-
-/** Bytes of the files a manifest needs that aren't stored here yet. */
-async function bytesNeeded(m: Manifest): Promise<number> {
-  const missing = await missingFiles(m, eagerRoles(m));
-  return missing.reduce((s, r) => s + (m.files[r]?.bytes ?? 0), 0);
-}
 
 /** `idle`: no scan job is running (a new index is swapped in only then). */
 export function useScanner(idle: boolean): ScannerRuntime {
@@ -135,8 +130,16 @@ export function useScanner(idle: boolean): ScannerRuntime {
     };
   }, [target, installed]);
 
-  const indexOnly = indexOnlyUpdate(installed, latest);
-  const modelUpdate = !!installed && !!latest?.manifest && !!latest.commit && latest.commit !== installed.commit && !indexOnly;
+  const kind = updateKind(installed, latest);
+  const indexOnly = kind === 'cards';
+  const modelUpdate = kind === 'version';
+
+  // A check made elsewhere (Settings' "Check for update", another tab) reaches a Scanner already open: newer cards
+  // download by themselves, a new version shows its Update.
+  const storedCheck = useLiveQuery(() => lastCheck(), []);
+  useEffect(() => {
+    if (storedCheck) setLatest((cur) => (!cur || storedCheck.at > cur.at ? storedCheck : cur));
+  }, [storedCheck]);
 
   const getFiles = useCallback(async () => {
     const l = latest?.manifest && latest.commit ? latest : await checkLatest({ force: true });

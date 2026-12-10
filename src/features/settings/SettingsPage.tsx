@@ -1,5 +1,6 @@
 import { Stack, Text, Title } from '@mantine/core';
 import { SellingSettings } from '@/features/f2f-buylist/ui/SellingSettings';
+import { ScannerSettings } from '@/features/scanner/ui/ScannerSettings';
 import { AccountsSettings } from './AccountsSettings';
 import { GeneralSettings } from './GeneralSettings';
 import { RemoveAllSection } from './RemoveAllSection';
@@ -21,6 +22,7 @@ export function SettingsPage() {
       <AccountsSettings />
       <SiteSettings />
       <SellingSettings />
+      <ScannerSettings />
       <StoredDataSection />
       <ResetSection />
       <RemoveAllSection />

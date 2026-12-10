@@ -1,6 +1,6 @@
 import { ActionIcon, AppShell, Box, Burger, Divider, Group, Loader, NavLink, Stack, Text, Title, Tooltip, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconArrowsDiff, IconCards, IconCash, IconHistory, IconListDetails, IconMoon, IconSettings, IconSun } from '@tabler/icons-react';
+import { IconArrowsDiff, IconCamera, IconCards, IconCash, IconHistory, IconListDetails, IconMoon, IconSettings, IconSun } from '@tabler/icons-react';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
@@ -26,8 +26,10 @@ const NAV: { label: string; icon: typeof IconCash; links: { to: string; label: s
   {
     label: 'Collection',
     icon: IconCards,
-    // The Scanner (/collection/scanner) is hidden from the menu for now: open it by its address.
-    links: [{ to: '/collection/comparator', label: 'Comparator', icon: IconArrowsDiff }],
+    links: [
+      { to: '/collection/comparator', label: 'Comparator', icon: IconArrowsDiff },
+      { to: '/collection/scanner', label: 'Scanner', icon: IconCamera },
+    ],
   },
 ];
 

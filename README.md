@@ -112,9 +112,9 @@ The export is reusable by other pages: `src/lib/export/` (export list, dialog, p
 
 ## Feature 3 — Scanner
 
-**The Scanner** adds cards from photos. It's not in the menu yet: open `dashboard.html#/collection/scanner` (the dashboard's address, ending in `#/collection/scanner`). Drop photos of your cards (spread on a table, a binder page, a hand of cards…), and Tithies finds every card in them, names it among every Magic print, and reads its print and language from the card itself. You correct what needs it, then add the list to a Moxfield binder or collection.
+**The Scanner** (*Collection → Scanner* in the menu) adds cards from photos. Drop photos of your cards (spread on a table, a binder page, a hand of cards…), and Tithies finds every card in them, names it among every Magic print, and reads its print and language from the card itself. You correct what needs it, then add the list to a Moxfield binder or collection.
 
-1. **The first time**, **Get the Scanner** downloads what it needs, once (about 195 MB, from Hugging Face), and keeps it in the browser (Settings → Stored data, *Scanner download*). Until it's ready the Scanner takes the whole page (*Getting the Scanner ready…*, a few seconds on each visit). New cards are added by themselves; a new version of the Scanner waits for **Update**.
+1. **The first time**, **Get the Scanner** downloads what it needs, once (about 195 MB, from Hugging Face), and keeps it in the browser (Settings → Stored data, *Scanner download*). Until it's ready the Scanner takes the whole page (*Getting the Scanner ready…*, a few seconds on each visit). New cards are added by themselves; a new version of the Scanner waits for **Update**. Settings → *Scanner* shows what it knows (the cards up to which date, its version, its size) and checks for a newer one.
 2. **Add photos**: pick them, drop them anywhere on the page, or paste one (Ctrl+V, a screenshot or a copied picture), several at once. Full camera resolution reads the most. Photos never leave the browser.
    - Each photo's cards are found and named first, so its rows show within seconds.
    - Then each card's print, language and finish are read, about 1 s a card on a laptop, several cards at once. Until then the card is violet, with a spinning ring around its number. A card whose language can't be read (too small or blurred) is taken as English: change it on its row.
@@ -144,7 +144,7 @@ The export is reusable by other pages: `src/lib/export/` (export list, dialog, p
 - Other promo stamps (store, event) and foil treatments of one card (halo, surge, galaxy) aren't told apart: pick the print.
 - Cards under about 400 px tall in the photo may get the wrong print; mostly covered cards may be missed or misnamed.
 
-The Scanner's developer page (`#/collection/scanner/dev`, not in the menu) has the labelling mode and the measurements: see `SCANNER_DEV.md`.
+The Scanner's developer page (`#/collection/scanner/dev`, not in the menu) has the labelling mode and the measurements: see `SCANNER_DEV.md`. It's only in development builds (`npm run dev`, `npm run build:win`); released builds don't carry it.
 
 ## Change log
 

@@ -152,8 +152,25 @@ export function indexOnlyUpdate(installed: Installed | null | undefined, latest:
   return a.detector.sha256 === b.detector.sha256 && a.recognizer.sha256 === b.recognizer.sha256 && others(a) !== others(b);
 }
 
+/**
+ * What the latest check found against the installed files: nothing newer ('none'), only newer cards ('cards': a new
+ * index, downloaded by itself), or a new version ('version': new models, or files dropped on the page; it waits for
+ * the user's Update on the Scanner page).
+ */
+export type UpdateKind = 'none' | 'cards' | 'version';
+export function updateKind(installed: Installed | null | undefined, latest: LatestCheck | null | undefined): UpdateKind {
+  if (!installed || !latest?.manifest || !latest.commit || latest.commit === installed.commit) return 'none';
+  return indexOnlyUpdate(installed, latest) ? 'cards' : 'version';
+}
+
 /** The roles a manifest's first download fetches: the four files, and the eager OCR files it lists. */
 export const eagerRoles = (m: Manifest): AnyRole[] => [...ROLES, ...OCR_EAGER.filter((r) => m.files[r])];
+
+/** Bytes of the files a manifest's download fetches that aren't stored here yet. */
+export async function bytesNeeded(m: Manifest): Promise<number> {
+  const missing = await missingFiles(m, eagerRoles(m));
+  return missing.reduce((s, r) => s + (m.files[r]?.bytes ?? 0), 0);
+}
 
 /** The manifest's files this browser doesn't have yet (among `roles`; those it lists). */
 export async function missingFiles(manifest: Manifest, roles: readonly AnyRole[] = eagerRoles(manifest)): Promise<AnyRole[]> {
