@@ -20,6 +20,7 @@
  */
 import type { Point, Quad } from './geometry';
 import { quadIoU, scaleQuad } from './geometry';
+import { resultFor } from './models';
 import type { MethodResult, ScannedPhoto } from './pipeline';
 
 export interface LabelCard {
@@ -201,10 +202,10 @@ export interface CardMatchView {
 export function draftFromScan(scan: ScannedPhoto, method: string, old?: readonly LabelCard[]): { photo: PhotoLabels; matches: Map<string, CardMatchView> } {
   const matches = new Map<string, CardMatchView>();
   const cards: LabelCard[] = [];
-  const view = (i: number): CardMatchView => ({ crop: scan.cards[i].crop, heightPx: scan.cards[i].heightPx, result: scan.cards[i].byMethod[method] });
+  const view = (i: number): CardMatchView => ({ crop: scan.cards[i].crop, heightPx: scan.cards[i].heightPx, result: resultFor(scan.cards[i].byMethod, method) });
   // Only labels without corners are paired by name.
   const loose = (old ?? []).map((o, l) => ({ o, l })).filter(({ o }) => !o.quad);
-  const paired = loose.length ? pairByName(loose.map(({ o }) => o), scan.cards.map((c) => c.byMethod[method]?.candidates ?? [])) : new Map<number, number>();
+  const paired = loose.length ? pairByName(loose.map(({ o }) => o), scan.cards.map((c) => resultFor(c.byMethod, method)?.candidates ?? [])) : new Map<number, number>();
   const pairs = new Map([...paired].map(([k, d]) => [loose[k].l, d]));
   const used = new Set(pairs.values());
   // Cards found where a label already has corners are that label.
@@ -218,7 +219,7 @@ export function draftFromScan(scan: ScannedPhoto, method: string, old?: readonly
     const d = pairs.get(l);
     const card: LabelCard = { ...o, id: o.id ?? newLabelId(), manual: o.manual ?? true };
     if (d !== undefined) {
-      const r = scan.cards[d].byMethod[method];
+      const r = resultFor(scan.cards[d].byMethod, method);
       card.quad = fromMatch(toFullSize(scan.cards[d].quad, scan), r).quad;
       matches.set(card.id!, view(d));
     }
@@ -226,7 +227,7 @@ export function draftFromScan(scan: ScannedPhoto, method: string, old?: readonly
   });
   scan.cards.forEach((c, i) => {
     if (used.has(i)) return;
-    const r = c.byMethod[method];
+    const r = resultFor(c.byMethod, method);
     const card: LabelCard = { ...fromMatch(toFullSize(c.quad, scan), r), id: newLabelId() };
     matches.set(card.id!, view(i));
     cards.push(card);

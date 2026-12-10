@@ -1,6 +1,7 @@
 import { useMantineTheme } from '@mantine/core';
 import { useMemo } from 'react';
 import { centroid } from '../geometry';
+import { resultFor } from '../models';
 import { confidence, type ScannedPhoto } from '../pipeline';
 
 const COLORS = { sure: 'green', review: 'orange', unknown: 'red' } as const;
@@ -24,7 +25,7 @@ export function PhotoView({ photo, src, method, selected, onSelect, showRejected
   const theme = useMantineTheme();
   const stroke = Math.max(2, Math.round(Math.max(photo.width, photo.height) / 400));
   const font = Math.max(14, Math.round(Math.max(photo.width, photo.height) / 60));
-  const cards = useMemo(() => photo.cards.map((c) => ({ c, conf: confidence(c.byMethod[method]), center: centroid(c.quad) })), [photo, method]);
+  const cards = useMemo(() => photo.cards.map((c) => ({ c, conf: confidence(resultFor(c.byMethod, method)), center: centroid(c.quad) })), [photo, method]);
 
   return (
     <div style={{ position: 'relative', width: '100%', lineHeight: 0 }}>
@@ -39,7 +40,7 @@ export function PhotoView({ photo, src, method, selected, onSelect, showRejected
         {cards.map(({ c, conf, center }) => {
           const color = theme.colors[COLORS[conf]][5];
           const isSel = selected === c.n;
-          const top = c.byMethod[method]?.candidates[0];
+          const top = resultFor(c.byMethod, method)?.candidates[0];
           return (
             <g
               key={c.n}

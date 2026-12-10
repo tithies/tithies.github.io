@@ -44,6 +44,12 @@ export const ALL_METHODS: { id: string; label: string }[] = VARIANTS.map(({ id, 
 
 /** Phase 3: padded · CLS, then the print among same-art reprints checked (scanner-check.ts). */
 export const CHECK_METHOD = 'dino-pad-cls+check';
+/** The method whose results the check reorders (it writes CHECK_METHOD). */
+export const CHECKED_METHOD = 'dino-pad-cls';
+/** A card's result for the method shown: the check's, where it didn't run (a card named again, the check off), is the
+ * search's it would have reordered. */
+export const resultFor = <T>(byMethod: Readonly<Record<string, T>>, method: string): T | undefined =>
+  byMethod[method] ?? (method === CHECK_METHOD ? byMethod[CHECKED_METHOD] : undefined);
 /** The methods the tables show: the searched ones and the checked one. */
 export const SHOWN_METHODS: { id: string; label: string }[] = [...ALL_METHODS, { id: CHECK_METHOD, label: 'Padded · CLS + print check' }];
 

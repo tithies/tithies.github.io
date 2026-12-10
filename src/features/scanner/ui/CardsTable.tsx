@@ -2,7 +2,7 @@ import { Badge, Group, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { CardThumb } from '@/lib/ui/CardThumb';
 import { scryfallImage } from '@/lib/f2f/links';
 import { ScryfallText } from '@/lib/ui/ScryfallLink';
-import { SHOWN_METHODS } from '../models';
+import { resultFor, SHOWN_METHODS } from '../models';
 import { confidence, type ScannedPhoto } from '../pipeline';
 import { sameName, type LabelCard } from '../labels';
 import { BitmapCanvas } from './BitmapCanvas';
@@ -38,7 +38,7 @@ export function CardsTable({ photo, method, labels, selected, onSelect, minHeigh
       </Table.Thead>
       <Table.Tbody>
         {photo.cards.map((c) => {
-          const r = c.byMethod[method];
+          const r = resultFor(c.byMethod, method);
           const conf = confidence(r);
           return (
             <Table.Tr key={c.n} bg={selected === c.n ? 'var(--mantine-color-blue-light)' : undefined} style={{ cursor: 'pointer' }} onClick={() => onSelect(selected === c.n ? null : c.n)}>

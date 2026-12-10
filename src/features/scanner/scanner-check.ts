@@ -16,9 +16,7 @@ import type { MarksRead, TextLineRead, TextModelName } from './protocol';
 import { ensureFile, hasMarks, hasOcr, marksVersion, MARKS_ROLE, type Installed, type OcrRole } from './published';
 import { CHECK_VERSION, checkVersion } from './scan-queue';
 
-/** The method whose results the check reorders (it writes CHECK_METHOD, models.ts). */
-export const CHECKED_METHOD = 'dino-pad-cls';
-export { CHECK_METHOD } from './models';
+export { CHECK_METHOD, CHECKED_METHOD } from './models';
 
 const ROLE: Record<TextModelName, OcrRole> = { det: 'ocrDet', latin: 'ocrLatin', main: 'ocrMain', korean: 'ocrKorean', cyrillic: 'ocrCyrillic' };
 

@@ -5,7 +5,7 @@ import { accountData } from '@/lib/accounts/data';
 import { downloadText } from '@/lib/ui/download';
 import { ScannerEngine } from '../engine-client';
 import { cacheDetector, cachedDetector, cachedRecognizer, cacheRecognizer, dropOldModelFiles } from '../model-cache';
-import { SHOWN_METHODS } from '../models';
+import { CHECK_METHOD, resultFor, SHOWN_METHODS } from '../models';
 import { TextModels } from '../scanner-check';
 import { confidence, disposePhoto, nameQuads, photoToJson, scanPhoto, type Namer, type ScannedPhoto } from '../pipeline';
 import { openPrintIndex, printIndexNamer, setOwnedOnly, type PrintIndex } from '../print-index';
@@ -117,7 +117,8 @@ export function ScannerPage() {
   const theme = useMantineTheme();
   const [current, setCurrent] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
-  const [method, setMethod] = useState<string>('dino-pad-cls');
+  // The check's pick by default (the search alone hid it); the search's where the check didn't run (resultFor).
+  const [method, setMethod] = useState<string>(CHECK_METHOD);
   const [scale, setScale] = useState('1');
   const [cleanup, setCleanup] = useState(true);
   /** Phase 3 (every-print index, with the OCR files installed): the print among same-art reprints, the language. */
@@ -572,7 +573,7 @@ export function ScannerPage() {
       file,
       todo.map((c) => c.quad!),
     ).then(
-      (res) => res.forEach((r, k) => setMatch(file, todo[k].id!, { crop: r.crop, heightPx: r.heightPx, result: r.byMethod[method] })),
+      (res) => res.forEach((r, k) => setMatch(file, todo[k].id!, { crop: r.crop, heightPx: r.heightPx, result: resultFor(r.byMethod, method) })),
       (e: Error) => setError(e.message),
     );
   }, [view, shown?.url, shown?.scan]);
@@ -582,7 +583,7 @@ export function ScannerPage() {
   const renameCard = async (file: string, id: string, quad: Quad, clicked: boolean) => {
     try {
       const [r] = await nameAt(file, [quad]);
-      const res = r.byMethod[method];
+      const res = resultFor(r.byMethod, method);
       setMatch(file, id, { crop: r.crop, heightPx: r.heightPx, result: res });
       editCards(file, (cards) =>
         cards.map((c) => {
