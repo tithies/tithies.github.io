@@ -8,6 +8,7 @@ import type { ScannerEngine } from './engine-client';
 import { cleanupShapes, type CleanupReason } from './cleanup';
 import { boundingBox, centroid, quadSize, type Box, type Quad } from './geometry';
 import { nameMargin, type Hit } from './match';
+import { nameSure } from './name-check';
 import { RUNS } from './models';
 import type { CardFeatures, CardSource, DetectedCard, DetectOptions, RejectedShape } from './protocol';
 import type { PrintInfo } from './reference';
@@ -33,6 +34,9 @@ export interface MethodResult {
   margin: number;
   /** The card matched better turned 180° (it was upside down in the photo). */
   turned: boolean;
+  /** The other way up's top 20, kept when the name isn't sure: the check may take the card that way when its text
+   * reads that way (name-check.ts otherWay). */
+  other?: CardMatch[];
 }
 
 export interface ScannedCard {
@@ -157,7 +161,8 @@ export function pairResults(hits: readonly Hit[][], prints: readonly PrintInfo[]
     const all = h.map((x) => ({ ...prints[x.index], score: x.score }));
     // Shown, scored and used for the margin: the first TOP_K, as always; the rest is phase 3's pool.
     const top = h.slice(0, TOP_K);
-    out.push({ candidates: all.slice(0, TOP_K), ...(h.length > TOP_K ? { more: all } : {}), margin: nameMargin(top, (j) => prints[j].name), turned });
+    const other = nameSure(all) ? undefined : (turned ? up : down).map((x) => ({ ...prints[x.index], score: x.score }));
+    out.push({ candidates: all.slice(0, TOP_K), ...(h.length > TOP_K ? { more: all } : {}), margin: nameMargin(top, (j) => prints[j].name), turned, ...(other ? { other } : {}) });
   }
   return out;
 }
@@ -238,7 +243,7 @@ export async function checkPhotos(
   engine: ScannerEngine,
   photos: readonly PhotoToCheck[],
   opts: CheckOptions,
-  onCard: (photo: number, k: number, out: { result: MethodResult; check: CardCheck }) => void | Promise<void>,
+  onCard: (photo: number, k: number, out: { result: MethodResult; check: CardCheck; way?: MethodResult }) => void | Promise<void>,
   stop?: () => boolean,
   skip?: (photo: number, k: number) => boolean,
 ): Promise<void> {
@@ -323,7 +328,7 @@ export function checkCards(
   photoId: string,
   cards: readonly { quad: Quad; result: MethodResult | undefined }[],
   opts: CheckOptions,
-  onCard: (k: number, out: { result: MethodResult; check: CardCheck }) => void | Promise<void>,
+  onCard: (k: number, out: { result: MethodResult; check: CardCheck; way?: MethodResult }) => void | Promise<void>,
   stop?: () => boolean,
 ): Promise<void> {
   return checkPhotos(engine, [{ photoId, cards }], opts, (_, k, out) => onCard(k, out), stop);

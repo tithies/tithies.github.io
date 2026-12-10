@@ -528,14 +528,19 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
             engine,
             todo.map(({ file, cards }) => ({ file, cards: cards.map((c) => ({ quad: c.quad, result: c.result })) })),
             checkOpts,
-            async (i, k, { result, check }) => {
+            async (i, k, { result, check, way }) => {
               if (!live()) return;
               const { p, cards } = todo[i];
               const card = cards[k];
               // The card as it is now: an outline moved meanwhile is checked again on its own. Its top 20 as the check
-              // saw them (an older scan's get their prints' marks).
+              // saw them (an older scan's get their prints' marks); the search's result the other way up when the check
+              // took it that way (its text read that way).
               const more = result.more;
-              const saved = await updateSessionCard(p.id, card.n, (c) => (sameQuad(c.quad, card.quad) ? { ...c, check: withoutLines(check), ...(more && c.result.more ? { result: { ...c.result, more } } : {}) } : c));
+              const saved = await updateSessionCard(p.id, card.n, (c) => {
+                if (!sameQuad(c.quad, card.quad)) return c;
+                const kept = way ? { result: way } : more && c.result.more ? { result: { ...c.result, more } } : {};
+                return { ...c, check: withoutLines(check), ...kept };
+              });
               // Cards finish out of order (several are checked at once): counted, with the card, in one update.
               startTransition(() => {
                 show(saved);
@@ -656,10 +661,16 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       named.crop.close();
       if (!result || !latest()) return;
       let check: StoredCard['check'];
-      if (checkOpts && rt.textModels?.available && result.more) check = withoutLines((await checkCard(engine, checkOpts.models, id, quad, result, checkOpts)).check);
+      // The check may take the card the other way up (its text read that way): the search's result that way then.
+      let taken = result;
+      if (checkOpts && rt.textModels?.available && result.more) {
+        const out = await checkCard(engine, checkOpts.models, id, quad, result, checkOpts);
+        check = withoutLines(out.check);
+        taken = out.way ?? result;
+      }
       if (!latest()) return;
       const old = n === null ? undefined : p.cards.find((c) => c.n === n);
-      const saved = await putSessionCard(p.id, { n: n ?? 0, quad, heightPx: named.heightPx, source: old?.source ?? 'user', result, ...(check ? { check } : {}) }, crop, { outline: true });
+      const saved = await putSessionCard(p.id, { n: n ?? 0, quad, heightPx: named.heightPx, source: old?.source ?? 'user', result: taken, ...(check ? { check } : {}) }, crop, { outline: true });
       if (saved) {
         pictures.put(cutKey(p.id, { n: saved.n, quad }), crop);
         show(saved.photo);

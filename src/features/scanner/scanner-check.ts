@@ -9,8 +9,9 @@ import PQueue from 'p-queue';
 import type { ScannerEngine } from './engine-client';
 import type { Quad } from './geometry';
 import { boxesWhere, languageOf, linesOf, otherScripts, stageFirst, type LanguageResult, type TextState } from './language';
+import { nameMargin } from './match';
 import type { CardMatch, MethodResult } from './pipeline';
-import { checkName, nameFirst, nameSure, type NameDecision } from './name-check';
+import { checkName, nameFirst, nameSure, otherWay, type NameDecision } from './name-check';
 import { afterVisual, againMatters, beforeVisual, bottomSeen, candidates, cornerSeen, finishOf, marksMatter, MAX_PICTURES, printedCodes, readAgain, type Finish, type FinishHow, type PrintDecision } from './print-check';
 import type { MarksRead, TextLineRead, TextModelName } from './protocol';
 import { ensureFile, hasMarks, hasOcr, marksVersion, MARKS_ROLE, type Installed, type OcrRole } from './published';
@@ -25,6 +26,9 @@ const ROLE: Record<TextModelName, OcrRole> = { det: 'ocrDet', latin: 'ocrLatin',
 export { CHECK_VERSION };
 
 export interface CardCheck {
+  /** Taken the other way up from the search's: its text read that way (name-check.ts otherWay). The card's result is
+   * the search's that way (`way` of checkCard). */
+  flipped?: true;
   /** Another name of the top 20, read on the card (its `pick` and the print's are indices into `more`). */
   name?: NameDecision;
   print?: PrintDecision;
@@ -201,10 +205,17 @@ const upright = (quad: Quad, turned: boolean): Quad => (turned ? [quad[2], quad[
 
 let nextDetail = 1;
 
+/** The search's result the other way up: its top 20 (`other`) in their order, the card's own way kept as `other`. */
+function otherWayResult(result: MethodResult, other: CardMatch[], own: CardMatch[]): MethodResult {
+  const top = other.slice(0, 5);
+  return { candidates: top, more: other, margin: nameMargin(top.map((h, index) => ({ index, score: h.score })), (i) => top[i].name), turned: !result.turned, other: own };
+}
+
 /**
- * Checks one card of a photo loaded in the engine: its name, when the card's text names another of `result.more`
- * (name-check.ts), its print among that name's same-art candidates, and its language. Returns the reordered result
- * (the pick first) and what was decided.
+ * Checks one card of a photo loaded in the engine: its way up when its text reads the other way (name-check.ts
+ * otherWay), its name, when the card's text names another of `result.more` (name-check.ts), its print among that
+ * name's same-art candidates, and its language. Returns the reordered result (the pick first), what was decided, and
+ * when the card was taken the other way up, the search's result that way (`way`: the card's result from then on).
  */
 export async function checkCard(
   engine: ScannerEngine,
@@ -220,7 +231,7 @@ export async function checkCard(
     /** Called as the card starts on its candidates' pictures (downloads, then the visual check on the workers). */
     onPictures?: () => void;
   },
-): Promise<{ result: MethodResult; check: CardCheck }> {
+): Promise<{ result: MethodResult; check: CardCheck; way?: MethodResult }> {
   const t0 = performance.now();
   // Hits stored before the prints file had marks or years get them from the open index (a scan made before 2026-12).
   const stored = result.more ?? result.candidates;
@@ -229,8 +240,11 @@ export async function checkCard(
     const m = x.marks === undefined && opts.marksOf ? withMarks(h, opts.marksOf(h)) : h;
     return x.year === undefined && opts.yearOf ? withYear(m, opts.yearOf(h)) : m;
   };
-  const hits = opts.marksOf || opts.yearOf ? stored.map(fill) : stored;
-  const detailId = `d${nextDetail++}`;
+  let hits = opts.marksOf || opts.yearOf ? stored.map(fill) : stored;
+  let detailId = `d${nextDetail++}`;
+  // Every cut-out made (the card's, and turned when it's read the other way up): released at the end.
+  const details = [detailId];
+  let way: MethodResult | undefined;
   const check: CardCheck = { ms: 0, times: {} };
   let t = performance.now();
   const lap = (k: string) => {
@@ -242,7 +256,42 @@ export async function checkCard(
   await engine.call({ type: 'cardDetail', photoId, detailId, quad: upright(quad, result.turned) });
   lap('cutOut');
   try {
-    // The marks first (a small model, on the cut-out): the print and the finish use them.
+    await models.ensure('det');
+    await models.ensure('latin');
+    lap('models');
+    // The text read in stages (language.ts): first the bottom band and the type line's area.
+    const textOf = async (id: string) => {
+      const state: TextState = { boxes: (await engine.call({ type: 'findText', detailId: id })).boxes, lines: new Map() };
+      lap('find');
+      const readLatin = async (idx: number[]) => {
+        const todo = [...new Set(idx)].sort((a, b) => a - b).filter((i) => !state.lines.has(i));
+        if (!todo.length) return;
+        const r = await engine.call({ type: 'readText', detailId: id, model: 'latin', lines: todo });
+        todo.forEach((i, k) => state.lines.set(i, r.lines[k]));
+      };
+      await readLatin(boxesWhere(state, stageFirst));
+      lap('read');
+      return { id, state, readLatin };
+    };
+    let { state, readLatin } = await textOf(detailId);
+    if (opts.prints) {
+      // Read the other way up when its name line fits none of the names found, taken that way when it fits one there.
+      const other = result.other && (opts.marksOf || opts.yearOf ? result.other.map(fill) : result.other);
+      const turned = await otherWay(hits, state, readLatin, other, async () => {
+        const id = `d${nextDetail++}`;
+        details.push(id);
+        await engine.call({ type: 'cardDetail', photoId, detailId: id, quad: upright(quad, !result.turned) });
+        return textOf(id);
+      });
+      lap('way');
+      if (turned && other) {
+        ({ id: detailId, state, readLatin } = turned);
+        way = otherWayResult(result, other, stored);
+        hits = other;
+        check.flipped = true;
+      }
+    }
+    // The marks (a small model, on the cut-out): the print and the finish use them.
     let marks: MarksRead | null = null;
     if (models.hasMarks) {
       // With the prints' years, 3 + the marks model's version (v2: 5), else 3: read again once a newer one is at hand.
@@ -263,20 +312,6 @@ export async function checkCard(
         lap('marks');
       }
     }
-    await models.ensure('det');
-    await models.ensure('latin');
-    lap('models');
-    // The text read in stages (language.ts): first the bottom band and the type line's area.
-    const state: TextState = { boxes: (await engine.call({ type: 'findText', detailId })).boxes, lines: new Map() };
-    lap('find');
-    const readLatin = async (idx: number[]) => {
-      const todo = [...new Set(idx)].sort((a, b) => a - b).filter((i) => !state.lines.has(i));
-      if (!todo.length) return;
-      const r = await engine.call({ type: 'readText', detailId, model: 'latin', lines: todo });
-      todo.forEach((i, k) => state.lines.set(i, r.lines[k]));
-    };
-    await readLatin(boxesWhere(state, stageFirst));
-    lap('read');
     // The hits the print is chosen among: the name read on the card first. `orig` maps them back to `more`.
     let named = { hits: [...hits], orig: hits.map((_, i) => i) };
     if (opts.prints) {
@@ -340,11 +375,12 @@ export async function checkCard(
     }
     check.lines = linesOf(state);
   } finally {
-    await engine.call({ type: 'releaseDetail', detailId }).catch(() => undefined);
+    await Promise.all(details.map((id) => engine.call({ type: 'releaseDetail', detailId: id }).catch(() => undefined)));
     check.ms = performance.now() - t0;
   }
   const chosen = hits[pick];
   const candidatesOut = [chosen, ...hits.filter((_, i) => i !== pick)].slice(0, 5);
   // The top 20 with the marks filled in (an older scan's), so the finish can be worked out again for any of them.
-  return { result: { ...result, ...(result.more ? { more: hits } : {}), candidates: candidatesOut }, check };
+  const base = way ?? result;
+  return { result: { ...base, ...(base.more ? { more: hits } : {}), candidates: candidatesOut }, check, ...(way ? { way } : {}) };
 }

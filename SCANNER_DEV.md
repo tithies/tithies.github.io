@@ -122,6 +122,10 @@
   - **when:** no number was read on it, and it can change a decision (`againMatters`): not with a single same-art print when the marks give "seen" or weren't read;
   - **how:** the cut-out's band from y 0.86, enlarged twice (cubic), its lines found again (up to 2,000 px) and read with the Latin recognizer;
   - **used for:** the print and the finish (`check.again`, not stored). A small card's number boxes are often missed or merged at the card's size.
+- **The way up from the text** (`otherWay`, since 2026-12-10): the search keeps the way up whose best hit scores higher, and a glare can leave a card scoring low both ways (Guided Passage in `test-marks`, taken upside down: nothing read that way).
+  - **when:** the name isn't sure, and the name line read (it's read then) fits none of the top 20's names (0.8 alike);
+  - **how:** the card is cut out and read the other way up too, and taken that way when its name line fits a name of that way's top 20. The search keeps that way's top 20 (`other`) when the name isn't sure; an older scan's cards have none, so they aren't read again for it;
+  - **then:** the card's result is the search's that way (`checkCard`'s `way`, stored in its place: the cut-out turns), and the name and print are read on that cut-out. The marks are read after this step, on the cut-out kept.
 - **The name read on the card** (only when the search's name isn't sure):
   - the bottom line showing another name's print set code *and* number (not the number alone: "8/281" on an Island is ARC #8);
   - else the name line read at least 0.8 alike and 0.15 ahead of the top name;
@@ -133,7 +137,7 @@
      - **agreement:** one candidate agreeing gives the print ("read"); several leave only those. With no number read exactly, one candidate whose set code was read and whose number is one digit off gives it, but never from a number read glued to a letter (`cut`: "40S" may be "405" cut short). A candidate's printed set code read (`codeRead`) means the modern bottom-left line was seen.
      - **the year** (`printedYear`): the year printed anywhere on the band (the last of "1993–2012"), 1993 never counting, each of its four digits read at 0.8 or more. It keeps the prints showing that year (and those whose year isn't known); one left gives "year" or "read + year". Each print's year is the prints file's `year` column (the trainer's `scryfall.year_of`, from a survey of Scryfall's scans: 18 sets print another year than their release, 32 are unknown).
   2. **The marks** (`byMarks`), on a front face:
-     - **the reading** (right after the cut-out, `readMarks`): the whole card shrunk to 448 × 624 and its bottom-left corner (x 0–336, y 730–936) at full size, in one small model. It gives probabilities for the stamp, the date, the serial, the List icon, the shooting star and "seen" (the bottom corner in view, marks v2 on), and the line as dot / star / none;
+     - **the reading** (once the way up is settled, `readMarks`): the whole card shrunk to 448 × 624 and its bottom-left corner (x 0–336, y 730–936) at full size, in one small model. It gives probabilities for the stamp, the date, the serial, the List icon, the shooting star and "seen" (the bottom corner in view, marks v2 on), and the line as dot / star / none;
      - **each print's marks:** the prints file's `marks` column (the trainer's `scryfall.marks_of`): 1 promo pack stamp, 2 date stamp, 4 The List's icon, 8 serial number, 16 a promo whose mark isn't known, 32 the ★/• line (the 2015 frame), 64 the shooting star on its foils (the 1997 frame from Seventh Edition on), 128 a foil treatment (halo, surge…: a sheen, no mark);
      - **the rules:**
        - a mark counts only when a print left carries it;

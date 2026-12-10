@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { bottomCode, boxesWhere, languageOf, linesOf, nearCode, scriptOf, similarity, stageFirst, type OtherReading, type TextState } from '@/features/scanner/language';
 import type { CardMatch } from '@/features/scanner/pipeline';
-import { checkName, nameByCode, nameByLine, nameFirst, nameSure } from '@/features/scanner/name-check';
+import { checkName, nameByCode, nameByLine, nameFirst, nameFit, nameSure, otherWay } from '@/features/scanner/name-check';
 import { afterVisual, againMatters, beforeVisual, bottomSeen, candidates, codeRead, cornerCovered, cornerSeen, MARK, digits, finishOf, keptByYear, marksMatter, ocrAgrees, printed, printedCodes, printedYear, readAgain, readBottom, shows } from '@/features/scanner/print-check';
 import type { MarksRead, TextBoxGeo, TextLineRead } from '@/features/scanner/protocol';
 
@@ -41,13 +41,15 @@ const cases = (JSON.parse(readFileSync(`${__dirname}/fixtures/scanner-check/case
 
 // Written by the trainer: python -m trainer verify names --index <published index> --split all --out
 // tests/fixtures/scanner-check. Each case is one shape of a labelled photo: the search's top 20, its text read in
-// stages, and the name read on the card the trainer decided (or none). Every shape whose name isn't sure, and some
-// sure ones.
+// stages, the other way up's top 20 (and its text, when the trainer read it), whether it was taken that way, and the
+// name read on the card the trainer decided (or none). Every shape whose name isn't sure, and some sure ones.
 interface NameCase {
   boxes: TextBoxGeo[];
   first: number[];
   latin: Record<string, { text: string; conf: number; chars?: number[] }>;
   hits: CardMatch[];
+  other?: { hits: CardMatch[]; read?: { boxes: TextBoxGeo[]; first: number[]; latin: NameCase['latin'] } };
+  flipped?: boolean;
   name: { pick: number; how: string; read: string } | null;
 }
 const nameCases = (JSON.parse(readFileSync(`${__dirname}/fixtures/scanner-check/names.json`, 'utf8')) as { cases: NameCase[] }).cases;
@@ -176,14 +178,30 @@ describe('phase 3 rules decide as the trainer does', () => {
     expect(nameCases.filter((c) => !c.name).length).toBeGreaterThan(20);
     const diff: string[] = [];
     for (const c of nameCases) {
-      const { state, missing, readLatin } = staged(c);
-      await readLatin(c.first);
-      const got = await checkName(c.hits, state, readLatin);
+      const first = staged(c);
+      await first.readLatin(c.first);
+      // The other way up first (otherWay), read from the trainer's reading that way.
+      let read2: ReturnType<typeof staged> | null = null;
+      const way = await otherWay(c.hits, first.state, first.readLatin, c.other?.hits, async () => {
+        const r = c.other?.read;
+        read2 = staged(r ?? { boxes: [], latin: {} });
+        if (!r) read2.missing.push(-1);
+        else await read2.readLatin(r.first);
+        return read2;
+      });
+      if (!!way !== !!c.flipped) diff.push(`${c.hits[0].name}: ${way ? 'taken' : 'not taken'} the other way up, the trainer ${c.flipped ? 'did' : "didn't"}`);
+      const hits = way && c.other ? c.other.hits : c.hits;
+      const { state, readLatin } = way ?? first;
+      const got = await checkName(hits, state, readLatin);
       const want = c.name ? `${c.name.pick} (${c.name.how}) “${c.name.read}”` : 'none';
       const mine = got ? `${got.pick} (${got.how}) “${got.read}”` : 'none';
       if (mine !== want) diff.push(`${c.hits[0].name}: ${mine} instead of ${want}`);
-      if (missing.length) diff.push(`${c.hits[0].name}: read boxes ${missing.join(', ')} the trainer didn't`);
-      if (state.lines.size !== Object.keys(c.latin).length) diff.push(`${c.hits[0].name}: read ${state.lines.size} boxes, the trainer ${Object.keys(c.latin).length}`);
+      for (const [r, latin, what] of [[first, c.latin, ''], [read2, c.other?.read?.latin, ' the other way up']] as const) {
+        if (!r) continue;
+        if (r.missing.length) diff.push(`${c.hits[0].name}: read boxes ${r.missing.join(', ')}${what} the trainer didn't`);
+        if (r.state.lines.size !== Object.keys(latin ?? {}).length) diff.push(`${c.hits[0].name}: read ${r.state.lines.size} boxes${what}, the trainer ${Object.keys(latin ?? {}).length}`);
+      }
+      if (c.other?.read && !read2) diff.push(`${c.hits[0].name}: not read the other way up, the trainer did`);
     }
     expect(diff).toEqual([]);
   });
@@ -245,6 +263,38 @@ describe('phase 3 helpers', () => {
     expect(nameByLine(hits, 'Yshtola Nights')).toBe(null);
     expect(nameFirst(['a', 'b', 'c'], 2)).toEqual({ hits: ['c', 'a', 'b'], orig: [2, 0, 1] });
     expect(nameFirst(['a', 'b'], undefined)).toEqual({ hits: ['a', 'b'], orig: [0, 1] });
+  });
+
+  it('takes a card the other way up only when its name line reads that way', async () => {
+    const h = (name: string, set: string, cn: string, score: number) => ({ scryfallId: `${set}-${cn}`, name, set, setName: set, cn, score }) as CardMatch;
+    // Guided Passage under a glare (test-marks): taken upside down, nothing read that way; the right way up, its name.
+    const down = [h('Long List of the Ents', 'ltr', '625', 0.575), h('Slimefoot and Squee', 'moc', '450', 0.562), h('Guiding Spirit', 'vis', '131', 0.548)];
+    const up = [h("Volrath's Gardens", 'sth', '124', 0.529), h('Reyhan, Last of the Abzan', 'cmr', '534', 0.52), h('Guided Passage', 'plst', 'APC-105', 0.463)];
+    const box = { y: 0.05, x: 0.1, h: 0.04 };
+    const text = (t: string | null) => {
+      const state: TextState = { boxes: [box], lines: new Map(t === null ? [] : [[0, { ...box, text: t, conf: 0.9 }]]) };
+      return { state, readLatin: async () => undefined };
+    };
+    const tried: string[] = [];
+    const way = (here: string | null, there: string | null, hits = down, other: CardMatch[] | null = up) => {
+      const a = text(here);
+      return otherWay(hits, a.state, a.readLatin, other ?? undefined, async () => {
+        tried.push(String(there));
+        return text(there);
+      });
+    };
+    expect(nameFit(up, 'Guided Passage')).toBe(1);
+    expect(nameFit(up, null)).toBe(0);
+    expect(await way(null, 'Guided Passage')).not.toBeNull();
+    expect(await way('ssaɹɹǝd', 'Guided Passage')).not.toBeNull();
+    // Read the other way up, nothing fitting: kept.
+    expect(await way(null, 'Iuy;l')).toBeNull();
+    expect(tried).toEqual(['Guided Passage', 'Guided Passage', 'Iuy;l']);
+    // Its name read this way, a sure name, or no other way kept: not read the other way.
+    expect(await way('Long List of the Ents', 'Guided Passage')).toBeNull();
+    expect(await way(null, 'Guided Passage', [{ ...down[0], score: 0.7 }, down[1]])).toBeNull();
+    expect(await way(null, 'Guided Passage', down, null)).toBeNull();
+    expect(tried).toHaveLength(3);
   });
 
   it('tells scripts and near set codes', () => {

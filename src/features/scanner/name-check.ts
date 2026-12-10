@@ -92,6 +92,36 @@ export async function checkName(hits: readonly CardMatch[], state: TextState, re
   return j !== null && text ? { pick: j, how: 'name line', read: text } : null;
 }
 
+/** How well the name line read fits a name of `hits`: its best likeness, 0 without a name line. */
+export function nameFit(hits: readonly CardMatch[], text: string | null): number {
+  if (!text) return 0;
+  let best = 0;
+  for (const h of hits) for (const n of faceNames(h)) best = Math.max(best, similarity(text, n));
+  return best;
+}
+
+/**
+ * The card's way up from its text (the trainer's `other_way`, 2026-12-10). The search keeps the way up whose best hit
+ * scores higher, and a glare can leave a card scoring low both ways: Guided Passage, taken upside down, its name never
+ * read. When the name isn't sure and the name line read fits none of its top 20's names, the card is read the other
+ * way up too (`readOther`: cut out turned, its first stage read); taken that way when its name line fits a name of that
+ * way's top 20 (`other`, pipeline.ts keeps them). Null: as it is.
+ */
+export async function otherWay<T extends { state: TextState; readLatin: (idx: number[]) => Promise<void> }>(
+  hits: readonly CardMatch[],
+  state: TextState,
+  readLatin: (idx: number[]) => Promise<void>,
+  other: readonly CardMatch[] | undefined,
+  readOther: () => Promise<T>,
+): Promise<T | null> {
+  if (!other?.length || hits.length < 2 || nameSure(hits)) return null;
+  await readLatin(boxesWhere(state, stageName));
+  if (nameFit(hits, nameText(state, null)) >= NAME_LEAST) return null;
+  const o = await readOther();
+  await o.readLatin(boxesWhere(o.state, stageName));
+  return nameFit(other, nameText(o.state, null)) >= NAME_LEAST ? o : null;
+}
+
 /** The hits with the name read first (the others in their order), and each one's index in the given hits. */
 export function nameFirst<T>(hits: readonly T[], pick: number | undefined): { hits: T[]; orig: number[] } {
   const orig = hits.map((_, i) => i);
