@@ -9,12 +9,14 @@
 ## 1. Where it stands (2026-12-09)
 
 **Built** (on master, released):
-- **The Scanner page** (`dashboard.html#/collection/scanner`; hidden from the menu for now, by the user's choice: one line in `Layout.tsx`'s NAV puts it back):
+- **The Scanner page** (`dashboard.html#/collection/scanner`, *Collection → Scanner* in the menu since 2026-12-10; hidden from it before, by the user's choice):
   - photos in, one row per card (name, print, language, finish);
   - the user's corrections, in the table or in a card's panel beside it on the photo;
   - the cards added to a Moxfield binder or collection.
   - The scan is kept in IndexedDB until "Clear scan" (asked first), goes on behind the dashboard's other pages (the menu's "Running" list), and a second tab watches it. Photos found with an older detector are found again once, and cards checked before a new ability of the check are read again once.
-- **The developer page** (`#/collection/scanner/dev`, not in the menu): dropped model and index files, "Only my prints", the labelling mode, the scores table, "Copy results JSON".
+- **The developer page** (`#/collection/scanner/dev`, not in the menu): dropped model and index files, "Only my prints", the labelling mode, the scores table, "Copy results JSON". "Method shown" starts on the check's pick (`resultFor`: the search's where the check didn't run).
+  - **Development builds only** (the user's choice, 2026-12-10): `__DEV_TOOLS__` (`wxt.config.ts`) is true under `npm run dev` and `npm run build:win` (`TITHIES_DEV_TOOLS=1`), false in the release (`npm run site`, `wxt zip`). Its route in `dashboard/main.tsx` and the engine's benchmarks (`bench`, `benchText`, `benchShapes`, `benchMarks`) are behind it, so a released build carries neither. A plain `npm run build` leaves them out too.
+- **Settings → Scanner** (`ui/ScannerSettings.tsx`): the cards it knows up to which date, the version, its size here, the last check and "Check for update" (`updateKind`: nothing newer, newer cards, a new version). Newer cards download by themselves; a new version is updated on the Scanner page ("Open the Scanner to update"), the one update path. A Scanner already open sees a check made there (`useScanner` watches the stored `publishedCheck`).
 - **Engines:** OpenCV.js 4.12 and onnxruntime-web 1.31.1 (JSEP) on WebGPU (WASM otherwise), in a sandboxed iframe.
 - **Models** (section 3), published on Hugging Face (`tithies/card-scanner`) with the every-print index, which the trainer's daily job keeps current:
   - **the detector** (`card-detector.onnx`, v5) finds the cards' corners;
@@ -33,7 +35,7 @@
 |---|---|---|
 | Prints right: search alone → full check | 190 → **243** (95.3 %) | 272 → **324** (96.4 %) |
 | Names right | 250 → 251 | 330 → 331 |
-| Cards with same-art prints shown sure (green) | 141 of 168, none wrong | 161 of 188, none wrong |
+| Cards with same-art prints shown sure (green) | 148 of 168, none wrong (141 before the thresholds of 2026-12-10) | 164 of 188, none wrong (161 before) |
 | Finish, against the labelled ones | 239 right, 14 unread, 1 wrong (of 254) | 327 right, 6 unread, 2 wrong (of 335) |
 
 - **Pictures that are only the card** (`evaluate pictures`: 150 Scryfall pictures, and the user's pasted Abundant Harvest):
@@ -144,9 +146,9 @@
   3. **The picture check** (`engine/print-visual.ts`, on 4 workers: `visual-pool.ts`, `visual.worker.ts`), against up to 6 candidates' Scryfall `large` pictures:
      - **the comparison:** the cut-out aligned onto each (ECC homography at 1/4, then 1/2 size); for each pair, only where the two pictures differ (blurred difference above 0.08), the photo's windowed correlation (15 × 15) with each; the winner leads every other, and its margin is its smallest lead;
      - **the outcome:** it overrides the search only above 0.04 ("checked"); "checked: kept" when it agrees; "unsure" when it can't decide;
-     - **sure only from a 0.40 lead** (`printDoubt`, `ALONE_LEAD`; the user's choice): twins' scans differ all over (colour, sharpness, text placement), so a small lead says little; frames that really differ lead by 0.35–0.84;
-     - **or the search's own lead** (`searchLead`, `SEARCH_LEAD` 0.15): when the picture check keeps the search's pick, it's sure if the search leads the closest other print left by 0.15 or more on a card of 400 px or more ("Clearly this print"). Same-art prints with really different frames score far apart (CMM's old-frame Forests against Commander's modern ones); same-frame twins within a few hundredths. On every labelled photo the biggest wrong lead was 0.149, on a 333 px card.
-     - **Orange otherwise:** below these, between twins (same collector line) the bottom line and the marks left, and for a number read under 400 px (`MIN_READ_PX`). The row says what to check (`ui/card-words.ts`):
+     - **sure only from a 0.30 lead** (`printDoubt`, `ALONE_LEAD`; 0.40 until 2026-12-10, the user's choice): twins' scans differ all over (colour, sharpness, text placement), so a small lead says little; frames that really differ lead by 0.35–0.84, the biggest wrong lead on the labelled photos is 0.11;
+     - **or the search's own lead** (`searchLead`, `SEARCH_LEAD` 0.10, 0.15 until 2026-12-10): when the picture check keeps the search's pick, it's sure if the search leads the closest other print left by 0.10 or more on a card of 350 px or more ("Clearly this print"). Same-art prints with really different frames score far apart (CMM's old-frame Forests against Commander's modern ones); same-frame twins within a few hundredths. On every labelled photo the biggest wrong lead was 0.149, on a 333 px card.
+     - **Orange otherwise:** below these, between twins (same collector line) the bottom line and the marks left, and for a number read under 350 px (`MIN_READ_PX`, 400 until 2026-12-10). The row says what to check (`ui/card-words.ts`):
        - "Bottom line unreadable" or "unclear" (the picture alone);
        - "Small in the photo: check the number";
        - "The List version? Check its icon" / "Promo version? Check for a stamp" (a twin whose mark wasn't seen);
@@ -210,7 +212,7 @@
   The print's text says how on hover ("Told apart by its marks", "Read on its bottom line: ECL #121.", "On the card: no promo stamp"; the words are in `ui/card-words.ts`); an orange finish's text, above its field, says why. Only those texts have tooltips (dotted underline): not the buttons nor the Language and Finish fields, where a tooltip covered the open list.
 - **Colours:**
   - violet with a spinning ring: to read, or being named again;
-  - **green** when the name is sure (or its set code and number were read), the print decided (only print, read, year, told apart by its marks, the picture with a 0.40 lead, or the search's clear lead) and the finish not in doubt;
+  - **green** when the name is sure (or its set code and number were read), the print decided (only print, read, year, told apart by its marks, the picture with a 0.30 lead, or the search's clear lead) and the finish not in doubt;
   - **orange** to review ("Next to review", N): the row and the number's tooltip say why ("Not sure it's this card", "Name read on the card: check it", the print's reason, "Foil or not? Pick the finish", "Corner covered: pick the finish"); a text with more on hover has a dotted underline;
   - red: not recognized; blue: corrected.
 - **"Known limitations"** (`KnownLimits` in `ScanHeader.tsx`): the README's limits, two lists (without the marks model, and with it). Keep them and the README the same.
@@ -247,7 +249,7 @@
 - **Where:** `tithies/card-scanner` on Hugging Face: `vN/` (models, index, prints), `ocr/` (text models and `dicts.json`), `marks/` (the marks model, `card-marks-vN.onnx`), the root `manifest.json`.
 - **How they get there:** the index is refreshed by the daily job. A new detector alone (`refresh --detector vN`) and a new marks model (`refresh`) are published by `python -m trainer refresh` run on the PC, where Git LFS pulled them.
 - **Which marks model:** `marksVersion` reads its version from the manifest's path (v2 on tells a covered corner). v2 keeps v1's first 5 outputs in the same order, so an older page reads it and ignores "seen".
-- **Checks:** the manifest at most once a day ("Check for update" forces it); files at the manifest's commit (`X-Repo-Commit`).
+- **Checks:** the manifest at most once a day ("Check for update" in Settings → Scanner, or on the developer page, forces it); files at the manifest's commit (`X-Repo-Commit`).
 - **Storage:** Cache Storage (`tithies-scanner-models`) under each file's SHA-256 (checked); files the installed manifest no longer lists are removed.
 - **Download:**
   - with "Get the Scanner": the models, index, prints, the text detector, the Latin recognizer and the dictionaries;
@@ -422,7 +424,7 @@ Format 2:
 **Recognition limits:**
 - **Same-art reprints:** only the set symbol, the bottom line, the copyright year and stamps differ. Other stamps (store, event promos) and foil treatments of one card (halo, surge, galaxy) aren't told apart. A few promo sets print a code the Scanner doesn't expect (San Diego Comic-Con "SDCC" and the original set's, Duels of the Planeswalkers "D15", Heroes of the Realm "HTR"): their number alone decides when it's unique among the look-alikes.
 - **Old cards:** cards from 2003–2014 carry a collector number only, cards before 1998 none.
-- **Small cards:** below about 700 px the bottom line is often unreadable (some read down to 350 px), and below 400 px a number read isn't trusted; names hold to much smaller sizes.
+- **Small cards:** below about 700 px the bottom line is often unreadable (some read down to 350 px), and below 350 px a number read isn't trusted; names hold to much smaller sizes.
 - **Covered cards:** fans and overlaps match on their visible part only; a mostly covered card may be missed or misnamed. A covered bottom line hides the ★ and The List's icon (the card then says so).
 - **Pictures that are only the card:** found, but a pale borderless card meets the picture's edge with no border to find, so its outline can be a few percent off.
 - **Glare** through sleeves, toploaders or pockets can hide details.

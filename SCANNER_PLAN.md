@@ -1,6 +1,6 @@
 # Scanner — what's left
 
-What's built and how it works: `SCANNER_DEV.md`. The Scanner is released, at `dashboard.html#/collection/scanner`. Its menu entry (*Collection → Scanner*) is hidden for now, by the user's choice: one line in `src/entrypoints/dashboard/Layout.tsx` puts it back. This file lists the decisions that hold, what was tried and dropped, and the improvements left (none urgent).
+What's built and how it works: `SCANNER_DEV.md`. The Scanner is released, at `dashboard.html#/collection/scanner`, in the menu as *Collection → Scanner* (again since 2026-12-10, the user's choice). This file lists the decisions that hold, what was tried and dropped, and the improvements left (none urgent).
 
 **Starting a fresh session:**
 1. Read `SCANNER_DEV.md` section 1 (where it stands), then "Remaining work" below.
@@ -29,8 +29,8 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is released, at `da
 - **Speed:** exact speed-ups, or the same decisions with tiny score differences (measured; the user's choice, 2026-12-09). Options that change results wait (section 2 below).
 - **The name read on the card:** only on names not sure. Green from the set code and number, orange from the name line alone.
 - **Green only when it can be trusted:**
-  - the picture alone makes a print sure only from a 0.40 lead, or when the search leads the other same-art prints by 0.15 on a card of 400 px or more (frames that really differ);
-  - twins the bottom line leaves, and a number read under 400 px, stay orange.
+  - the picture alone makes a print sure only from a 0.30 lead, or when the search leads the other same-art prints by 0.10 on a card of 350 px or more (frames that really differ); 0.40, 0.15 and 400 px until 2026-12-10;
+  - twins the bottom line leaves, and a number read under 350 px, stay orange.
 - **Language:** English when nothing is read.
 - **The marks:**
   - read the ★ (cards since 2014) and the shooting star; no shine detector;
@@ -62,6 +62,7 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is released, at `da
 
   It's used instead to label training pictures (`marks relabel`), where its ★ is never wrong, but it rarely reads a ★ on clean pictures (37 of 696).
 - **Marks v3 at the 0.9 bar:** two wrong reads at 0.917 and 0.925; the bar became 0.95 (v2 would have needed 0.98).
+- **A Claude vision second opinion on unsure cards** (an idea, never built): dropped by the user (2026-12-10). It would cost money per photo with no cap, and not everyone has Claude.
 
 ---
 
@@ -75,12 +76,9 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is released, at `da
 
 Each changes results, so each is measured in the trainer (`verify prints`) and built with the user's go.
 
-**Where it stands:** with detector v5 and marks v3, 27 of 168 same-art cards are still to review on the test photos (18 of them right), and 27 of 188 on the train photos.
+**Where it stands:** with detector v5, marks v3 and the thresholds of 2026-12-10, 20 of 168 same-art cards are still to review on the test photos (11 of them right), and 24 of 188 on the train photos (17 right).
 
-**Thresholds to revisit with more photos** (the rules review of 2026-12-09, v5 + marks v3, 356 same-art cards): every rule still holds (no wrong pick from any of them), and three look stricter than today's results need. Each would make more cards green with none wrong here, but on small samples:
-- the picture alone sure from a 0.40 lead (the user's choice): 0.30 would add 7, the biggest wrong lead being 0.11;
-- the search's own lead 0.15: 0.10 would add 5 (wrong leads 0.001);
-- a number read trusted from 400 px: 350 would add 5 (0 wrong of 5).
+**Thresholds loosened, 2026-12-10** (the user's go, after the rules review of 2026-12-09 found them stricter than the results need): the picture alone sure from a 0.30 lead (was 0.40; the biggest wrong lead 0.11), the search's own lead 0.10 (was 0.15; wrong leads 0.001), a number read trusted from 350 px (was 400). Measured together (`verify prints`, v5 + marks v3): same-art cards sure 141 → 148 on the test photos and 161 → 164 on the train photos, none wrong, no print or finish changed. The page shows the new colours on a stored scan at once (no reading again). A watch point: Path of Ancestry was once wrong with a 0.33 picture lead, its bottom line's "423" fitting none of the prints found; it's read right today, but a card like it would now show green. Keeping such a card orange (a number read that fits none of the prints) would be a new rule, to measure: it would also keep the train photos' Archpriest of Shadows ("0009" read for #89, right) orange.
 
 - **The marks, after v3** (2026-12-09):
   - **pale borderless cards:** the user's pasted Abundant Harvest (STA #111 JA) reads ★ 0.87 with v3 (v2: • 0.70), under the bar: unread. The text reader rarely reads a ★ on clean pictures (37 of 696), so few such pictures get a ★ label in training;
@@ -90,7 +88,7 @@ Each changes results, so each is measured in the trainer (`verify prints`) and b
 - **The bottom line's tiniest text** (Fog's "172/249" on the 2003 frame's pebbled border): B2, a reader trained on collector lines (Scryfall's bands "photographed", labels from the clean scans), if wanted. Its own plan.
 - **A print read beyond the 20 closest:** Path of Ancestry's print (CMM #423) isn't among them (lands have dozens of same-art prints). A set code and number read could take any print of that name.
 - **Small cards** (under about 450 px): their bottom line is misread or unreadable and the pictures are too close; they show orange.
-- **Another artwork's print:** on small or mostly covered cards (Static Snare at 410 px, Geistlight Snare at 375 px), the search can pick another artwork of the same name. That print has no same-art twins, so only the name's certainty colours it.
+- **Another card's name, or another artwork's print:** on small or mostly covered cards the search can take another card (Static Snare at 410 px for Ink-Eyes, Servant of Oni; Gonti, Autarch Mammoth, Ajani Fells the Godsire, Geistlight Snare at 333–447 px in `verify prints`) or another artwork of the same name. Guided Passage (The List) at 1301 px in `test-marks/PXL_20261202_121525963.jpg` was taken for Long List of the Ents: a big card, worth a look. Such a pick has no same-art twins, so only the name's certainty colours it: orange on the page for Static Snare and Guided Passage (the user, 2026-12-10).
 
 ### 2. Speed
 
@@ -129,11 +127,10 @@ Left, measured, not started (each the user's call):
 
 Done 2026-12-09: "Clear scan…" asks first (what goes, and how many cards weren't added yet); a "no pictures" card (its candidates' pictures couldn't be fetched: a passing network failure, a slowed background tab) is read again by itself (`SCANNER_DEV.md` section 2, "Pictures missed, read again").
 
-1. **The Scanner's files in Settings** (version, date, size, "Check for update"): today on the Scanner page, the size in Settings → Stored data.
-2. **A Selling run from a scanned list** (F2F buy prices).
-3. **The website** (`site/`) doesn't mention the Scanner yet; the user updates it.
-4. **The developer page's "Method shown"** defaults to the search alone, so its top 5 hides the check's pick (the scores table shows both). One line.
-5. **The developer page in release builds:** the user wants it only in development builds, not shipped (their todo list).
+Done 2026-12-10 (the user's go): the Scanner back in the menu; **Settings → Scanner** (the cards it knows, the version, its size, "Check for update"; a new version is updated on the Scanner page); the developer page's "Method shown" starts on the check's pick; **the developer page and the engine's benchmarks only in development builds** (`__DEV_TOOLS__`: `npm run dev`, `npm run build:win`; not in the release).
+
+1. **A Selling run from a scanned list** (F2F buy prices).
+2. **The website** (`site/`) doesn't mention the Scanner yet; the user updates it.
 
 Dropped (the user's choice, 2026-12-09): one row per print with a quantity (a row stays a card, tied to its outline; the export merges the same print, finish and language); several named scan sessions (one scan until "Clear scan").
 
@@ -146,11 +143,11 @@ Dropped (the user's choice, 2026-12-09): one row per print with a quantity (a ro
   - covered cards remain the main weak spot.
 
   `--from v5` fine-tunes it.
-- **Hugging Face repo:** the user wants no readme or link pointing to Tithies there, and another repository name (their todo list). A rename changes the page's download address, so it needs a release that knows the new name first.
-
-### 5. Ideas, not planned
-
-- A Claude vision second opinion on low-confidence cards, with the user's own API key: photos would leave the browser, and it costs per photo.
+- **Hugging Face repo:** the user wants no readme or link pointing to Tithies there, and another repository name (their todo list); **later** (the user, 2026-12-10). Ready to plan:
+  - the account itself is named `tithies`, so a neutral address means a new account or organization (the user creates it, with a token for the daily job's `HF_TOKEN`);
+  - a fresh repo filled with the current files (one commit, no history: the old READMEs stay behind), the page released with the new address after it's filled, the old repo deleted after;
+  - the page keeps each install's address with its commit, so an older install's lazy files still come from the old repo until it updates; a new commit with the same files installs by itself;
+  - instead of the model card, a `LICENSE` (Apache-2.0) and a `NOTICE` (DINOv2, PaddleOCR, torchvision, Scryfall's data, the Wizards notice) with no word of Tithies: the licences ask for their text and credits to go with the files (asked, not answered yet).
 
 ---
 
