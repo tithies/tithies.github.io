@@ -271,11 +271,12 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     [],
   );
   // The settings the page no longer has: the check switch (2026-11-27), then the "All in <language>" selector
-  // (2026-11-30): every card is read now.
+  // (2026-11-30): every card is read now; and a "compact" switch of an earlier build (Settings listed its raw key).
   useEffect(() => {
     try {
       localStorage.removeItem('tithies:scanner:check');
       localStorage.removeItem('tithies:scanner:cards');
+      localStorage.removeItem('tithies:scanner:compact');
     } catch {
       // Storage refused: nothing to clean.
     }

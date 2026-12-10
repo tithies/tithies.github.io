@@ -14,10 +14,15 @@ import { siteOf } from '@/lib/sites/registry';
 import { SettingsSection } from '@/lib/ui/SettingsSection';
 import { SiteIcon } from '@/lib/ui/SiteIcon';
 import { scannerDb } from '@/features/scanner/store';
-import type { Installed } from '@/features/scanner/published';
+import { eagerRoles, type Installed } from '@/features/scanner/published';
+import { scannerTabOpen } from '@/features/scanner/scan-activity';
 import { clearStoredData, measureStoredData, type DataGroup } from './stored-data';
 
 const n = (v: number) => v.toLocaleString('en-CA');
+const plural = (v: number, one: string, many = `${one}s`) => `${n(v)} ${v === 1 ? one : many}`;
+const mb = (b: number) => `${Math.max(1, Math.round(b / 1e6))} MB`;
+/** How often the page looks whether a Scanner is open (it holds a lock, which sends no event). */
+const SCANNER_POLL_MS = 3000;
 const ago = (t?: number) => (t ? timeAgo(t) : 'never');
 const megabytes = (bytes: number) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : bytes > 0 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : '0 KB');
 
@@ -91,7 +96,7 @@ function accountRows(a: AccountRow, s: AccountStats): Row[] {
       account: a,
       title: `${site.label} decks`,
       kind: synced(site.label),
-      details: [`${n(s.decks)} decks, ${n(s.deckCards)} with their cards read`, `Last complete sync ${ago(s.decksMeta?.lastSuccessAt)}`],
+      details: [`${plural(s.decks, 'deck')}, ${n(s.deckCards)} with their cards read`, `Last complete sync ${ago(s.decksMeta?.lastSuccessAt)}`],
       effect: `The next sync reads every deck again (about one second per deck). Your decks on ${site.label} are not touched.`,
       empty: !s.decks && !s.deckCards && !s.decksMeta,
       blocked: syncBlock,
@@ -113,7 +118,7 @@ function accountRows(a: AccountRow, s: AccountStats): Row[] {
       account: a,
       title: 'Selling runs',
       kind: YOURS,
-      details: [`${n(s.runs)} runs, ${n(s.items)} card results`, ...(s.activeRuns ? [`${s.activeRuns} still running: cancelled first`] : [])],
+      details: [`${plural(s.runs, 'run')}, ${plural(s.items, 'card result')}`, ...(s.activeRuns ? [`${s.activeRuns} still running: cancelled first`] : [])],
       effect: 'Deletes every run of this account and its results, for good. Export the ones you want to keep to CSV first.',
       empty: !s.runs,
       runs: s.runs,
@@ -136,6 +141,15 @@ export function StoredDataSection() {
   const [sizes, setSizes] = useState<Record<string, number> | null>(null);
   const [measuring, setMeasuring] = useState(false);
   const stats = useStats(ttlHours ?? 1, keys);
+  // A Scanner open (in this tab, kept behind other pages until a minute after its work, or in another): it holds the
+  // scan and the files in memory, so its rows wait until it closes.
+  const [scannerOpen, setScannerOpen] = useState(false);
+  useEffect(() => {
+    const look = () => void scannerTabOpen().then(setScannerOpen, () => setScannerOpen(false));
+    look();
+    const id = setInterval(look, SCANNER_POLL_MS);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     void getSettings().then((s) => setTtlHours(s.cacheTtlHours));
@@ -194,8 +208,13 @@ export function StoredDataSection() {
       ...(s.scannerFiles ? [`What the Scanner needs to recognize cards: every card up to ${longDate(s.scannerFiles.manifest.created)} (${n(s.scannerFiles.manifest.count)} pictures)`] : []),
       ...(s.scannerDrafts ? [`The developer page's label drafts of ${n(s.scannerDrafts)} photos`] : []),
     ],
-    effect: "Shared by every account. The Scanner downloads it again (about 195 MB) the next time it opens; the developer page's label drafts are gone.",
+    effect: [
+      'Shared by every account.',
+      ...(s.scannerFiles ? [`The Scanner downloads it again (about ${mb(eagerRoles(s.scannerFiles.manifest).reduce((t, r) => t + (s.scannerFiles!.manifest.files[r]?.bytes ?? 0), 0))}) the next time it opens.`] : []),
+      ...(s.scannerDrafts ? ["The developer page's label drafts are gone."] : []),
+    ].join(' '),
     empty: !s.scannerDrafts && !s.scannerFiles,
+    blocked: scannerOpen ? 'The Scanner is open: close its tab, or leave its page (it closes a minute after its work is done), then clear this.' : undefined,
   };
   const scanSession: Row = {
     id: 'scanSession',
@@ -203,9 +222,10 @@ export function StoredDataSection() {
     account: null,
     title: 'Scanner photos',
     kind: YOURS,
-    details: [`${n(s.scanPhotos.photos)} photo${s.scanPhotos.photos === 1 ? '' : 's'} scanned, ${n(s.scanPhotos.cards)} card${s.scanPhotos.cards === 1 ? '' : 's'} found, with your corrections`],
+    details: [`${plural(s.scanPhotos.photos, 'photo')} scanned, ${plural(s.scanPhotos.cards, 'card')} found, with your corrections`],
     effect: 'The Scanner page starts empty: photos, cards and corrections not yet added to your collection are gone. Cards already added stay on the site.',
     empty: !s.scanPhotos.photos,
+    blocked: scannerOpen ? 'The Scanner is open: use "Clear scan…" on its page, or close it first (it closes a minute after its work is done, away from its page).' : undefined,
   };
   const blocks: { account: AccountRow | null; rows: Row[] }[] = [
     { account: null, rows: [shared, changeLog, scanner, scanSession] },
@@ -245,7 +265,7 @@ export function StoredDataSection() {
   };
 
   return (
-    <SettingsSection title="Stored data" icon={IconDatabase} description="Kept in this browser (IndexedDB), per account. Nothing is sent anywhere.">
+    <SettingsSection title="Stored data" icon={IconDatabase} description="Kept in this browser: shared by every account, or each account's own. Nothing is sent anywhere.">
       <Paper withBorder radius="md">
         <Table.ScrollContainer minWidth={760}>
           <Table verticalSpacing="sm" horizontalSpacing="md">

@@ -50,7 +50,7 @@ export function ResetSection() {
     <SettingsSection
       title="Reset settings"
       icon={IconRestore}
-      description="Every setting and preference back to its default, for every account. Your data (accounts, runs, synced decks, caches) is kept: clear it above."
+      description="Every setting and preference back to its default, for every account. Your data (accounts, runs, synced decks, scans, the change log, caches) is kept: clear it above."
     >
       <Paper withBorder p="md" radius="md">
         <Stack gap="sm">

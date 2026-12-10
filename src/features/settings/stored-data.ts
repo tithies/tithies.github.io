@@ -2,9 +2,9 @@
  * Everything Tithies keeps in the browser, for the Settings page:
  * - IndexedDB ("tithies", see src/lib/db.ts): the F2F caches (shared), and for each account its
  *   synced decks, collection snapshot and Selling runs. `clearStoredData` empties any of these.
- * - The Scanner (src/features/scanner/store.ts): reference vectors of prints ("tithies-scanner"
- *   database), and its models and every-print index (Cache Storage, published.ts), shared by every
- *   account; and the Scanner page's scan session (scan-session.ts: photos, cards, corrections).
+ * - The Scanner (src/features/scanner/store.ts, the "tithies-scanner" database): what it downloaded (the files in
+ *   Cache Storage, published.ts, and their record), the developer page's label drafts, shared by every account; and
+ *   the Scanner page's scan session (scan-session.ts: photos, cards, corrections, their pictures).
  * - Extension storage (chrome.storage.local) and the dashboard's localStorage: settings and
  *   preferences only. `resetAllSettings` empties both, so every setting falls back to its default.
  */
