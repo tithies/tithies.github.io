@@ -67,15 +67,9 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is released, at `da
 
 ## Remaining work
 
-### 0. In progress (2026-12-09): publishing marks v3
-- **Done:**
-  - marks v3 is trained and released in the trainer (`models/marks-v3`) and measured (`SCANNER_DEV.md` section 3, the trainer's README section 10);
-  - the page for it is pushed (the ★/• bar at 0.95, each new marks model reading the cards again once).
-- **To do:**
-  1. On the PC, `python -m trainer refresh --dry-run`, then `python -m trainer refresh`. That publishes marks v3 alone; the detector stays v5. It must come after the page's release with the 0.95 bar: at the old 0.9, v3 makes two wrong reads.
-  2. Build into the user's Chrome (`npm run build:win`, reload the extension when nothing runs), click the Scanner's **Update**, and let the scan's cards be read again once.
-  3. Compare the page with the trainer (`work/marks/prints-*-v5-marks-v3.json`; the method is in `SCANNER_DEV.md` section 5). The user's pasted Abundant Harvest should no longer say "Corner covered".
-  4. Then update `SCANNER_DEV.md` section 1 and this section.
+### 0. Marks v3: published (2026-12-10)
+- **Published** with `refresh`. A new marks model alone installs by itself on the page, like a new index; there's no "Update" button for it.
+- **In the user's Chrome:** all 456 cards of the test scan were read again once with it (check version 6). 402 of the 403 the trainer also has came out exactly as the trainer decides; the last one has the same print and finish, decided another way.
 
 ### 1. Prints and finishes the check still misses
 

@@ -20,7 +20,7 @@
   - **the detector** (`card-detector.onnx`, v5) finds the cards' corners;
   - **the recognizer** (`card-recognizer.onnx`, v2, a fine-tuned DINOv2-small) names them against every print (about 105,000 pictures);
   - **PaddlePaddle's PP-OCRv5 models** read the card's text;
-  - **the marks model** (`card-marks.onnx`, v3 from 2026-12-09, once published: `SCANNER_PLAN.md` section 0; v2 before) reads promo stamps, date stamps, serial numbers, The List's icon, the ★ or •, the shooting star, and whether the bottom corner is in view.
+  - **the marks model** (`card-marks.onnx`, v3, published 2026-12-10) reads promo stamps, date stamps, serial numbers, The List's icon, the ★ or •, the shooting star, and whether the bottom corner is in view.
 - **The check** (section 2):
   - the name read on the card when the picture isn't sure;
   - the print among same-art reprints (bottom line, year, marks, picture), shown as sure only when it can be trusted;
