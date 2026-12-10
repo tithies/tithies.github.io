@@ -69,6 +69,19 @@ export const hasMarks = (installed: Installed): boolean => !!installed.manifest.
 /** The installed marks model's version (`marks/card-marks-vN.onnx`; 0 without one). From v2 it tells a covered bottom corner (its sixth output, "seen"). */
 export const marksVersion = (installed: Installed): number => Number(/card-marks-v(\d+)/.exec(installed.manifest.files.marks?.path ?? '')?.[1] ?? 0);
 
+/**
+ * The version shown in Settings: the recognizer's (the manifest's own `version`, which the index follows), then the
+ * detector's and the marks model's, from their paths ("2.5.3" for v2/card-recognizer, v5/card-detector,
+ * marks/card-marks-v3). A new model of any kind changes it; a new index alone doesn't (its date shows that).
+ */
+export function scannerVersion(installed: Installed): string {
+  const f = installed.manifest.files;
+  const of = (path: string | undefined) => /(?:^|\/)v(\d+)\//.exec(path ?? '')?.[1];
+  const main = of(f.recognizer.path) ?? installed.manifest.version.replace(/^v/, '');
+  const marks = marksVersion(installed);
+  return [main, of(f.detector.path) ?? main, ...(marks ? [String(marks)] : [])].join('.');
+}
+
 /** What the last manifest check found on Hugging Face. */
 export interface LatestCheck {
   at: number;

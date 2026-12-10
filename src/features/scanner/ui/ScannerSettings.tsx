@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { longDate, timeAgo } from '@/lib/format';
 import { SettingsSection } from '@/lib/ui/SettingsSection';
-import { bytesNeeded, checkLatest, installedFiles, lastCheck, measurePublished, updateKind } from '../published';
+import { bytesNeeded, checkLatest, installedFiles, lastCheck, measurePublished, scannerVersion, updateKind } from '../published';
 
 const SCANNER_PATH = '/collection/scanner';
 /** A manual check spins the icon at least this long, so a fast answer still shows it happened (as the menu's). */
@@ -88,7 +88,7 @@ export function ScannerSettings() {
                 Knows every card up to {longDate(installed.manifest.created)}
               </Text>
               <Text size="xs" c="dimmed">
-                Version {installed.manifest.version.replace(/^v/, '')}
+                Version {scannerVersion(installed)}
                 {size ? ` · ${mb(size)} in this browser` : ''} · updated {longDate(installed.installedAt)}
               </Text>
             </div>

@@ -1,4 +1,4 @@
-import { bytesNeeded, checkLatest, downloadPublished, eagerRoles, ensureFile, fileKey, indexOnlyUpdate, installDropped, installedFiles, MANIFEST_URL, measurePublished, missingFiles, parseManifest, readFile, sha256Hex, updateKind, type Manifest } from '@/features/scanner/published';
+import { bytesNeeded, checkLatest, downloadPublished, eagerRoles, ensureFile, fileKey, indexOnlyUpdate, installDropped, installedFiles, MANIFEST_URL, measurePublished, missingFiles, parseManifest, readFile, scannerVersion, sha256Hex, updateKind, type Manifest } from '@/features/scanner/published';
 import { MODEL_CACHE } from '@/features/scanner/model-cache';
 import { scannerDb } from '@/features/scanner/store';
 
@@ -183,6 +183,10 @@ describe('index-only updates', () => {
     expect(updateKind(installed, { at: 2, manifest: m3, commit: COMMIT2 })).toBe('version');
     // Files dropped on the page: the published ones are a new version (the Update button).
     expect(updateKind({ ...installed, commit: null }, { at: 2, manifest: m2, commit: COMMIT2 })).toBe('version');
+    // The version Settings shows: recognizer, detector, marks model.
+    const at = (detector: string, marks?: string): typeof installed => ({ ...installed, manifest: { ...m1, version: 'v2', files: { ...m1.files, recognizer: { ...m1.files.recognizer, path: 'v2/card-recognizer.onnx' }, detector: { ...m1.files.detector, path: detector }, ...(marks ? { marks: { path: marks, sha256: 'x', bytes: 1 } } : {}) } } });
+    expect(scannerVersion(at('v5/card-detector.onnx', 'marks/card-marks-v3.onnx'))).toBe('2.5.3');
+    expect(scannerVersion(at('v2/card-detector.onnx'))).toBe('2.2');
     // Nothing stored here: the whole download.
     store.clear();
     const all = Object.values(m3.files).reduce((s, f) => s + (f?.bytes ?? 0), 0);
