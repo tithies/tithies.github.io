@@ -99,3 +99,6 @@ async function fetchLatest(fetchImpl: typeof fetch, now: number): Promise<Update
 }
 
 export const downloadUrl = (r: ReleaseInfo) => new URL(r.file, RELEASE_PAGE_URL).toString();
+
+/** Where the published page explains how to update. */
+export const HOW_TO_UPDATE_URL = `${RELEASE_PAGE_URL}#update`;

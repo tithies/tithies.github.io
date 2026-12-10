@@ -7,6 +7,7 @@ import { RemoveAllSection } from './RemoveAllSection';
 import { ResetSection } from './ResetSection';
 import { SiteSettings } from './SiteSettings';
 import { StoredDataSection } from './StoredDataSection';
+import { VersionSection } from './VersionSection';
 
 /** One Settings page for the whole extension: shared settings, then each tool's, then data, reset, and removing everything. */
 export function SettingsPage() {
@@ -15,10 +16,11 @@ export function SettingsPage() {
       <div>
         <Title order={2}>Settings</Title>
         <Text size="sm" c="dimmed">
-          Your accounts, shared settings, each tool's own settings, and everything Tithies keeps in this browser. Settings are shared by every account.
+          Shared settings, the version, your accounts, each tool's own settings, and everything Tithies keeps in this browser. Settings are shared by every account.
         </Text>
       </div>
       <GeneralSettings />
+      <VersionSection />
       <AccountsSettings />
       <SiteSettings />
       <SellingSettings />

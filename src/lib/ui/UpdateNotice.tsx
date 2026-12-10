@@ -1,11 +1,8 @@
 import { Affix, Anchor, Button, CloseButton, Group, Paper, Stack, Text, ThemeIcon, Tooltip, Transition } from '@mantine/core';
 import { IconDownload, IconSparkles } from '@tabler/icons-react';
 import { browser } from 'wxt/browser';
-import { compareVersions, downloadUrl, RELEASE_PAGE_URL, updateCheckItem, type ReleaseInfo, type UpdateCheckState } from '@/lib/release';
+import { compareVersions, downloadUrl, HOW_TO_UPDATE_URL, updateCheckItem, type ReleaseInfo, type UpdateCheckState } from '@/lib/release';
 import { useUpdateState } from './UpdateCheck';
-
-/** Where the published page explains how to update. */
-const HOW_TO_UPDATE_URL = `${RELEASE_PAGE_URL}#update`;
 
 /** The newer published Tithies, if there is one (the menu's UpdateCheckButton runs the checks; this reads their stored result). */
 function useNewerRelease(): { current: string; newer: ReleaseInfo | null; state: UpdateCheckState | null } {
