@@ -105,7 +105,9 @@ The check is now set by the GPU's work itself: on 85 cards the engine held the l
 - **The marks model in its own worker on the CPU** (outputs within 9e-8 of WebGPU's, slower per card, about 5 % of the check's GPU time freed at best): not worth it (the user's choice, 2026-12-09).
 - **Options that change results** (each needs measuring in the trainer and the user's go):
   - **B.** The candidates' pictures aligned onto one of them instead of pair by pair (11 alignments instead of 21 with 6 pictures).
-  - **C.** At most 4 pictures instead of 6 (the right print could be 5th or 6th).
+  - **C.** At most 4 pictures instead of 6 (the right print could be 5th or 6th). **Measured 2026-12-10, waiting for the user's go:**
+    - **results** (`verify prints --max-pictures 4`, v5, marks v3): only cards with 5 or more prints at the picture check can change, 22 of the 590 labelled cards. No right or wrong changed (test 244, train 324), sure same-art cards 148 and 164, none wrong; the one change is Odric, Lunarch Marshal, wrong either way (another wrong print, still orange);
+    - **speed** (the user's Chrome, each picture check alone, 3 times each way, same cut-out): 2.9–6.1 s with up to 6 pictures, 1.7–3.9 s with 4 on the 7 cards of 5 or more prints of 3 photos (Wild Growth 6.0 → 2.7 s, Sakura-Tribe Elder 3.4 → 1.7 s); the same winner every time. Two Scryfall downloads fewer per such card. Those checks run beside the reading, so a scan gains only where such a card is a photo's last.
   - **E.** Each line read at its own width (a batch is padded to its widest line today).
 
 ### 3. The Scanner page
