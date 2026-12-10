@@ -2,7 +2,7 @@
   "name": "tithies",
   "description": "Moxfield + Face to Face Games tools for Magic: The Gathering collectors",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "wxt",

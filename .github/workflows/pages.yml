@@ -1,7 +1,7 @@
 # Tests, builds the extension zip and publishes the download page to GitHub Pages
 # (Settings → Pages → Source: GitHub Actions). Runs on every push to master.
 # The version is automatic (scripts/version.mjs): every commit that changes the extension makes
-# a new 0.1.N, which installed copies announce. Failing tests publish nothing.
+# a new x.y.N (N counted since package.json's version last changed), which installed copies announce. Failing tests publish nothing.
 name: Publish site
 
 on:

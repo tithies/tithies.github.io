@@ -84,4 +84,43 @@ describe('Automatic version', () => {
     expect(toExtensionVersion('0.3.0-beta', 0)).toBe('0.3.0');
     expect(toExtensionVersion('0.1.0', 99_999)).toBe('0.1.65535');
   });
+
+  it('counts the extension commits since the last version bump', async () => {
+    // @ts-expect-error plain ESM helper without type declarations
+    const { extensionVersion } = await import('../scripts/version.mjs');
+    const { execFileSync } = await import('node:child_process');
+    const { mkdtempSync, rmSync, writeFileSync, mkdirSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'tithies-version-'));
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, stdio: 'ignore' });
+    const pkg = (version: string) => writeFileSync(join(dir, 'package.json'), `{\n  "name": "x",\n  "version": "${version}"\n}\n`);
+    const commit = (file: string, text: string) => {
+      writeFileSync(join(dir, file), text);
+      git('add', '-A');
+      git('commit', '-q', '-m', file);
+    };
+    try {
+      git('init', '-q');
+      mkdirSync(join(dir, 'src'));
+      pkg('0.1.0');
+      commit('src/a.ts', '1');
+      commit('src/a.ts', '2');
+      commit('src/a.ts', '3');
+      expect(extensionVersion(dir)).toBe('0.1.2'); // the commit that set 0.1.0 starts the count
+      pkg('1.0.0');
+      expect(extensionVersion(dir)).toBe('1.0.0'); // bump not committed yet
+      git('commit', '-q', '-am', 'bump');
+      expect(extensionVersion(dir)).toBe('1.0.0');
+      commit('README.md', 'docs');
+      expect(extensionVersion(dir)).toBe('1.0.0'); // not an extension change
+      commit('src/a.ts', '4');
+      expect(extensionVersion(dir)).toBe('1.0.1');
+      writeFileSync(join(dir, 'src', 'a.ts'), '5');
+      expect(extensionVersion(dir)).toBe('1.0.2'); // uncommitted change: the next commit's version
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
