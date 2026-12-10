@@ -14,8 +14,9 @@ import type { MarksRead, TextLineRead } from './protocol';
 
 /** The visual check's margin to override the search (the best on the trainer's train split). */
 export const TAU = 0.04;
-/** Pictures the visual check compares at most. */
-export const MAX_PICTURES = 6;
+/** Pictures the visual check compares at most: 4 since 2026-12-10 (6 before; measured on the labelled photos, no card
+ * changed right or wrong, and a card with many prints is checked in about half the time). The trainer's MAX_PICTURES. */
+export const MAX_PICTURES = 4;
 
 /** A collector number's digits without leading zeros ('0283' → '283', '38p' → '38', 'C13-29' → '29'). */
 export function digits(cn: string): string {

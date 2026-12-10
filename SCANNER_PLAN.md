@@ -101,13 +101,12 @@ Each changes results, so each is measured in the trainer (`verify prints`) and b
 
 Then (2026-12-09, exact): the text recognizer's runs capped at 10,240 columns (past that a run gets 3–5 times slower here): the check 124 → 109 s.
 
+Then (2026-12-10, the user's go): **at most 4 pictures in the picture check instead of 6** (option C, `MAX_PICTURES` in the page and the trainer). Measured: only cards with 5 or more prints at the picture check can change, 22 of the 590 labelled cards; no right or wrong changed (test 244, train 324), sure same-art cards 148 and 164, none wrong; the one change is Odric, Lunarch Marshal, wrong either way. In the user's Chrome, each such card's picture check alone: 2.9–6.1 s with up to 6 pictures, 1.7–3.9 s with 4 (Wild Growth 6.0 → 2.7 s), the same winner every time, and two Scryfall downloads fewer. Those checks run beside the reading, so a scan gains where such a card is a photo's last. A stored scan keeps its decisions (not read again for it).
+
 The check is now set by the GPU's work itself: on 85 cards the engine held the lock about 13 s in all and waited on the GPU the rest. Measured and dropped: shape warm-up (a new shape costs at most 30 ms), the recognizer in one run per photo (slower), more picture-check workers (they don't set the pace). Left:
 - **The marks model in its own worker on the CPU** (outputs within 9e-8 of WebGPU's, slower per card, about 5 % of the check's GPU time freed at best): not worth it (the user's choice, 2026-12-09).
 - **Options that change results** (each needs measuring in the trainer and the user's go):
-  - **B.** The candidates' pictures aligned onto one of them instead of pair by pair (11 alignments instead of 21 with 6 pictures).
-  - **C.** At most 4 pictures instead of 6 (the right print could be 5th or 6th). **Measured 2026-12-10, waiting for the user's go:**
-    - **results** (`verify prints --max-pictures 4`, v5, marks v3): only cards with 5 or more prints at the picture check can change, 22 of the 590 labelled cards. No right or wrong changed (test 244, train 324), sure same-art cards 148 and 164, none wrong; the one change is Odric, Lunarch Marshal, wrong either way (another wrong print, still orange);
-    - **speed** (the user's Chrome, each picture check alone, 3 times each way, same cut-out): 2.9–6.1 s with up to 6 pictures, 1.7–3.9 s with 4 on the 7 cards of 5 or more prints of 3 photos (Wild Growth 6.0 → 2.7 s, Sakura-Tribe Elder 3.4 → 1.7 s); the same winner every time. Two Scryfall downloads fewer per such card. Those checks run beside the reading, so a scan gains only where such a card is a photo's last.
+  - **B.** The candidates' pictures aligned onto one of them instead of pair by pair (7 alignments instead of 10 with 4 pictures).
   - **E.** Each line read at its own width (a batch is padded to its widest line today).
 
 ### 3. The Scanner page
@@ -160,7 +159,7 @@ Dropped (the user's choice, 2026-12-09): one row per print with a quantity (a ro
 ## Open decisions
 
 1. **Part 1's next steps,** and their order: the user's call.
-2. **Speed:** whether any of options B, C, E (section 2) is worth measuring (F measured and dropped, 2026-12-10).
+2. **Speed:** whether option B or E (section 2) is worth measuring (C done and F dropped, 2026-12-10).
 3. **The finish's orange:** kept as chosen; with marks v2 it's 6 % of cards.
 
 **Prices** for token estimates: Opus 5.5 list prices, $20 per million output tokens, $5 per million cache writes, $0.20 per million cache reads. Actual billing depends on the plan.
