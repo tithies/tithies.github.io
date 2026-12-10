@@ -62,6 +62,11 @@ What's built and how it works: `SCANNER_DEV.md`. The Scanner is released, at `da
 
   It's used instead to label training pictures (`marks relabel`), where its ★ is never wrong, but it rarely reads a ★ on clean pictures (37 of 696).
 - **Marks v3 at the 0.9 bar:** two wrong reads at 0.917 and 0.925; the bar became 0.95 (v2 would have needed 0.98).
+- **Half-precision text models** (option F, measured 2026-12-10 in the user's Chrome; the GPU has `shader-f16`; converted with onnxruntime's `float16` tool, inputs and outputs kept in float32):
+  - **the text finder** fails in half precision (WebGPU's `Resize` takes no float16 here); with `Resize` kept in float32 it's slower, about 245 ms a card against 150;
+  - **the Latin reader** alone, 16 blank lines, alternated: 20–40 % faster (960 px wide: 1.6 → 0.97 s);
+  - **the real check** on the 8 photos (85 cards, the tab in front, fresh developer tabs): no gain. The work took 155 s with float32 and 165 s with the half-precision reader; the reading step summed over cards 164 → 163 s. The GPU's queue and fixed costs per run set the pace, not the reader's arithmetic;
+  - **what's read:** 151 of 673 lines differ a little (a space, a dash, "TM" read "T"), so the page would no longer read exactly as the trainer; the decisions were the same but one language's "how".
 - **A Claude vision second opinion on unsure cards** (an idea, never built): dropped by the user (2026-12-10). It would cost money per photo with no cap, and not everyone has Claude.
 
 ---
@@ -102,7 +107,6 @@ The check is now set by the GPU's work itself: on 85 cards the engine held the l
   - **B.** The candidates' pictures aligned onto one of them instead of pair by pair (11 alignments instead of 21 with 6 pictures).
   - **C.** At most 4 pictures instead of 6 (the right print could be 5th or 6th).
   - **E.** Each line read at its own width (a batch is padded to its widest line today).
-  - **F.** Half-precision OCR models (the GPU has `shader-f16`): likely the biggest gain, but new published files and new numbers.
 
 ### 3. The Scanner page
 
@@ -154,7 +158,7 @@ Dropped (the user's choice, 2026-12-09): one row per print with a quantity (a ro
 ## Open decisions
 
 1. **Part 1's next steps,** and their order: the user's call.
-2. **Speed:** whether any of options B, C, E, F (section 2) is worth measuring.
+2. **Speed:** whether any of options B, C, E (section 2) is worth measuring (F measured and dropped, 2026-12-10).
 3. **The finish's orange:** kept as chosen; with marks v2 it's 6 % of cards.
 
 **Prices** for token estimates: Opus 5.5 list prices, $20 per million output tokens, $5 per million cache writes, $0.20 per million cache reads. Actual billing depends on the plan.
