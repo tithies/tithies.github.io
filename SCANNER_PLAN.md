@@ -127,7 +127,7 @@ Left, measured, not started (each the user's call):
 
 Done 2026-12-09: "Clear scan…" asks first (what goes, and how many cards weren't added yet); a "no pictures" card (its candidates' pictures couldn't be fetched: a passing network failure, a slowed background tab) is read again by itself (`SCANNER_DEV.md` section 2, "Pictures missed, read again").
 
-Done 2026-12-10 (the user's go): the Scanner back in the menu; **Settings → Scanner** (the cards it knows, the version, its size, "Check for update"; a new version is updated on the Scanner page); the developer page's "Method shown" starts on the check's pick; **the developer page and the engine's benchmarks only in development builds** (`__DEV_TOOLS__`: `npm run dev`, `npm run build:win`; not in the release).
+Done 2026-12-10 (the user's go): the Scanner back in the menu; **Settings → Scanner** (the cards it knows, the version, its size, "Check for update"; a new version is updated on the Scanner page); the developer page's "Method shown" starts on the check's pick; **the developer page and the engine's benchmarks only in development builds** (`__DEV_TOOLS__`: `npm run dev`, `npm run build:win`; not in the release). A photo not named yet (waiting, being read, or failed) shows in the same frame to zoom in, without outlines, instead of the whole picture (the user's wish).
 
 1. **A Selling run from a scanned list** (F2F buy prices).
 2. **The website** (`site/`) doesn't mention the Scanner yet; the user updates it.

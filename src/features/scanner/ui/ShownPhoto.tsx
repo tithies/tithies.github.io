@@ -1,6 +1,6 @@
-import { Button, Group, Image, Kbd, Loader, Stack, Text } from '@mantine/core';
+import { Button, Group, Kbd, Loader, Stack, Text } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import type { Quad } from '../geometry';
 import type { LabelCard } from '../labels';
 import { cardStatus, chosenPrint } from '../scan-export';
@@ -48,6 +48,27 @@ const NO_LOOK = 'var(--mantine-color-gray-5)';
 const HELP_EDIT =
   "Point at a card to see what it's taken for and change it; click it to keep its panel open, and drag its corners to fix its outline (it's named again). Ctrl and the mouse wheel zoom, dragging moves the photo, and O hides the outlines.";
 const HELP_WATCH = "Point at a card to see what it's taken for. Ctrl and the mouse wheel zoom, dragging moves the photo, and O hides the outlines.";
+const HELP_WAITING = 'Ctrl and the mouse wheel zoom, and dragging moves the photo.';
+const NO_CARDS: LabelCard[] = [];
+
+/** A photo's size: stored once it's named (0 × 0 before), else its picture's, once loaded. */
+function usePhotoSize(src: string | undefined, width: number, height: number): { width: number; height: number } | null {
+  const known = width > 0 && height > 0;
+  const [read, setRead] = useState<{ src: string; width: number; height: number } | null>(null);
+  useEffect(() => {
+    if (known || !src) return;
+    let live = true;
+    const img = new window.Image();
+    img.onload = () => live && setRead({ src, width: img.naturalWidth, height: img.naturalHeight });
+    img.src = src;
+    return () => {
+      live = false;
+      img.onload = null;
+    };
+  }, [known, src]);
+  if (known) return { width, height };
+  return read && read.src === src ? read : null;
+}
 
 /**
  * The photo shown on the Scanner page: its name, the photo with its cards' outlines (LabelEditor) and their table. The
@@ -59,6 +80,7 @@ export const ShownPhoto = memo(function ShownPhoto({ photo, visible, checking, r
   const [rowHover, setRowHover] = useState<number | null>(null);
   const id = photo.id;
   const src = usePicture(id);
+  const size = usePhotoSize(src, photo.width, photo.height);
   // Each card's status and ring, once per change (the outlines, the rows and the panel use them).
   const looks = useMemo(() => {
     const out = new Map<number, CardLook>();
@@ -154,7 +176,15 @@ export const ShownPhoto = memo(function ShownPhoto({ photo, visible, checking, r
           <ScanTable photo={photo} looks={looks} selected={selected} onSelect={onSelect} onHover={setRowHover} onEdit={edit?.card} onDelete={edit?.remove} onPickPrint={actions?.pickPrint} checking={checking} />
         </>
       ) : (
-        src && <Image src={src} radius="sm" alt={photo.name} decoding="async" />
+        // Not named yet (waiting, being read, or failed): the same frame to zoom in, without outlines.
+        size && (
+          <>
+            <Text size="xs" c="dimmed">
+              {HELP_WAITING}
+            </Text>
+            <LabelEditor src={src} width={size.width} height={size.height} cards={NO_CARDS} colorOf={colorOf} selected={null} onSelect={selectCard} editable={false} />
+          </>
+        )
       )}
     </Stack>
   );
