@@ -160,6 +160,9 @@ async function cardFeatures(req: Extract<EngineRequest, { type: 'cardFeatures' }
   }
 }
 
+/** The benchmarks are the developer page's: development builds only (__DEV_TOOLS__, wxt.config.ts). */
+const NO_DEV_TOOLS = 'Benchmarks are in development builds only';
+
 async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']>> {
   switch (req.type) {
     case 'init': {
@@ -205,6 +208,7 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
     case 'cardFeatures':
       return withPhoto(req.photoId, (p) => cardFeatures(req, p.full));
     case 'bench':
+      if (!__DEV_TOOLS__) throw new Error(NO_DEV_TOOLS);
       return { result: await bench(req) };
     case 'visualWorkers': {
       (await pool)?.dispose();
@@ -221,12 +225,15 @@ async function handle(req: EngineRequest): Promise<Handled<EngineRequest['type']
       return { result };
     }
     case 'benchText': {
+      if (!__DEV_TOOLS__) throw new Error(NO_DEV_TOOLS);
       const o = { runs: req.runs, widths: req.widths ?? [480, 960], lines: req.lines ?? 10, model: req.model ?? 'latin', profile: req.profile };
       return { result: req.detailId ? await withDetail(req.detailId, (d) => benchText(needCv(), d.card, o)) : await benchText(needCv(), null, o) };
     }
     case 'benchShapes':
+      if (!__DEV_TOOLS__) throw new Error(NO_DEV_TOOLS);
       return { result: await benchShapes(needCv(), req.model, req.shapes) };
     case 'benchMarks':
+      if (!__DEV_TOOLS__) throw new Error(NO_DEV_TOOLS);
       return { result: await withDetail(req.detailId, (d) => benchMarks(needCv(), d.card, req.runs)) };
     case 'loadTextModel': {
       needCv();

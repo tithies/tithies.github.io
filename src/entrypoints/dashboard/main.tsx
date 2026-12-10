@@ -48,7 +48,8 @@ const router = createHashRouter([
       // Lazy, so the dashboard loads the engine only when one of them opens.
       // The Scanner's page is rendered by the Layout (it keeps running behind the other pages): its route shows nothing.
       { path: 'collection/scanner', Component: () => null },
-      { path: 'collection/scanner/dev', lazy: async () => ({ Component: (await import('@/features/scanner/ui/ScannerPage')).ScannerPage }) },
+      // The developer page only in development builds (__DEV_TOOLS__, wxt.config.ts): released ones don't carry it.
+      ...(__DEV_TOOLS__ ? [{ path: 'collection/scanner/dev', lazy: async () => ({ Component: (await import('@/features/scanner/ui/ScannerPage')).ScannerPage }) }] : []),
       // Earlier addresses of the same page.
       ...['decks/comparison', 'decks/comparisons', 'decks/mismatches'].map((path) => ({ path, element: <Navigate to="/collection/comparator" replace /> })),
       { path: '*', element: <Navigate to="/f2f/runs" replace /> },

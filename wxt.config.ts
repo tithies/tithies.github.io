@@ -17,6 +17,9 @@ export default defineConfig({
   // Fixed zip name: WXT's {{version}} is package.json's, not the computed manifest version.
   zip: { artifactTemplate: '{{name}}-{{browser}}.zip' },
   modules: ['@wxt-dev/module-react'],
+  // The developer tools (the Scanner's developer page, the engine's benchmarks) are only in development builds:
+  // `npm run dev`, and `npm run build:win` (TITHIES_DEV_TOOLS=1). Released builds don't carry their code at all.
+  vite: (env) => ({ define: { __DEV_TOOLS__: JSON.stringify(env.mode === 'development' || process.env.TITHIES_DEV_TOOLS === '1') } }),
   manifest: {
     name: 'Tithies',
     // Automatic: <major.minor from package.json>.<commits that changed the extension>.
