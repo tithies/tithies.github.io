@@ -180,10 +180,13 @@ const DECIDED: PrintHow[] = ['only print', 'read', 'read + checked', 'checked', 
  * need a look (89 of them right).
  */
 const ALONE: PrintHow[] = ['checked', 'checked: kept'];
-/** The picture check's lead from which its choice alone is sure. */
-export const ALONE_LEAD = 0.4;
-/** Under this height in the photo (pixels), a number read on the bottom line may be misread (Artisan of Kozilek at 318). */
-export const MIN_READ_PX = 400;
+/** The picture check's lead from which its choice alone is sure: 0.40 until 2026-12-10, then 0.30 with MIN_READ_PX 350
+ * and SEARCH_LEAD 0.10 (the user's go; v5 + marks v3, 356 same-art cards: the biggest wrong lead 0.11; same-art cards
+ * sure 141 → 148 and 161 → 164 on the test and train photos, none wrong). The trainer's verify.ALONE_LEAD. */
+export const ALONE_LEAD = 0.3;
+/** Under this height in the photo (pixels), a number read on the bottom line may be misread (Artisan of Kozilek at 318;
+ * 400 until 2026-12-10: no read on a 350–400 px card was wrong). */
+export const MIN_READ_PX = 350;
 
 /**
  * Why a print the check decided still needs a look (it isn't shown as sure), or null (the trainer's verify.py
@@ -221,9 +224,10 @@ export type PrintDoubt = 'picture' | 'twin' | 'promo' | 'small' | 'marks';
  * same-frame twins score within a few hundredths. From this lead over the closest other print left, on a card of
  * MIN_READ_PX or more, the picture check agreeing, the print is sure: on every labelled photo (223 cards) the search's
  * pick was never wrong there (the biggest wrong lead 0.149 on a 333 px card, then 0.023), and 11 cards orange for the
- * picture alone turn sure. The trainer's verify.SEARCH_LEAD.
+ * picture alone turn sure. 0.10 from 2026-12-10 (v5 + marks v3: the wrong leads left were 0.001). The trainer's
+ * verify.SEARCH_LEAD.
  */
-export const SEARCH_LEAD = 0.15;
+export const SEARCH_LEAD = 0.1;
 
 /** The search's lead of the print the picture check kept over the closest other print left, when it's SEARCH_LEAD or
  * more on a card big enough; else null. */

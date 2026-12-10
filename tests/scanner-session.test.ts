@@ -371,9 +371,10 @@ describe('scanned cards as a list', () => {
     expect(cardStatus(card(1, { edit: { lang: 'fr' } }), { checking: true })).toBe('user');
     expect(cardStatus(card(1, { check: { print: { pick: 1, how: 'read' }, ms: 1, times: {} } }))).toBe('sure');
     expect(cardStatus(card(1, { check: { print: { pick: 0, how: 'unsure' }, ms: 1, times: {} } }))).toBe('review');
-    // The picture check alone (agreeing with the search or not) makes a print sure only from a 0.4 lead.
+    // The picture check alone (agreeing with the search or not) makes a print sure only from a 0.30 lead (0.40 until 2026-12-10).
     expect(cardStatus(card(1, { check: { print: { pick: 0, how: 'checked: kept', margin: 0.002 }, ms: 1, times: {} } }))).toBe('review');
-    expect(cardStatus(card(1, { check: { print: { pick: 1, how: 'checked', margin: 0.3 }, ms: 1, times: {} } }))).toBe('review');
+    expect(cardStatus(card(1, { check: { print: { pick: 1, how: 'checked', margin: 0.25 }, ms: 1, times: {} } }))).toBe('review');
+    expect(cardStatus(card(1, { check: { print: { pick: 1, how: 'checked', margin: 0.32 }, ms: 1, times: {} } }))).toBe('sure');
     expect(cardStatus(card(1, { check: { print: { pick: 1, how: 'checked', margin: 0.6 }, ms: 1, times: {} } }))).toBe('sure');
     expect(cardStatus(card(1, { result: result([hit('m3c', '213', 0.86), hit('otc', '168', 0.8, { art: 2 })]) }))).toBe('sure');
     expect(cardStatus(card(1, { result: result([hit('m3c', '213', 0.45)]) }))).toBe('review');
@@ -387,7 +388,7 @@ describe('scanned cards as a list', () => {
   });
 
   it('trusts the bottom line, not the picture alone, nor twins or a small card’s reading', () => {
-    const decided = (pick: number, how: 'checked' | 'checked: kept' | 'read' | 'read + checked', v: Partial<StoredCard> = {}, margin = 0.3) => ({ check: { print: { pick, how, margin }, ms: 1, times: {} }, ...v });
+    const decided = (pick: number, how: 'checked' | 'checked: kept' | 'read' | 'read + checked', v: Partial<StoredCard> = {}, margin = 0.2) => ({ check: { print: { pick, how, margin }, ms: 1, times: {} }, ...v });
     expect(printDoubt(card(1, decided(1, 'checked')))).toBe('picture');
     expect(printDoubt(card(1, decided(0, 'checked: kept')))).toBe('picture');
     // From a big lead the frames really differ (The List's reprint of an old card): the picture decides.

@@ -23,7 +23,8 @@ describe('what a scanned card says about its print', () => {
   it('names the other print and the reason when a small card’s number was read (the user’s Plains, 2026-12-03)', () => {
     // LTR #714 is #273's surge foil: same art, foil only, a foil treatment.
     const hits = [hit('Plains', 'ltr', '714', LTR, 0.84, { finishes: 2, marks: 160 }), hit('Plains', 'ltr', '273', LTR, 0.82)];
-    const c = card(hits, { pick: 1, how: 'read', read: { numbers: ['1', '273'], text: 'BASIC LAND - PLAINS 1 0273' } }, 354);
+    // The user's was 354 px, trusted since the bar moved to 350 px (2026-12-10): 340 px here.
+    const c = card(hits, { pick: 1, how: 'read', read: { numbers: ['1', '273'], text: 'BASIC LAND - PLAINS 1 0273' } }, 340);
     const how = printHow(c, 'off');
     expect(how.text).toBe('Small in the photo: check the number');
     expect(how.color).toBe('orange');
@@ -31,9 +32,10 @@ describe('what a scanned card says about its print', () => {
     expect(how.detail).toContain('LTR #714 (special foil) has the same art.');
     expect(statusWhy(c, 'review')).toBe('To review: its print isn’t sure (the card is small in the photo, so its number may be misread)');
     // Its marks left only the pick, but the reading they followed is in doubt: every print with the art is named
-    // (Herald's Horn, same photo). A print of the same set shows without its set's name again.
+    // (Herald's Horn, same photo: 361 px, trusted since 2026-12-10; 340 px here). A print of the same set shows without
+    // its set's name again.
     const horn = [hit('Herald’s Horn', '40k', '241', 'Warhammer 40,000 Commander', 0.8), hit('Herald’s Horn', '40k', '241★', 'Warhammer 40,000 Commander', 0.79, { finishes: 2 })];
-    const h = printHow(card(horn, { pick: 0, how: 'read + marked', kept: [0], marks: ['• read'], read: { numbers: ['241'], text: '241 40K EN' } }, 361), 'off');
+    const h = printHow(card(horn, { pick: 0, how: 'read + marked', kept: [0], marks: ['• read'], read: { numbers: ['241'], text: '241 40K EN' } }, 340), 'off');
     expect(h.detail).toContain('40K #241★ (foil only) has the same art.');
     const showdown = [hit('Final Showdown', 'otj', '11', 'Outlaws of Thunder Junction', 0.8), hit('Final Showdown', 'otj', '312', 'Outlaws of Thunder Junction', 0.79)];
     const f = printHow(card(showdown, { pick: 0, how: 'checked: kept', margin: 0.02, kept: [0, 1], marks: ['no date'], read: { numbers: [], text: '' } }), 'off');
@@ -74,7 +76,8 @@ describe('what a scanned card says about its print', () => {
   it('says when the number read fits none of the prints found, and how to find it (Path of Ancestry)', () => {
     const name = 'Path of Ancestry';
     const hits = [hit(name, 'clb', '907', 'Commander Legends: Battle for Baldur’s Gate', 0.8, { finishes: 1 }), hit(name, 'plst', 'C17-56', 'The List', 0.79, { finishes: 1, marks: 36 }), hit(name, 'c17', '56', 'Commander 2017', 0.78, { finishes: 1 }), hit(name, 'mic', '178', 'Midnight Hunt Commander', 0.77, { finishes: 1 }), hit(name, 'scd', '312', 'Starter Commander Decks', 0.76, { finishes: 1 })];
-    const how = printHow(card(hits, { pick: 3, how: 'checked', margin: 0.33, kept: [0, 1, 2, 3, 4], marks: [], read: { numbers: ['423'], text: '423 C CMM EN' } }), 'off');
+    // Its picture lead was 0.33 (2026-12-03), sure from the 0.30 bar of 2026-12-10 (the card is read right now): 0.25 here.
+    const how = printHow(card(hits, { pick: 3, how: 'checked', margin: 0.25, kept: [0, 1, 2, 3, 4], marks: [], read: { numbers: ['423'], text: '423 C CMM EN' } }), 'off');
     expect(how.text).toBe('Bottom line unclear: check the print');
     expect(how.detail).toContain('Its bottom line wasn’t read clearly (“423” fits none of the prints found with this art)');
     expect(how.detail).toContain('CLB #907 (Commander Legends: Battle for Baldur’s Gate), PLST #C17-56 (The List), C17 #56 (Commander 2017) and 1 more have the same art.');
