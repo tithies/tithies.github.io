@@ -4,7 +4,7 @@
  * language and finish. `readOnly` (the tab that watches another tab's scan, ScanWatch) shows the values without the
  * buttons.
  */
-import { ActionIcon, Badge, Box, Button, HoverCard, Image, Loader, Select, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, HoverCard, Image, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import { IconHandClick, IconTrash } from '@tabler/icons-react';
 import type { CSSProperties } from 'react';
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
@@ -15,6 +15,7 @@ import { cornerCovered } from '../print-check';
 import { cardFinish, cardLang, cardStatus, chosenPrint, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, reviewWhy, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
 import type { StoredCard } from '../scan-session';
 import { finishHow, langLabel, nameDoubtDetail, nameReadDetail, printHow, type Checking } from './card-words';
+import { LazySelect } from './LazySelect';
 
 export { STATUS_LABEL, statusWhy, type Checking } from './card-words';
 
@@ -164,7 +165,7 @@ export function PrintHow({ c, checking, onPickPrint }: { c: StoredCard; checking
  * open (the user's point, 2026-12-03, on the Finish field). */
 export function LanguageSelect({ c, onEdit, w = 150 }: { c: StoredCard; onEdit?: (change: CardChange) => void; w?: number }) {
   return (
-    <Select
+    <LazySelect
       size="xs"
       w={w}
       data={LANGUAGES}
@@ -246,7 +247,7 @@ const UNSURE_INPUT: CSSProperties = {
 function FinishInput({ c, onEdit, w, finishes, unsure }: { c: StoredCard; onEdit?: (change: CardChange) => void; w: number; finishes: Finish[]; unsure: boolean }) {
   const value = cardFinish(c);
   return (
-    <Select
+    <LazySelect
       size="xs"
       w={w}
       data={finishes.map((f) => ({ value: f, label: finishLabel(f) }))}
