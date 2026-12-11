@@ -57,6 +57,8 @@ interface ProtocolMap {
   siteDropSession(): boolean;
   /** dashboard → background: drop sessions of tabs that are gone or left the site. */
   pruneSessions(): void;
+  /** dashboard → background: the answer to "Tithies needs a site tab: open one?" (see tab-ask.ts). Returns whether it was still asked. */
+  answerSiteTab(data: { id: string; open: boolean }): boolean;
   /** dashboard → background: stop everything working for the account, then delete all of its data. */
   forgetAccount(data: { accountKey: AccountKey }): void;
   /** dashboard → background: stop every job, then delete every account, all data and every setting (a fresh install). */

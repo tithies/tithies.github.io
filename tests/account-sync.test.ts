@@ -63,7 +63,7 @@ function moxTabs(account: SiteIdentity | null = ALICE) {
 const fast = { intervalMs: 0, jitterMs: 0, maxIntervalMs: 0, rateLimitWaitsMs: [], errorWaitsMs: [], sleep: async () => {} };
 const newJob = (port: FakeTabs) =>
   new AccountSyncJob(moxfieldSite, {
-    createTransport: ({ expect, ...ctl }) => new TabTransport(moxfieldSite, { ...ctl, expect, authWaitMs: 30, pollMs: 5, reloadSettleMs: 0 }, port),
+    createTransport: ({ expect, ...ctl }) => new TabTransport(moxfieldSite, { ...ctl, expect, authWaitMs: 30, pollMs: 5 }, port),
     clientOptions: fast,
   });
 

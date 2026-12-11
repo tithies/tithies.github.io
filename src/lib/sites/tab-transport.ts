@@ -1,7 +1,8 @@
 /**
  * Background-only: sends site requests through a logged-in tab of that site (the page makes the
  * request with its own session, so the token never reaches the extension). Uses an open tab when
- * one is logged in, otherwise opens the site itself and closes it afterwards.
+ * one is logged in (its page renews an expired token by itself). With none, it asks the user
+ * first (`askToOpen`), then opens the site and leaves that tab open, so the next action finds it.
  *
  * Moxfield's app doesn't start in a tab that has never been shown (verified 2026-11-10: a tab
  * opened with `active: false` stays on "Loading Moxfield…" and makes no API request). So Tithies'
@@ -18,12 +19,12 @@ import { siteFail, type SiteApiCall, type SiteFailure, type SiteIdentity, type S
 export interface TabPort {
   /** Open, non-discarded tabs matching `patterns`, most relevant first is not required. */
   query(patterns: string[]): Promise<{ id: number; active: boolean; lastAccessed?: number }[]>;
+  /** Tabs matching `patterns` that Chrome put to sleep (discarded: shown again, they reload). */
+  asleep(patterns: string[]): Promise<number[]>;
   /** The tab in front of the last focused window. */
   activeTabId(): Promise<number | undefined>;
   create(url: string): Promise<number | undefined>;
   activate(tabId: number): Promise<void>;
-  reload(tabId: number): Promise<void>;
-  remove(tabId: number): Promise<void>;
   /** The site page's status, or null when no content script answers there. */
   status(tabId: number): Promise<SiteTabStatus | null>;
   /** One request made by the page. Throws when the tab went away mid-request. */
@@ -36,6 +37,10 @@ export const chromeTabPort: TabPort = {
     const tabs = await browser.tabs.query({ url: patterns, discarded: false });
     return tabs.filter((t) => t.id != null).map((t) => ({ id: t.id!, active: t.active, lastAccessed: t.lastAccessed }));
   },
+  async asleep(patterns) {
+    const tabs = await browser.tabs.query({ url: patterns, discarded: true }).catch(() => []);
+    return tabs.map((t) => t.id).filter((id): id is number => id != null);
+  },
   async activeTabId() {
     const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
     return tab?.id;
@@ -45,12 +50,6 @@ export const chromeTabPort: TabPort = {
   },
   async activate(tabId) {
     await browser.tabs.update(tabId, { active: true }).catch(() => {});
-  },
-  async reload(tabId) {
-    await browser.tabs.reload(tabId);
-  },
-  async remove(tabId) {
-    await browser.tabs.remove(tabId).catch(() => {});
   },
   async status(tabId) {
     try {
@@ -66,19 +65,33 @@ export const chromeTabPort: TabPort = {
   },
 };
 
+/**
+ * The user's answer to "Tithies needs a site tab: open one?". found: a logged-in tab of the site
+ * showed up meanwhile (look again instead of opening one).
+ */
+export type OpenTabAnswer = 'open' | 'found' | 'no';
+export interface OpenTabWhy {
+  unusable: boolean;
+  asleep: boolean;
+}
+
 export interface TabTransportOptions {
   signal?: AbortSignal;
   /** Progress text ("Opening Moxfield…"). */
   onStatus?: (message: string) => void;
   /** The tab Tithies opened was closed by the user. */
   onOwnTabClosed?: () => void;
+  /**
+   * Asks the user before opening a tab of the site (none open can be used). `unusable`: tabs of
+   * the site are open, but none can be used (logged out, or a page from before an update).
+   * `asleep`: one is asleep, and is woken instead of opening one. Unset: never opens one.
+   */
+  askToOpen?: (why: OpenTabWhy) => Promise<OpenTabAnswer>;
   /** How long to wait for a tab to have a session (ms). */
   authWaitMs?: number;
   pollMs?: number;
   /** How many times one job may switch to another tab after losing one. */
   maxReacquire?: number;
-  /** Pause after reloading Tithies' own tab, so the old page has gone (ms). */
-  reloadSettleMs?: number;
   /**
    * Whose session requests may use. An account: only tabs logged in as it, and every request is
    * refused by the page if its session isn't that account's. 'first': the first logged-in account
@@ -101,14 +114,12 @@ class WrongAccountError extends Error {
 
 export class TabTransport {
   private tabId: number | null = null;
+  /** The tab Tithies opened during this job (it stays open afterwards). */
   private ownTabId: number | null = null;
-  private keepOwnTab = false;
   private reacquired = 0;
-  private reloadedForAuth = false;
   private readonly authWaitMs: number;
   private readonly pollMs: number;
   private readonly maxReacquire: number;
-  private readonly reloadSettleMs: number;
   private readonly stopListening: () => void;
   private readonly checked: boolean;
   private expected: SiteIdentity | null;
@@ -121,7 +132,6 @@ export class TabTransport {
     this.authWaitMs = opts.authWaitMs ?? 30_000;
     this.pollMs = opts.pollMs ?? 500;
     this.maxReacquire = opts.maxReacquire ?? 2;
-    this.reloadSettleMs = opts.reloadSettleMs ?? 2000;
     this.checked = opts.expect !== undefined;
     this.expected = opts.expect && opts.expect !== 'first' ? opts.expect : null;
     this.stopListening = port.onRemoved(this.onRemoved);
@@ -173,7 +183,7 @@ export class TabTransport {
   }
 
   /**
-   * Shows `tabId` until its session is ready (`start` = create/reload it meanwhile), then
+   * Shows `tabId` until its session is ready (`start` = create it meanwhile), then
    * switches back to whatever tab was in front before. Returns whether the session is ready.
    */
   private async showUntilReady(tabId: number | null, start: () => Promise<number>): Promise<boolean> {
@@ -185,22 +195,40 @@ export class TabTransport {
     return ready;
   }
 
-  /** Picks the tab requests go through: Tithies' own tab, else a logged-in open tab, else a new tab of its own. */
+  /**
+   * Picks the tab requests go through: the one Tithies opened, else a logged-in open tab, else
+   * (once the user said so) a new tab, left open afterwards.
+   */
   private async acquire(): Promise<number> {
-    const others: SiteIdentity[] = [];
-    if (this.ownTabId != null && (await this.usable(this.ownTabId, others))) return (this.tabId = this.ownTabId);
-
-    const tabs = await this.port.query(this.site.tabPatterns);
-    tabs.sort((a, b) => Number(b.active) - Number(a.active) || (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
-    for (const t of tabs) {
-      if (t.id === this.ownTabId) continue;
-      if (await this.usable(t.id, others)) return (this.tabId = t.id);
-    }
-    // Logged in as someone else: a new tab would be too (one login per browser profile).
-    if (others.length) throw this.wrongAccount(others[0]);
-
     const { label } = this.site;
+    for (let round = 0; ; round++) {
+      const others: SiteIdentity[] = [];
+      if (this.ownTabId != null && (await this.usable(this.ownTabId, others))) return (this.tabId = this.ownTabId);
+
+      const tabs = await this.port.query(this.site.tabPatterns);
+      tabs.sort((a, b) => Number(b.active) - Number(a.active) || (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+      for (const t of tabs) {
+        if (t.id === this.ownTabId) continue;
+        if (await this.usable(t.id, others)) return (this.tabId = t.id);
+      }
+      // Logged in as someone else: a new tab would be too (one login per browser profile).
+      if (others.length) throw this.wrongAccount(others[0]);
+
+      // The tab opened earlier in this job is open but not ready: show it again (no need to ask).
+      if (this.ownTabId != null) break;
+      const asleep = await this.port.asleep(this.site.tabPatterns).catch(() => []);
+      const answer = this.opts.askToOpen ? await this.opts.askToOpen({ unusable: tabs.length > 0, asleep: asleep.length > 0 }) : 'no';
+      // A logged-in tab showed up while asking: look again (a few times at most).
+      if (answer === 'found' && round < 2) continue;
+      if (answer !== 'open') throw new NoTabError(`Tithies needs a ${label} tab where you're logged in: open ${label}, then try again.`);
+      // A tab asleep: wake it (shown, it reloads) rather than open another one.
+      if (asleep.length) this.ownTabId = asleep[0];
+      break;
+    }
+
+    const others: SiteIdentity[] = [];
     this.opts.onStatus?.(`Opening ${label} (shown for a moment while it starts)…`);
+    // Showing it starts the page (a tab never shown doesn't start; a tab asleep reloads).
     const ready = await this.showUntilReady(this.ownTabId, async () => {
       if (this.ownTabId == null) {
         const id = await this.port.create(this.site.syncTabUrl);
@@ -212,14 +240,10 @@ export class TabTransport {
     });
     if (ready && this.ownTabId != null) {
       if (await this.usable(this.ownTabId, others)) return this.ownTabId;
-      // Leave the tab open so the user can log in as the right account there.
-      this.keepOwnTab = true;
       if (others.length) throw this.wrongAccount(others[0]);
       throw new NoTabError(`Couldn't tell which ${label} account is logged in. Reload the ${label} tab, then try again.`);
     }
-    // Leave the tab open so the user can log in there.
-    this.keepOwnTab = true;
-    throw new NoTabError(`${label} has no logged-in session. Log in to ${label} (Tithies left a ${label} tab open for you), then try again.`);
+    throw new NoTabError(`${label} has no logged-in session. Log in to ${label} in the tab Tithies opened, then try again.`);
   }
 
   /**
@@ -291,28 +315,14 @@ export class TabTransport {
           return res.ok ? siteFail(0, 'wrong_account', `${label} answered as another account.`, res.as) : res;
         }
       }
-      // The session of a hidden tab can expire: reload Tithies' own tab once to get a fresh one.
-      if (!res.ok && res.code === 'no_auth' && tabId === this.ownTabId && !this.reloadedForAuth) {
-        this.reloadedForAuth = true;
-        this.opts.onStatus?.(`Refreshing the ${label} session…`);
-        const refreshed = await this.showUntilReady(tabId, async () => {
-          await this.port.reload(tabId);
-          await abortableSleep(this.reloadSettleMs, this.opts.signal); // let the old page go away first
-          return tabId;
-        });
-        if (refreshed) continue;
-        this.keepOwnTab = true;
-      }
       return res;
     }
   };
 
-  /** Closes the tab Tithies opened (unless the user must log in there) and stops listening. */
-  async release(opts: { keepOwnTab?: boolean } = {}): Promise<void> {
+  /** Stops listening. A tab Tithies opened stays open: the user agreed to it, and the next action uses it without asking. */
+  async release(): Promise<void> {
     this.stopListening();
-    const own = this.ownTabId;
     this.ownTabId = null;
     this.tabId = null;
-    if (own != null && !this.keepOwnTab && !opts.keepOwnTab) await this.port.remove(own);
   }
 }

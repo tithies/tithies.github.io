@@ -55,7 +55,7 @@ function moxTabs(gate?: Promise<void>) {
 
 const newJob = (port: FakeTabs) =>
   new AccountSyncJob(moxfieldSite, {
-    createTransport: ({ expect, ...ctl }) => new TabTransport(moxfieldSite, { ...ctl, expect, authWaitMs: 30, pollMs: 5, reloadSettleMs: 0 }, port),
+    createTransport: ({ expect, ...ctl }) => new TabTransport(moxfieldSite, { ...ctl, expect, authWaitMs: 30, pollMs: 5 }, port),
     clientOptions: fast,
   });
 

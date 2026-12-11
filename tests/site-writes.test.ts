@@ -243,7 +243,7 @@ describe('SiteClient.mutate', () => {
 
 describe('Tab transport and writes', () => {
   const SITE = { label: 'Moxfield', tabPatterns: ['https://moxfield.com/*'], syncTabUrl: 'https://moxfield.com/decks/personal' };
-  const opts = { authWaitMs: 50, pollMs: 5, reloadSettleMs: 0, expect: ALICE };
+  const opts = { authWaitMs: 50, pollMs: 5, expect: ALICE };
 
   it('does not send a write again in another tab when its tab is lost (a read is retried)', async () => {
     for (const kind of ['read', 'write'] as const) {

@@ -358,7 +358,7 @@ function CandidateCard({
       </Text>
       <Text size="sm" c="dimmed">
         Requests go one at a time, about one per second{decksSyncedAt ? ' (one per page of the collection)' : ': ~270 decks take about 6 minutes'}. If no
-        logged-in {label} tab is open, Tithies opens one (shown for a few seconds while {label} starts) and closes it at the end.
+        logged-in {label} tab is open, Tithies asks to open one (shown for a few seconds while {label} starts) and leaves it open for next time.
       </Text>
       <LoginNote candidate={c} sessions={sessions} />
       {error && <StartError error={error} type={c.type} onCancelled={clearError} />}

@@ -14,7 +14,8 @@ import { holdAwake } from '@/lib/keepalive';
 import { onMessage, sendMessage } from '@/lib/messaging';
 import { isSiteType, SITE_TYPES, siteOf } from '@/lib/sites/registry';
 import { SessionRegistry } from '@/lib/sites/sessions';
-import { chromeTabPort, TabTransport } from '@/lib/sites/tab-transport';
+import { SiteTabAsker } from '@/lib/sites/tab-ask';
+import { chromeTabPort, TabTransport, type TabTransportOptions } from '@/lib/sites/tab-transport';
 import { parseIdentity } from '@/lib/sites/validate';
 import type { SiteType } from '@/lib/sites/types';
 import { getSettings } from '@/lib/settings';
@@ -23,6 +24,14 @@ import { progressFor, startCollectionRun, startRunFromSite } from '@/features/f2
 import type { Run } from '@/features/f2f-buylist/types';
 
 const WATCHDOG = 'tithies-watchdog';
+
+/** Whether a dashboard page is open (to ask on). Chrome before 116 can't tell: then assume one is. */
+async function dashboardOpen(): Promise<boolean> {
+  const runtime = browser.runtime as unknown as { getContexts?: (filter: { contextTypes: string[] }) => Promise<{ documentUrl?: string }[]> };
+  if (!runtime.getContexts) return true;
+  const pages = await runtime.getContexts({ contextTypes: ['TAB'] }).catch(() => null);
+  return pages == null || pages.some((c) => (c.documentUrl ?? '').includes('/dashboard.html'));
+}
 
 export default defineBackground(() => {
   void migrateStorage().catch(() => {});
@@ -51,12 +60,19 @@ export default defineBackground(() => {
     return { intervalMs: s.moxfieldIntervalMs, jitterMs: s.moxfieldJitterMs, maxIntervalMs: Math.max(siteOf(type).pacing.maxIntervalMs, s.moxfieldIntervalMs) };
   };
 
+  // "Tithies needs a Moxfield tab: open one?", shown by every open dashboard page before a site tab is opened.
+  const tabAsker = new SiteTabAsker({ anyPageOpen: dashboardOpen });
+  void tabAsker.clear().catch(() => {});
+  onMessage('answerSiteTab', ({ data }) => tabAsker.answer(String(data?.id), data?.open === true));
+  const siteTransport = (site: ReturnType<typeof siteOf>, ctl: { signal: AbortSignal; onStatus(message: string): void; onOwnTabClosed(): void }, expect: TabTransportOptions['expect']) =>
+    new TabTransport(site, { ...ctl, expect, askToOpen: (why) => tabAsker.ask(site, why, ctl.signal) });
+
   // Decks + collection of each site, read through a logged-in tab of that site (shared by deck features).
   const syncJobs = Object.fromEntries(
     SITE_TYPES.map((type) => {
       const site = siteOf(type);
       const job = new AccountSyncJob(site, {
-        createTransport: ({ expect, ...ctl }) => new TabTransport(site, { ...ctl, expect }),
+        createTransport: ({ expect, ...ctl }) => siteTransport(site, ctl, expect),
         clientOptions: paceOf(type),
         onActiveChange: (active) => holdAwake(`${type}-sync`, active),
         lock: locks[type],
@@ -70,7 +86,7 @@ export default defineBackground(() => {
     SITE_TYPES.map((type) => {
       const site = siteOf(type);
       const job = new ExportJob(site, {
-        createTransport: ({ expect, ...ctl }) => new TabTransport(site, { ...ctl, expect }),
+        createTransport: ({ expect, ...ctl }) => siteTransport(site, ctl, expect),
         clientOptions: paceOf(type),
         onActiveChange: (active) => holdAwake(`${type}-export`, active),
         lock: locks[type],
@@ -203,6 +219,8 @@ export default defineBackground(() => {
     if (tabId == null || !isSiteType(data?.type)) return;
     const hasAuth = data.hasAuth === true;
     void sessions.report({ tabId, type: data.type, hasAuth, identity: hasAuth ? parseIdentity(data.identity) : null });
+    // A logged-in tab showed up: a pending "open one?" needn't be answered.
+    if (hasAuth) tabAsker.sessionLive(data.type);
   });
   onMessage('pruneSessions', () => pruneSessions());
   // One sign-out ends the site's session in every tab of this browser profile (they share its

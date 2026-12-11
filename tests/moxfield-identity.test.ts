@@ -1,4 +1,4 @@
-import { identityFromAuthorization, identityFromToken, MOX_USER_ID_CLAIM, tokenFromStartup } from '@/lib/sites/moxfield/identity';
+import { identityFromAuthorization, identityFromToken, MOX_USER_ID_CLAIM, REFRESH_URL, tokenFromRefresh, tokenFromStartup } from '@/lib/sites/moxfield/identity';
 import { MoxPageSession, type SessionInfo } from '@/lib/sites/moxfield/page-api';
 import { bearer, fakeJwt, fixture } from './helpers';
 
@@ -208,5 +208,116 @@ describe('Moxfield sign-out', () => {
     // The page refreshed its token: usable again.
     session.noteRequest({ authorization: `Bearer ${fakeJwt('111111', 'alice', { exp: now / 1000 + 900, jti: 'new' })}` });
     expect(session.info().hasAuth).toBe(true);
+  });
+});
+
+describe('Moxfield page session: renewing the login', () => {
+  const okDeckList = () => new Response(JSON.stringify({ decks: [] }), { status: 200 });
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+  /** A session seen two hours ago (its token long expired), with the short id the page sends. */
+  function idle() {
+    let now = 1_000_000_000_000;
+    const session = new MoxPageSession(undefined, () => now);
+    session.noteRequest({ authorization: `Bearer ${fakeJwt('111111', 'alice', { exp: now / 1000 + 900 })}`, 'x-session-user': 'abcde', 'x-moxfield-version': '1' });
+    now += 2 * 3600_000;
+    const fresh = fakeJwt('111111', 'alice', { exp: now / 1000 + 900, jti: 'fresh' });
+    return { session, fresh, later: (ms: number) => (now += ms) };
+  }
+
+  it('reads a renewal answer', () => {
+    const token = fakeJwt('111111', 'alice');
+    expect(tokenFromRefresh({ access_token: token, user_id: 'abcde' })).toEqual({ token, sessionUser: 'abcde' });
+    expect(tokenFromRefresh({ access_token: token })).toEqual({ token });
+    expect(tokenFromRefresh({ access_token: 'nope' })).toBeNull();
+    expect(tokenFromRefresh(null)).toBeNull();
+  });
+
+  it('an expired token is renewed as the page does, then the request goes with the new one', async () => {
+    const { session, fresh } = idle();
+    // Still a session: it can be renewed.
+    expect(session.info()).toEqual({ hasAuth: true, identity: ALICE });
+    const seen: { url: string; headers: Record<string, string>; init?: unknown }[] = [];
+    const fetch = vi.fn(async (url: string, headers: Record<string, string>, init?: unknown) => {
+      seen.push({ url, headers, init });
+      return url === REFRESH_URL ? json({ access_token: fresh, user_id: 'abcde', expires_in_minutes: 15 }) : okDeckList();
+    });
+    expect(await session.api({ req: { kind: 'deckList' }, expect: ALICE.userId }, fetch)).toMatchObject({ ok: true, as: ALICE });
+    // The login cookie and the short id only: no token, no session headers.
+    expect(seen[0]).toEqual({ url: REFRESH_URL, headers: {}, init: { method: 'POST', body: JSON.stringify({ userId: 'abcde', isAppLogin: false }), contentType: 'application/json' } });
+    expect(seen[1].headers).toEqual({ authorization: `Bearer ${fresh}`, 'x-session-user': 'abcde', 'x-moxfield-version': '1' });
+    // Fresh now: the next request needs no renewal.
+    await session.api({ req: { kind: 'deckList' } }, fetch);
+    expect(seen.filter((x) => x.url === REFRESH_URL)).toHaveLength(1);
+  });
+
+  it('a request refused as logged out is sent once more after a renewal (a refused one changed nothing)', async () => {
+    const session = new MoxPageSession(undefined, () => 1000);
+    session.noteRequest({ authorization: bearer('111111', 'alice'), 'x-session-user': 'abcde' });
+    const fresh = fakeJwt('111111', 'alice', { jti: 'fresh' });
+    const urls: string[] = [];
+    let refusals = 1;
+    const fetch = async (url: string, headers: Record<string, string>) => {
+      urls.push(url === REFRESH_URL ? 'renew' : headers.authorization === `Bearer ${fresh}` ? 'new' : 'old');
+      if (url === REFRESH_URL) return json({ access_token: fresh, user_id: 'abcde' });
+      return refusals-- > 0 ? new Response('', { status: 401 }) : okDeckList();
+    };
+    expect(await session.api({ req: { kind: 'deckList' } }, fetch)).toMatchObject({ ok: true });
+    expect(urls).toEqual(['old', 'renew', 'new']);
+    expect(session.info().hasAuth).toBe(true);
+  });
+
+  it('a refused renewal ends the session', async () => {
+    const { session } = idle();
+    const fetch = vi.fn(async (url: string) => (url === REFRESH_URL ? json({}, 400) : okDeckList()));
+    expect(await session.api({ req: { kind: 'deckList' } }, fetch)).toMatchObject({ ok: false, code: 'no_auth' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(session.info()).toEqual({ hasAuth: false, identity: null });
+  });
+
+  it("a renewal that can't reach Moxfield keeps the session for the next try", async () => {
+    const { session } = idle();
+    const fetch = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    expect(await session.api({ req: { kind: 'deckList' } }, fetch)).toMatchObject({ ok: false, code: 'no_auth', message: expect.stringContaining("couldn't be renewed") });
+    expect(session.info().hasAuth).toBe(true);
+  });
+
+  it('requests at the same time share one renewal', async () => {
+    const { session, fresh } = idle();
+    let renewals = 0;
+    const fetch = async (url: string) => {
+      if (url !== REFRESH_URL) return okDeckList();
+      renewals++;
+      await new Promise((r) => setTimeout(r, 5));
+      return json({ access_token: fresh });
+    };
+    const res = await Promise.all([1, 2, 3].map(() => session.api({ req: { kind: 'deckList' } }, fetch)));
+    expect(res.every((r) => r.ok)).toBe(true);
+    expect(renewals).toBe(1);
+  });
+
+  it('a sign-out during a renewal is not undone by it', async () => {
+    const { session, fresh } = idle();
+    let answer!: () => void;
+    const pending = session.api({ req: { kind: 'deckList' } }, (url) =>
+      url === REFRESH_URL ? new Promise<Response>((r) => (answer = () => r(json({ access_token: fresh })))) : Promise.resolve(okDeckList()),
+    );
+    await Promise.resolve();
+    session.logout();
+    answer();
+    expect(await pending).toMatchObject({ ok: false, code: 'no_auth' });
+    expect(session.info()).toEqual({ hasAuth: false, identity: null });
+  });
+
+  it("follows the page's own renewals, and its refusal", () => {
+    const { session } = idle();
+    session.noteRefresh(200, { access_token: fakeJwt('222222', 'bob'), user_id: 'bbbbb' });
+    expect(session.info()).toEqual({ hasAuth: true, identity: BOB });
+    session.noteRefresh(500, null); // server error: leave it
+    expect(session.info().hasAuth).toBe(true);
+    session.noteRefresh(400, null);
+    expect(session.info()).toEqual({ hasAuth: false, identity: null });
   });
 });

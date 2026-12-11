@@ -14,7 +14,6 @@ import { identityOf, type AccountKey } from '@/lib/accounts/types';
 import {
   CancelledError,
   describeSiteError,
-  SiteAuthError,
   SiteClient,
   SiteWrongAccountError,
   type SiteClientOptions,
@@ -30,7 +29,7 @@ import type { SyncState } from './types';
 
 export interface SyncTransport {
   call: SiteTransport;
-  release(opts?: { keepOwnTab?: boolean }): Promise<void>;
+  release(): Promise<void>;
   /** Finds the tab to work through (no request made yet) and says whose session it is. */
   connect(): Promise<{ ok: true; identity: SiteIdentity | null } | SiteFailure>;
   /** The account requests are made as. */
@@ -215,8 +214,8 @@ export class AccountSyncJob {
       onOwnTabClosed: () => abort.abort(),
       expect,
     });
-    const giveUp = async (result: StartSyncResult, keepOwnTab = false): Promise<StartSyncResult> => {
-      await transport.release({ keepOwnTab }).catch(() => {});
+    const giveUp = async (result: StartSyncResult): Promise<StartSyncResult> => {
+      await transport.release().catch(() => {});
       this.deps.onActiveChange?.(false);
       return result;
     };
@@ -257,14 +256,13 @@ export class AccountSyncJob {
           message: undefined,
         }).catch(() => {});
         this.active = null;
-        await giveUp({ ok: true, jobId: state.jobId, accountKey: job.data.key, alreadyRunning: false }, true);
+        await giveUp({ ok: true, jobId: state.jobId, accountKey: job.data.key, alreadyRunning: false });
         return { ok: true, jobId: state.jobId, accountKey: job.data.key, alreadyRunning: false };
       }
       return giveUp(
         cancelled
           ? { ok: false, code: 'cancelled', error: 'Cancelled' }
           : { ok: false, code: wrong ? 'wrong_account' : 'no_tab', error: failure.message, actual: failure.as ?? null },
-        true,
       );
     }
 
@@ -302,7 +300,6 @@ export class AccountSyncJob {
       onWait: (message) => void this.patch(job, { message }).catch(() => {}),
       expectedUserId: () => transport.identity?.userId,
     });
-    let keepOwnTab = false;
     const withDecks = () => job.state.withDecks !== false;
     // One progress over the steps: the deck list (and its folders), the decks to read again, then the collection's pages.
     const savedCollection = await job.data.meta.get('collection');
@@ -360,8 +357,6 @@ export class AccountSyncJob {
       if (e instanceof AccountGoneError) return;
       const cancelled = signal.aborted || e instanceof CancelledError;
       const wrong = e instanceof SiteWrongAccountError;
-      // Leave Tithies' own tab open when the user has to log in (again, or as the right account) there.
-      keepOwnTab = e instanceof SiteAuthError || wrong;
       await this.patch(job, {
         status: cancelled ? 'cancelled' : 'error',
         error: cancelled ? undefined : wrong ? this.wrongAccountMessage(e.actual) : describeSiteError(e),
@@ -373,7 +368,7 @@ export class AccountSyncJob {
         requests: client.requests,
       }).catch(() => {});
     } finally {
-      await transport.release({ keepOwnTab }).catch(() => {});
+      await transport.release().catch(() => {});
     }
   }
 

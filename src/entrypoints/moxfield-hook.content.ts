@@ -1,14 +1,15 @@
 import { defineContentScript } from '#imports';
 import { bridge } from '@/lib/sites/moxfield/bridge';
 import { MOX_API_HOST } from '@/lib/sites/moxfield/constants';
-import { isLogoutPath, STARTUP_PATH } from '@/lib/sites/moxfield/identity';
+import { isLogoutPath, REFRESH_PATH, STARTUP_PATH } from '@/lib/sites/moxfield/identity';
 import { MoxPageSession, type PageFetch } from '@/lib/sites/moxfield/page-api';
 
 /**
  * Runs in Moxfield's own JS world. It watches the API requests the page makes to know its
  * session (the newest login headers, and whose they are), remembers the last collection-search
  * request (URL = the filters you applied, headers = your session) so the panel can replay it page
- * by page, and makes the API requests the extension asks for (`api`). Nothing captured here is
+ * by page, and makes the API requests the extension asks for (`api`), renewing the session's token
+ * when it runs out, as the page itself does. Nothing captured here is
  * persisted or sent anywhere except back to Moxfield's own API; only trimmed card data and the
  * account (user id + username) leave the page.
  */
@@ -62,31 +63,35 @@ export default defineContentScript({
       void bridge.sendMessage('loggedOut', { identity }).catch(() => {});
     };
 
-    /** The page's own token refresh / login (`startup/authenticated`) answered. */
-    const noteStartup = (status: number, readBody: () => Promise<unknown>) => {
+    /** Which token call of the page this is: its startup / login (`startup/authenticated`), or a renewal. */
+    const tokenCall = (path: string): 'startup' | 'refresh' | null => (path === STARTUP_PATH ? 'startup' : path === REFRESH_PATH ? 'refresh' : null);
+
+    /** The page's own token call answered: the session follows the token it hands out. */
+    const noteToken = (call: 'startup' | 'refresh', status: number, readBody: () => Promise<unknown>) => {
       void readBody()
         .catch(() => null)
-        .then((body) => session.noteStartup(status, body));
+        .then((body) => (call === 'startup' ? session.noteStartup(status, body) : session.noteRefresh(status, body)));
     };
 
     window.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
-      let startup = false;
+      let token: 'startup' | 'refresh' | null = null;
       let logout = false;
       try {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         const u = apiUrl(url);
         if (u) {
           noteRequest(u, { ...(input instanceof Request ? headersToObject(input.headers) : {}), ...headersToObject(init?.headers) });
-          startup = u.pathname === STARTUP_PATH;
+          token = tokenCall(u.pathname);
           logout = isLogoutPath(u.pathname);
         }
       } catch {
         /* never break the page */
       }
       const p = origFetch(input as RequestInfo, init);
-      if (startup) {
+      if (token) {
+        const call = token;
         void p.then(
-          (res) => noteStartup(res.status, () => res.clone().json()),
+          (res) => noteToken(call, res.status, () => res.clone().json()),
           () => {},
         );
       }
@@ -112,10 +117,11 @@ export default defineContentScript({
         if (m && u) {
           noteRequest(u, m.headers);
           if (isLogoutPath(u.pathname)) this.addEventListener('load', noteLogout);
-          if (u.pathname === STARTUP_PATH) {
+          const call = tokenCall(u.pathname);
+          if (call) {
             const xhr = this;
             xhr.addEventListener('load', () =>
-              noteStartup(xhr.status, async () => {
+              noteToken(call, xhr.status, async () => {
                 if (xhr.responseType === 'json') return xhr.response;
                 if (xhr.responseType === '' || xhr.responseType === 'text') return JSON.parse(xhr.responseText);
                 return null;

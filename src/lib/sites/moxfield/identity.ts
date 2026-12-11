@@ -12,9 +12,18 @@
  * doesn't need to be: this is the same token the page itself sends to Moxfield.
  */
 import type { SiteIdentity } from '@/lib/sites/types';
+import { MOX_API_HOST } from './constants';
 
 export const MOX_USER_ID_CLAIM = 'http://www.moxfield.com/ws/2016/08/identity/claims/UserId';
 export const STARTUP_PATH = '/v1/startup/authenticated';
+/**
+ * Moxfield's token renewal (verified 2026-12-11): `POST` with the login cookie (no Authorization)
+ * and `{ userId, isAppLogin: false }`, userId being the session's short id (the X-Session-User
+ * header of the page's requests). It answers `{ access_token, user_id, expires_in_minutes: 15, … }`.
+ * Moxfield's page sends it itself before a request, once its token is a minute from expiring.
+ */
+export const REFRESH_PATH = '/v1/account/token/refresh';
+export const REFRESH_URL = `https://${MOX_API_HOST}${REFRESH_PATH}`;
 /** The page's "Sign out" (verified 2026-11-12: `POST /v2/account/logout`, no page reload). */
 export const isLogoutPath = (path: string) => /\/account\/logout\/?$/i.test(path);
 
@@ -62,4 +71,12 @@ export function identityFromAuthorization(value: string | null | undefined): Tok
 export function tokenFromStartup(body: unknown): string | null {
   const token = (body as any)?.refresh?.access_token;
   return typeof token === 'string' && identityFromToken(token) ? token : null;
+}
+
+/** The fresh token of a renewal answer, and the session's short id it gives. */
+export function tokenFromRefresh(body: unknown): { token: string; sessionUser?: string } | null {
+  const b = body as any;
+  const token = b?.access_token;
+  if (typeof token !== 'string' || !identityFromToken(token)) return null;
+  return typeof b.user_id === 'string' && b.user_id ? { token, sessionUser: b.user_id } : { token };
 }

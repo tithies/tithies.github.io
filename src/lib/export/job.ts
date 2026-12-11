@@ -467,11 +467,9 @@ export class ExportJob {
     this.reading = { accountKey, abort };
     this.deps.onActiveChange?.(true);
     const transport = this.deps.createTransport({ signal: abort.signal, onStatus: () => {}, onOwnTabClosed: () => abort.abort(), expect: identityOf(row) });
-    let keepOwnTab = false;
     try {
       const connected = await transport.connect();
       if (!connected.ok) {
-        keepOwnTab = connected.code === 'wrong_account';
         return { ok: false, code: connected.code === 'wrong_account' ? 'wrong_account' : 'no_tab', error: connected.message, actual: connected.as ?? null };
       }
       const base = read.kind === 'collection' ? await this.savedCollection(accountKey) : null;
@@ -479,10 +477,9 @@ export class ExportJob {
       return { ok: true, state };
     } catch (e) {
       if (abort.signal.aborted || e instanceof CancelledError) return { ok: false, code: 'cancelled', error: 'Cancelled' };
-      keepOwnTab = e instanceof SiteAuthError || e instanceof SiteWrongAccountError;
       return { ok: false, code: e instanceof SiteWrongAccountError ? 'wrong_account' : 'error', error: describeSiteError(e), actual: e instanceof SiteWrongAccountError ? e.actual : undefined };
     } finally {
-      await transport.release({ keepOwnTab }).catch(() => {});
+      await transport.release().catch(() => {});
       this.reading = null;
       this.deps.lock.release('export');
       this.deps.onActiveChange?.(false);
@@ -663,7 +660,6 @@ export class ExportJob {
       onOwnTabClosed: () => abort.abort(),
       expect: identityOf(row),
     });
-    let keepOwnTab = false;
     let wrote = false;
     let before: TargetState | null = null;
     let plan: ExportPlan | null = null;
@@ -864,7 +860,6 @@ export class ExportJob {
     } catch (e) {
       const cancelled = signal.aborted || e instanceof CancelledError;
       const wrong = e instanceof SiteWrongAccountError;
-      keepOwnTab = e instanceof SiteAuthError || wrong;
       // Something was sent: read the target again (reads only) so the log shows what was made.
       const made = plan as ExportPlan | null;
       const was = before as TargetState | null;
@@ -897,7 +892,7 @@ export class ExportJob {
           : `${describeSiteError(e)}${wrote || e instanceof ExportStop ? '' : ' Nothing was changed.'}`;
       await save({ status: cancelled ? 'cancelled' : 'failed', error: message, phase: undefined, finishedAt: Date.now() });
     } finally {
-      await transport.release({ keepOwnTab }).catch(() => {});
+      await transport.release().catch(() => {});
     }
   }
 }

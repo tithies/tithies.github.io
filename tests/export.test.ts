@@ -537,7 +537,7 @@ describe('Export job', () => {
     port.answer = mox.answer as never;
     const lock = new SiteLock();
     const job = new ExportJob(moxfieldSite, {
-      createTransport: ({ expect, ...ctl }) => new TabTransport(moxfieldSite, { ...ctl, expect, authWaitMs: 30, pollMs: 5, reloadSettleMs: 0 }, port),
+      createTransport: ({ expect, ...ctl }) => new TabTransport(moxfieldSite, { ...ctl, expect, authWaitMs: 30, pollMs: 5 }, port),
       clientOptions: async () => ({ intervalMs: 0, jitterMs: 0, maxIntervalMs: 0, rateLimitWaitsMs: [], errorWaitsMs: [], sleep: async () => {} }),
       lock,
     });
@@ -1385,7 +1385,7 @@ describe('Deck export job', () => {
     port.tabs = [{ id: 1, active: true, account: ALICE }];
     port.answer = mox.answer as never;
     const job = new ExportJob(moxfieldSite, {
-      createTransport: ({ expect, ...ctl }) => new TabTransport(moxfieldSite, { ...ctl, expect, authWaitMs: 30, pollMs: 5, reloadSettleMs: 0 }, port),
+      createTransport: ({ expect, ...ctl }) => new TabTransport(moxfieldSite, { ...ctl, expect, authWaitMs: 30, pollMs: 5 }, port),
       clientOptions: async () => ({ intervalMs: 0, jitterMs: 0, maxIntervalMs: 0, rateLimitWaitsMs: [], errorWaitsMs: [], sleep: async () => {} }),
       lock: new SiteLock(),
     });

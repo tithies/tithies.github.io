@@ -54,7 +54,7 @@ function FirstSync({ decks }: { decks: DeckRow[] }) {
         added (using each deck's last-updated time) and what changed in your collection, so they take seconds.
       </Text>
       <Text size="sm" c="dimmed">
-        You must be logged in to {site.label} in this browser. If no logged-in {site.label} tab is open, Tithies opens one (shown for a few seconds while {site.label} starts, then it switches back here) and closes it at the end.
+        You must be logged in to {site.label} in this browser. If no logged-in {site.label} tab is open, Tithies asks to open one (shown for a few seconds while {site.label} starts, then it switches back here) and leaves it open for next time.
         Requests go one at a time, about one per second, so a first sync of ~270 decks takes about 6 minutes. You can leave this page meanwhile.
       </Text>
       {partial > 0 && !running && (

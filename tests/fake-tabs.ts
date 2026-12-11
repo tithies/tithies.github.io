@@ -14,13 +14,14 @@ export interface FakeTab {
   old?: boolean;
   /** A buggy page that sends requests as whoever is logged in, ignoring `expect`. */
   ignoresExpect?: boolean;
+  /** Put to sleep by Chrome (discarded): unseen until shown again. */
+  asleep?: boolean;
 }
 
 /** Tabs whose pages answer like the Moxfield hook: refuse a request for another account, say who answered. */
 export class FakeTabs implements TabPort {
   tabs: FakeTab[] = [];
   created: number[] = [];
-  removed: number[] = [];
   calls: { tabId: number; call: SiteApiCall }[] = [];
   /** Account a newly created tab comes up logged in as. */
   newTabAccount: SiteIdentity | null = null;
@@ -31,8 +32,13 @@ export class FakeTabs implements TabPort {
   private nextId = 100;
   private removedListeners: ((id: number) => void)[] = [];
 
+  activated: number[] = [];
+
   async query() {
-    return this.tabs.map((t) => ({ id: t.id, active: !!t.active }));
+    return this.tabs.filter((t) => !t.asleep).map((t) => ({ id: t.id, active: !!t.active }));
+  }
+  async asleep() {
+    return this.tabs.filter((t) => t.asleep).map((t) => t.id);
   }
   async activeTabId() {
     return this.tabs.find((t) => t.active)?.id;
@@ -43,15 +49,20 @@ export class FakeTabs implements TabPort {
     this.tabs.push({ id, account: this.newTabAccount });
     return id;
   }
-  async activate() {}
-  async reload() {}
-  async remove(tabId: number) {
-    this.removed.push(tabId);
+  /** Shown: a tab asleep wakes up (reloads). */
+  async activate(tabId: number) {
+    this.activated.push(tabId);
+    const t = this.tabs.find((x) => x.id === tabId);
+    if (t) t.asleep = false;
+  }
+  /** The user closes a tab. */
+  close(tabId: number) {
     this.tabs = this.tabs.filter((t) => t.id !== tabId);
+    for (const l of this.removedListeners) l(tabId);
   }
   async status(tabId: number): Promise<SiteTabStatus | null> {
     const t = this.tabs.find((x) => x.id === tabId);
-    if (!t) return null;
+    if (!t || t.asleep) return null;
     return t.old ? { hasAuth: !!t.account, path: '/' } : { hasAuth: !!t.account, identity: t.account, path: '/' };
   }
   async call(tabId: number, call: SiteApiCall): Promise<SiteResult> {

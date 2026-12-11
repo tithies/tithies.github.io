@@ -10,7 +10,7 @@
 import type { CollectionEntry } from '@/lib/cards/types';
 import { siteFail, type SiteApiCall, type SiteIdentity, type SiteResult, type SiteTabStatus } from '@/lib/sites/types';
 import { runMoxRequest, type WriteInit } from './api';
-import { identityFromAuthorization, tokenFromStartup, type TokenInfo } from './identity';
+import { identityFromAuthorization, REFRESH_URL, tokenFromRefresh, tokenFromStartup, type TokenInfo } from './identity';
 import { isCollectionSearchUrl, normalizeEntry, withPaging, type CollectionPage } from './normalize';
 
 export type Headers = Record<string, string>;
@@ -64,6 +64,10 @@ interface Snapshot {
 
 /** A token is still used this long past its expiry (clock differences); Moxfield refuses it anyway after that. */
 const EXPIRY_GRACE_MS = 60_000;
+/** A token is renewed this long before it expires, as Moxfield's page does. */
+const RENEW_EARLY_MS = 60_000;
+/** The session's short user id, sent by the page with every request: what a renewal asks for. */
+const SESSION_USER = 'x-session-user';
 /** Tokens of logged-out sessions remembered, so a late request carrying one can't bring the session back. */
 const MAX_REVOKED = 20;
 
@@ -80,6 +84,8 @@ export class MoxPageSession {
   /** Counts logouts (a read in progress stops when it changes). */
   private logouts = 0;
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The renewal under way (one at a time). */
+  private renewing: Promise<boolean> | null = null;
 
   constructor(
     /** Called when the session appears, goes away, or changes account. */
@@ -121,6 +127,21 @@ export class MoxPageSession {
     return s != null && (s.expiresAt === undefined || this.now() <= s.expiresAt + EXPIRY_GRACE_MS);
   }
 
+  /** Whether the session can get a new token (it knows its user id; a logged-out session is gone). */
+  private renewable(s: Snapshot | null): s is Snapshot {
+    return s != null && !!s.headers[SESSION_USER];
+  }
+
+  /** Whether the token is good for a while yet (else it is renewed before it is used). */
+  private fresh(s: Snapshot): boolean {
+    return s.expiresAt === undefined || this.now() < s.expiresAt - RENEW_EARLY_MS;
+  }
+
+  /** The session with a new token (and the short id the answer gives). */
+  private renewed(headers: Headers, fresh: { token: string; sessionUser?: string }): Headers {
+    return { ...headers, authorization: `Bearer ${fresh.token}`, ...(fresh.sessionUser ? { [SESSION_USER]: fresh.sessionUser } : {}) };
+  }
+
   private revoke(authorization: string | undefined) {
     if (!authorization) return;
     this.revoked.add(authorization);
@@ -128,8 +149,9 @@ export class MoxPageSession {
   }
 
   info(): SessionInfo {
-    const live = this.live(this.auth);
-    return { hasAuth: live, identity: live ? (this.auth?.identity ?? null) : null };
+    // An expired token that can be renewed is still a session: the page itself would renew it before its next request.
+    const ok = this.live(this.auth) || this.renewable(this.auth);
+    return { hasAuth: ok, identity: ok ? (this.auth?.identity ?? null) : null };
   }
 
   /** Headers of a request the page itself made to the API (it refreshes its token by itself). */
@@ -147,6 +169,52 @@ export class MoxPageSession {
     if (status < 200 || status >= 300) return;
     const token = tokenFromStartup(body);
     if (token) this.set({ ...(this.auth?.headers ?? {}), authorization: `Bearer ${token}` });
+  }
+
+  /** The page's own renewal answered: the session follows the new token at once. A refusal means logged out (as for the page). */
+  noteRefresh(status: number, body: unknown): void {
+    if (status === 400 || status === 401 || status === 403) return this.drop();
+    if (status < 200 || status >= 300) return;
+    const fresh = tokenFromRefresh(body);
+    if (fresh) this.set(this.renewed(this.auth?.headers ?? {}, fresh));
+  }
+
+  /**
+   * Gets a new token for the session, the way Moxfield's page does (with its login cookie and the
+   * session's user id; the page's own token is left as it is). `refused`: the token a request was
+   * just refused with; when the session already has a newer one, that one is used. One renewal at
+   * a time. Returns whether the session is usable now.
+   */
+  renew(doFetch: PageFetch, refused?: string): Promise<boolean> {
+    const snap = this.auth;
+    if (!this.renewable(snap)) return Promise.resolve(false);
+    if (refused !== undefined && snap.headers.authorization !== refused) return Promise.resolve(this.live(snap));
+    if (this.renewing) return this.renewing;
+    const logouts = this.logouts;
+    const run = async (): Promise<boolean> => {
+      let res: Response;
+      try {
+        res = await doFetch(REFRESH_URL, {}, { method: 'POST', body: JSON.stringify({ userId: snap.headers[SESSION_USER], isAppLogin: false }), contentType: 'application/json' });
+      } catch {
+        return this.live(this.auth); // network: tried again with the next request
+      }
+      // Logged out meanwhile: never bring the session back.
+      if (this.logouts !== logouts) return false;
+      // Refused: the login is over (the page logs out on a 400 too).
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        this.drop(snap.headers.authorization);
+        return false;
+      }
+      const fresh = res.ok ? tokenFromRefresh(await res.json().catch(() => null)) : null;
+      // A newer token came from the page meanwhile: that one stays.
+      if (fresh && this.auth === snap) this.set(this.renewed(snap.headers, fresh));
+      return this.live(this.auth);
+    };
+    const p = run().finally(() => {
+      if (this.renewing === p) this.renewing = null;
+    });
+    this.renewing = p;
+    return p;
   }
 
   /** Forgets the session (when `authorization` is given: only if it is still that token). */
@@ -196,20 +264,36 @@ export class MoxPageSession {
    * Every answer says which account it was made as.
    */
   async api({ req, expect }: SiteApiCall, doFetch: PageFetch): Promise<SiteResult> {
+    // The token is about to run out: renew it first, as Moxfield's page does before its own requests.
+    if (this.auth && !this.fresh(this.auth)) await this.renew(doFetch);
+    const first = await this.send(req, expect, doFetch);
+    if (first.refused === undefined) return first.res;
+    // Refused as logged out (401): a new token, then the same request once more (refused, it changed nothing).
+    if (first.res.ok === false && first.res.status === 401 && (await this.renew(doFetch, first.refused))) {
+      const again = await this.send(req, expect, doFetch);
+      // The token was refused: don't offer this session again until the page gets a new one.
+      if (again.refused !== undefined) this.drop(again.refused);
+      return again.res;
+    }
+    this.drop(first.refused);
+    return first.res;
+  }
+
+  /** The request, made with the session as it is now. `refused`: the token Moxfield refused it with. */
+  private async send(req: SiteApiCall['req'], expect: string | undefined, doFetch: PageFetch): Promise<{ res: SiteResult; refused?: string }> {
     const snap = this.auth;
     if (!this.live(snap)) {
-      return siteFail(0, 'no_auth', snap ? 'The Moxfield session in this tab has expired: reload the page.' : 'No Moxfield session in this tab: log in to Moxfield, or reload the page.', null);
+      const message = snap ? "The Moxfield login in this tab has expired and couldn't be renewed: reload the page." : 'No Moxfield session in this tab: log in to Moxfield, or reload the page.';
+      return { res: siteFail(0, 'no_auth', message, null) };
     }
     const as = snap.identity;
     if (expect !== undefined) {
-      if (!as) return siteFail(0, 'wrong_account', "Couldn't tell which Moxfield account is logged in in this tab.", null);
-      if (as.userId !== expect) return siteFail(0, 'wrong_account', `Moxfield is logged in as ${as.userName} in this tab.`, as);
+      if (!as) return { res: siteFail(0, 'wrong_account', "Couldn't tell which Moxfield account is logged in in this tab.", null) };
+      if (as.userId !== expect) return { res: siteFail(0, 'wrong_account', `Moxfield is logged in as ${as.userName} in this tab.`, as) };
     }
     const headers = { ...snap.headers };
     const res = await runMoxRequest(req, (url, init) => doFetch(url, headers, init));
-    // The token was refused: don't offer this session again until the page gets a new one.
-    if (!res.ok && res.code === 'no_auth') this.drop(headers.authorization);
-    return { ...res, as };
+    return !res.ok && res.code === 'no_auth' ? { res: { ...res, as }, refused: headers.authorization } : { res: { ...res, as } };
   }
 
   /**

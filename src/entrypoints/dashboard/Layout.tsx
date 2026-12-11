@@ -7,6 +7,7 @@ import { useCurrentAccount } from '@/lib/accounts/AccountProvider';
 import { AccountSelector } from '@/lib/ui/AccountSelector';
 import { ActivityButton } from '@/lib/ui/ActivityButton';
 import { InitialSyncButton, InitialSyncProvider } from '@/lib/ui/InitialSync';
+import { SiteTabPrompt } from '@/lib/ui/SiteTabPrompt';
 import { UpdateMenuButton, UpdateToast } from '@/lib/ui/UpdateNotice';
 import { UpdateCheckButton } from '@/lib/ui/UpdateCheck';
 import iconUrl from '@/assets/tithies-icon.webp';
@@ -146,6 +147,8 @@ export function Layout() {
           </Group>
           {/* A newer Tithies: a toast floating at the top, until closed. */}
           <UpdateToast />
+          {/* "Tithies needs a Moxfield tab: open one?", asked before an action opens one. */}
+          <SiteTabPrompt />
           {/* Every page remounts when the account changes: no state of one account survives into another's view. */}
           {!loading && <Outlet key={accountKey ?? 'none'} />}
           {!loading && (onScanner || keepScanner) && (
