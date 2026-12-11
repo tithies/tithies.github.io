@@ -131,7 +131,8 @@ export function useScanner(idle: boolean): ScannerRuntime {
   }, [target, installed]);
 
   const kind = updateKind(installed, latest);
-  const indexOnly = kind === 'cards';
+  // Newer cards, or the same files moved to another repository: taken by themselves.
+  const indexOnly = kind === 'cards' || kind === 'moved';
   const modelUpdate = kind === 'version';
 
   // A check made elsewhere (Settings' "Check for update", another tab) reaches a Scanner already open: newer cards

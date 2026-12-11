@@ -1,4 +1,4 @@
-import { bytesNeeded, checkLatest, downloadPublished, eagerRoles, ensureFile, fileKey, indexOnlyUpdate, installDropped, installedFiles, MANIFEST_URL, measurePublished, missingFiles, parseManifest, readFile, scannerVersion, sha256Hex, updateKind, type Manifest } from '@/features/scanner/published';
+import { bytesNeeded, checkLatest, downloadPublished, eagerRoles, ensureFile, fileKey, indexOnlyUpdate, installDropped, installedFiles, lastCheck, MANIFEST_URL, measurePublished, missingFiles, OLD_REPO, parseManifest, readFile, SCANNER_REPO, scannerVersion, sha256Hex, updateKind, type Manifest } from '@/features/scanner/published';
 import { MODEL_CACHE } from '@/features/scanner/model-cache';
 import { scannerDb } from '@/features/scanner/store';
 
@@ -157,9 +157,9 @@ describe('index-only updates', () => {
     const installed = { manifest: m1, commit: COMMIT, installedAt: 1 };
     const m2 = await manifestFor({ ...files, 'index-1.bin': file('index two'), 'prints-1.json.gz': file('prints two') });
     expect(indexOnlyUpdate(installed, { at: 2, manifest: m2, commit: COMMIT2 })).toBe(true);
-    // The same commit, or nothing new: no update.
+    // The same commit: no update. The same files at another commit (the move to another repository): taken by itself.
     expect(indexOnlyUpdate(installed, { at: 2, manifest: m1, commit: COMMIT })).toBe(false);
-    expect(indexOnlyUpdate(installed, { at: 2, manifest: m1, commit: COMMIT2 })).toBe(false);
+    expect(indexOnlyUpdate(installed, { at: 2, manifest: m1, commit: COMMIT2 })).toBe(true);
     // Another recognizer: a new version, for the Update button.
     const m3 = await manifestFor({ ...files, 'card-recognizer.onnx': file('recognizer v3'), 'index-1.bin': file('index three') });
     expect(indexOnlyUpdate(installed, { at: 2, manifest: m3, commit: COMMIT2 })).toBe(false);
@@ -180,6 +180,8 @@ describe('index-only updates', () => {
     expect(updateKind(installed, null)).toBe('none');
     expect(updateKind(null, { at: 2, manifest: m2, commit: COMMIT2 })).toBe('none');
     expect(updateKind(installed, { at: 2, manifest: m2, commit: COMMIT2 })).toBe('cards');
+    // The same files elsewhere: pinned there by itself, nothing shown.
+    expect(updateKind(installed, { at: 2, manifest: m1, commit: COMMIT2 })).toBe('moved');
     expect(updateKind(installed, { at: 2, manifest: m3, commit: COMMIT2 })).toBe('version');
     // Files dropped on the page: the published ones are a new version (the Update button).
     expect(updateKind({ ...installed, commit: null }, { at: 2, manifest: m2, commit: COMMIT2 })).toBe('version');
@@ -231,6 +233,31 @@ describe('OCR files (phase 3)', () => {
     await ensureFile(inst, 'ocrMain', fn);
     expect(fetched.filter((u) => u.endsWith('main.onnx'))).toHaveLength(1);
     expect(cache().entries.size).toBe(8);
+  });
+
+  it('downloads an older install’s lazy files from the repository it came from, and moves it with the same files', async () => {
+    const { m, fn, fetched } = await withOcr();
+    await downloadPublished(m, COMMIT, { fetchFn: fn });
+    expect(fetched.every((u) => u.startsWith(`https://huggingface.co/${SCANNER_REPO}/resolve/`))).toBe(true);
+    const inst = (await installedFiles())!;
+    expect(inst.repo).toBe(SCANNER_REPO);
+    // An install made before the move (no repository stored): its commit is in the old repository.
+    store.get(MODEL_CACHE)?.entries.clear();
+    await ensureFile({ ...inst, repo: undefined }, 'ocrMain', fn);
+    expect(fetched.at(-1)).toBe(`https://huggingface.co/${OLD_REPO}/resolve/${COMMIT}/ocr/main.onnx`);
+    await ensureFile({ ...inst, repo: SCANNER_REPO }, 'ocrDet', fn);
+    expect(fetched.at(-1)).toBe(`https://huggingface.co/${SCANNER_REPO}/resolve/${COMMIT}/ocr/det.onnx`);
+  });
+
+  it('checks again at once when the last check was of the old repository', async () => {
+    const { m } = await withOcr();
+    await scannerDb.meta.put({ key: 'publishedCheck', value: { at: 1000, manifest: m, commit: COMMIT } });
+    expect(await lastCheck()).toBeUndefined();
+    const h = hub(m, {}, COMMIT2);
+    const c = await checkLatest({ now: 2000, fetchFn: h.fn });
+    expect(h.fetched).toEqual([MANIFEST_URL]);
+    expect(c).toMatchObject({ commit: COMMIT2, repo: SCANNER_REPO });
+    expect(await lastCheck()).toMatchObject({ commit: COMMIT2 });
   });
 
   it('counts a new OCR file alone as an update to download by itself', async () => {

@@ -11,9 +11,11 @@
 import { MODEL_CACHE } from './model-cache';
 import { scannerDb } from './store';
 
-export const SCANNER_REPO = 'tithies/card-scanner';
-const HUB = `https://huggingface.co/${SCANNER_REPO}`;
-export const MANIFEST_URL = `${HUB}/resolve/main/manifest.json`;
+export const SCANNER_REPO = 'sushies/magiczvision';
+/** Where the files were until 2026-12 (the same files, moved): installs made before then are pinned to a commit there. */
+export const OLD_REPO = 'tithies/card-scanner';
+const hub = (repo: string) => `https://huggingface.co/${repo}`;
+export const MANIFEST_URL = `${hub(SCANNER_REPO)}/resolve/main/manifest.json`;
 const DAY = 24 * 3600 * 1000;
 
 export interface ManifestFile {
@@ -54,6 +56,8 @@ export interface Installed {
   manifest: Manifest;
   /** The Hugging Face commit the files came from; null when they were dropped on the page. */
   commit: string | null;
+  /** The repository of that commit (OLD_REPO when absent: installed before the move). */
+  repo?: string;
   installedAt: number;
 }
 
@@ -87,6 +91,8 @@ export interface LatestCheck {
   at: number;
   manifest?: Manifest;
   commit?: string;
+  /** The repository checked (OLD_REPO when absent: a check made before the move, not used). */
+  repo?: string;
   error?: string;
 }
 
@@ -108,7 +114,7 @@ export function parseManifest(text: string): Manifest {
 export const fileKey = (sha256: string) => `https://tithies.local/scanner/sha256/${sha256}`;
 const KEY_PREFIX = fileKey('');
 
-export const fileUrl = (commit: string, path: string) => `${HUB}/resolve/${commit}/${path.split('/').map(encodeURIComponent).join('/')}`;
+export const fileUrl = (repo: string, commit: string, path: string) => `${hub(repo)}/resolve/${commit}/${path.split('/').map(encodeURIComponent).join('/')}`;
 
 export async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
@@ -119,15 +125,19 @@ const metaGet = async <T>(key: string): Promise<T | undefined> => (await scanner
 const metaPut = (key: string, value: unknown) => scannerDb.meta.put({ key, value });
 
 export const installedFiles = (): Promise<Installed | undefined> => metaGet<Installed>('published');
-export const lastCheck = (): Promise<LatestCheck | undefined> => metaGet<LatestCheck>('publishedCheck');
+/** The last check of the current repository (one of the old repository's is stale: its commit isn't in this one). */
+export const lastCheck = async (): Promise<LatestCheck | undefined> => {
+  const c = await metaGet<LatestCheck>('publishedCheck');
+  return c && (c.repo ?? OLD_REPO) === SCANNER_REPO ? c : undefined;
+};
 
 /** The manifest on Hugging Face now, and the commit it's at (its files are downloaded at that commit). */
-export async function fetchLatest(fetchFn: typeof fetch = fetch): Promise<{ manifest: Manifest; commit: string }> {
+export async function fetchLatest(fetchFn: typeof fetch = fetch): Promise<{ manifest: Manifest; commit: string; repo: string }> {
   const res = await fetchFn(MANIFEST_URL, { cache: 'no-cache' });
   if (!res.ok) throw new Error(`The Scanner's files on Hugging Face: HTTP ${res.status}`);
   const commit = res.headers.get('x-repo-commit');
   if (!commit || !/^[0-9a-f]{40}$/.test(commit)) throw new Error('Hugging Face sent no commit for the manifest');
-  return { manifest: parseManifest(await res.text()), commit };
+  return { manifest: parseManifest(await res.text()), commit, repo: SCANNER_REPO };
 }
 
 /** The latest manifest, from Hugging Face when the last check is a day old (or `force`), else as last seen. */
@@ -158,22 +168,28 @@ export function indexOnlyUpdate(installed: Installed | null | undefined, latest:
   const m = latest?.manifest;
   // Files dropped on the page (developer path, no commit) stay until the user updates.
   if (!installed?.commit || !m || !latest?.commit || latest.commit === installed.commit) return false;
-  const a = installed.manifest.files;
-  const b = m.files;
-  // Same models; another index, prints or OCR file (small: downloaded by itself).
-  const others = (f: Manifest['files']) => JSON.stringify(Object.entries(f).filter(([k]) => k !== 'detector' && k !== 'recognizer').map(([k, v]) => [k, v?.sha256]).sort());
-  return a.detector.sha256 === b.detector.sha256 && a.recognizer.sha256 === b.recognizer.sha256 && others(a) !== others(b);
+  // Same models; another index, prints or OCR file (small: downloaded by itself), or the same files at another commit
+  // (the move to SCANNER_REPO: nothing to download, the install is pinned there).
+  return installed.manifest.files.detector.sha256 === m.files.detector.sha256 && installed.manifest.files.recognizer.sha256 === m.files.recognizer.sha256;
+}
+
+/** The same files (each one's SHA-256) in both manifests. */
+function sameFiles(a: Manifest, b: Manifest): boolean {
+  const key = (m: Manifest) => JSON.stringify(Object.entries(m.files).flatMap(([k, v]) => (v ? [[k, v.sha256]] : [])).sort());
+  return key(a) === key(b);
 }
 
 /**
- * What the latest check found against the installed files: nothing newer ('none'), only newer cards ('cards': a new
- * index, downloaded by itself), or a new version ('version': new models, or files dropped on the page; it waits for
- * the user's Update on the Scanner page).
+ * What the latest check found against the installed files: nothing newer ('none'), the same files at another commit
+ * ('moved': the install is pinned there by itself, nothing shown), only newer cards ('cards': a new index, downloaded
+ * by itself), or a new version ('version': new models, or files dropped on the page; it waits for the user's Update on
+ * the Scanner page).
  */
-export type UpdateKind = 'none' | 'cards' | 'version';
+export type UpdateKind = 'none' | 'moved' | 'cards' | 'version';
 export function updateKind(installed: Installed | null | undefined, latest: LatestCheck | null | undefined): UpdateKind {
   if (!installed || !latest?.manifest || !latest.commit || latest.commit === installed.commit) return 'none';
-  return indexOnlyUpdate(installed, latest) ? 'cards' : 'version';
+  if (!indexOnlyUpdate(installed, latest)) return 'version';
+  return sameFiles(installed.manifest, latest.manifest) ? 'moved' : 'cards';
 }
 
 /** The roles a manifest's first download fetches: the four files, and the eager OCR files it lists. */
@@ -214,7 +230,7 @@ async function prune(manifest: Manifest) {
 }
 
 async function install(manifest: Manifest, commit: string | null) {
-  await metaPut('published', { manifest, commit, installedAt: Date.now() } satisfies Installed);
+  await metaPut('published', { manifest, commit, ...(commit ? { repo: SCANNER_REPO } : {}), installedAt: Date.now() } satisfies Installed);
   await prune(manifest);
 }
 
@@ -230,7 +246,7 @@ export async function downloadPublished(
   let done = 0;
   for (const role of todo) {
     const f = manifest.files[role]!;
-    const res = await fetchFn(fileUrl(commit, f.path), { signal: opts.signal });
+    const res = await fetchFn(fileUrl(SCANNER_REPO, commit, f.path), { signal: opts.signal });
     if (!res.ok || !res.body) throw new Error(`Downloading ${f.path} failed: HTTP ${res.status}`);
     const bytes = new Uint8Array(f.bytes);
     let o = 0;
@@ -256,7 +272,8 @@ export async function ensureFile(installed: Installed, role: AnyRole, fetchFn: t
   const have = await readFile(f);
   if (have) return have;
   if (!installed.commit) throw new Error(`${f.path} is not stored (files dropped on the page: drop it too)`);
-  const res = await fetchFn(fileUrl(installed.commit, f.path));
+  // At the install's commit, in its repository: one made before the move still downloads from the old one.
+  const res = await fetchFn(fileUrl(installed.repo ?? OLD_REPO, installed.commit, f.path));
   if (!res.ok) throw new Error(`Downloading ${f.path} failed: HTTP ${res.status}`);
   const bytes = await res.arrayBuffer();
   await store(f, bytes, f.path);
