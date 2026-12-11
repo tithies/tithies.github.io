@@ -107,7 +107,7 @@ export function ScanExportChoice({ opened, photos, checking, choice, onChoice, b
             Only the sure ones ({sureNew.length})
           </Button>
           {added.length > 0 && (
-            <Button size="xs" variant={allAgain ? 'light' : 'default'} color="teal" onClick={() => set(added, !allAgain)}>
+            <Button size="xs" variant={allAgain ? 'light' : 'default'} color="gray" onClick={() => set(added, !allAgain)}>
               {allAgain ? 'Leave out those already added' : `Those already added too (${added.length})`}
             </Button>
           )}
@@ -280,7 +280,7 @@ function CardChoice({ photoId, x, taken, onSet }: { photoId: string; x: Listed; 
                 {isShiny(finish) ? ` · ${finishLabel(finish)}` : ''}
               </Text>
               {x.sent && (
-                <Badge size="xs" color="teal" variant="light" style={{ flexShrink: 0 }} title={c.sentAt ? `Added ${new Date(c.sentAt).toLocaleDateString()}` : undefined}>
+                <Badge size="xs" color="gray" variant="light" style={{ flexShrink: 0 }} title={c.sentAt ? `Added ${new Date(c.sentAt).toLocaleDateString()}` : undefined}>
                   Added
                 </Badge>
               )}

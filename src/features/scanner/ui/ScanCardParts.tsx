@@ -107,8 +107,8 @@ export function CardName({ c }: { c: StoredCard }) {
         </Tooltip>
       )}
       {c.sentAt && (
-        <Badge size="xs" color="teal" variant="light">
-          Sent
+        <Badge size="xs" color="gray" variant="light">
+          Added
         </Badge>
       )}
     </Stack>

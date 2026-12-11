@@ -18,8 +18,12 @@ const PHOTO_LOOK: Record<PhotoState, { color: string; text: (s: PhotoSummary) =>
   empty: { color: 'gray', text: () => 'No card found' },
   review: { color: 'orange', text: (s) => `${s.review} of its ${plural(s.cards, 'card')} to review` },
   sure: { color: 'green', text: (s) => (s.cards === 1 ? 'Its card is sure' : `All ${s.cards} cards sure`) },
-  sent: { color: 'teal', text: () => 'All added' },
+  // Done: grey, its picture faded (green is "sure", still to add).
+  sent: { color: 'gray', text: () => 'All added' },
 };
+
+/** The picture of a photo whose cards were all added: faded, out of the way. */
+const DONE_PICTURE = { filter: 'grayscale(1)', opacity: 0.5 } as const;
 
 /** The icon in the middle of a photo's thumbnail. */
 function PhotoStateIcon({ state }: { state: PhotoState }) {
@@ -109,7 +113,7 @@ const PhotoThumb = memo(function PhotoThumb({ p, sum, shown, onShow, onRetry, on
         <Stack gap={2} align="center">
           <Box pos="relative">
             {src ? (
-              <Image src={src} h={64} w={86} fit="cover" radius={3} alt={p.name} decoding="async" />
+              <Image src={src} h={64} w={86} fit="cover" radius={3} alt={p.name} decoding="async" style={sum.state === 'sent' ? DONE_PICTURE : undefined} />
             ) : (
               <Box w={86} h={64} bg="var(--mantine-color-default-hover)" role="img" aria-label={p.name} style={{ borderRadius: 3 }} />
             )}

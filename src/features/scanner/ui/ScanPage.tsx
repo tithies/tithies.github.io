@@ -126,12 +126,14 @@ const WHOLE_PAGE = 'calc(100dvh - 2 * var(--mantine-spacing-md))';
 /** The drop panel before the first photo: a large place to drop them. */
 const EMPTY_PANEL_HEIGHT = 'max(300px, 45dvh)';
 
-/** After the last thumbnail: photos can be added at any time. */
+/** After the last thumbnail, on two lines (narrow, it stays beside the photos): photos can be added at any time. */
 const DROP_MORE = (
   <Group gap={6} wrap="nowrap" c="dimmed">
     <IconDragDrop size={16} stroke={1.5} />
-    <Text size="xs">
-      Drop more photos here, or paste them with <PasteKeys size="xs" />
+    <Text size="xs" lh={1.5}>
+      Drop more photos here,
+      <br />
+      or paste them with <PasteKeys size="xs" />
     </Text>
   </Group>
 );
@@ -999,6 +1001,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
             />
             <Group justify="space-between">
               <Group gap="xs">
+                <AddPhotosButton size="xs" variant="light" onFiles={(files) => void addFiles(files)} />
                 <Text size="sm">
                   {listedCards.length} card{listedCards.length === 1 ? '' : 's'} in {photos.length} photo{photos.length === 1 ? '' : 's'}
                   {toReview.length ? ` · ${toReview.length} to review${reviewPhotos > 1 ? ` in ${reviewPhotos} photos` : ''}` : ''}
@@ -1021,7 +1024,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                     Clear scan…
                   </Button>
                 </Tooltip>
-                <AddPhotosButton size="xs" variant="light" onFiles={(files) => void addFiles(files)} />
                 {canExport && (
                   <Tooltip label={`${pending} card${pending === 1 ? ' is' : 's are'} still being read: ${pending === 1 ? 'its' : 'their'} print and language may change`} disabled={!pending} withinPortal>
                     <Button size="xs" onClick={() => setChoosing(true)} disabled={!items.length}>
