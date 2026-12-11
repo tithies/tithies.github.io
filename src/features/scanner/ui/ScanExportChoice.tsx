@@ -2,7 +2,7 @@ import { Alert, Badge, Box, Button, Checkbox, Group, Image, Modal, Paper, Scroll
 import { IconChevronDown, IconChevronRight, IconInfoCircle } from '@tabler/icons-react';
 import { memo, useMemo, useState } from 'react';
 import { finishLabel, isShiny } from '@/lib/format';
-import { cardFinish, cardStatus, chosenPrint, type CardStatus } from '../scan-export';
+import { cardFinish, cardStatus, choose, chosenPrint, isChosen, type CardStatus, type ExportChoice } from '../scan-export';
 import { thumbKey } from '../scan-pictures';
 import type { StoredCard, StoredPhoto } from '../scan-session';
 import { usePicture } from './pictures';
@@ -19,9 +19,17 @@ const OPEN_UP_TO = 2;
 const isSure = (s: CardStatus) => s === 'sure' || s === 'user';
 const toReview = (s: CardStatus) => s === 'review' || s === 'unknown';
 
+/** A card listed: its key, its status, and whether it was added already (it's left out unless chosen again). */
+interface Listed {
+  c: StoredCard;
+  key: string;
+  status: CardStatus;
+  sent: boolean;
+}
+
 interface Row {
   p: StoredPhoto;
-  cards: { c: StoredCard; key: string; status: CardStatus }[];
+  cards: Listed[];
 }
 
 export interface ScanExportChoiceProps {
@@ -29,9 +37,9 @@ export interface ScanExportChoiceProps {
   photos: readonly StoredPhoto[];
   /** The check runs on this page: a card still to check is "being read". */
   checking: boolean;
-  /** The cards left out (exportKey), kept while the page is open. */
-  excluded: ReadonlySet<string>;
-  onExclude: (excluded: ReadonlySet<string>) => void;
+  /** The cards left out and those added already chosen again, kept while the page is open. */
+  choice: ExportChoice;
+  onChoice: (choice: ExportChoice) => void;
   siteLabel: string;
   /** The next step is getting ready (the cards in another language looked up on the site). */
   busy?: boolean;
@@ -43,12 +51,13 @@ export interface ScanExportChoiceProps {
 }
 
 /**
- * Before the export: which photos and cards go. Every card not added yet is listed by photo; a photo's box takes or
- * leaves all of its cards, each card its own. "All", "None" and "Only the sure ones" choose at once. What's left out
- * stays left out while the page is open (`excluded`). The cards still being read or to review among those chosen are
- * said under the list, with "Review first".
+ * Before the export: which photos and cards go. Every card is listed by photo; those not added yet are taken unless
+ * left out, those already added only when chosen again (they're added once more). A photo's box takes or leaves its
+ * cards not added yet (all of them when every one was added), each card its own box. "All not added yet", "None", "Only
+ * the sure ones" and "Those already added too" choose at once. The choice stays while the page is open. The cards
+ * still being read, to review or added already among those chosen are said under the list.
  */
-export function ScanExportChoice({ opened, photos, checking, excluded, onExclude, siteLabel, busy, onNext, onReview, onClose }: ScanExportChoiceProps) {
+export function ScanExportChoice({ opened, photos, checking, choice, onChoice, siteLabel, busy, onNext, onReview, onClose }: ScanExportChoiceProps) {
   // Only while open: the page draws again often during a scan.
   const rows = useMemo<Row[]>(
     () =>
@@ -56,71 +65,84 @@ export function ScanExportChoice({ opened, photos, checking, excluded, onExclude
         ? photos
             .map((p) => ({
               p,
-              cards: p.cards.filter((c) => !c.sentAt && chosenPrint(c)).map((c) => ({ c, key: exportKey(p.id, c.n), status: cardStatus(c, { checking }) })),
+              cards: p.cards.filter((c) => chosenPrint(c)).map((c) => ({ c, key: exportKey(p.id, c.n), status: cardStatus(c, { checking }), sent: !!c.sentAt })),
             }))
             .filter((r) => r.cards.length > 0)
         : [],
     [opened, photos, checking],
   );
   const all = useMemo(() => rows.flatMap((r) => r.cards), [rows]);
-  const chosen = all.filter((x) => !excluded.has(x.key));
-  const sent = photos.reduce((s, p) => s + p.cards.filter((c) => c.sentAt).length, 0);
-  const sureCount = all.filter((x) => isSure(x.status)).length;
+  const taken = (x: Listed) => isChosen(choice, x.key, x.sent);
+  const fresh = all.filter((x) => !x.sent);
+  const added = all.filter((x) => x.sent);
+  const chosen = all.filter(taken);
+  const chosenNew = chosen.filter((x) => !x.sent).length;
+  const chosenAgain = chosen.length - chosenNew;
+  const sureNew = fresh.filter((x) => isSure(x.status));
   const chosenReview = chosen.filter((x) => toReview(x.status)).length;
   const chosenPending = chosen.filter((x) => x.status === 'pending').length;
-  const chosenPhotos = rows.filter((r) => r.cards.some((x) => !excluded.has(x.key))).length;
+  const chosenPhotos = rows.filter((r) => r.cards.some(taken)).length;
   /** Photos whose cards are listed (the first ones open when there are few). */
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const isOpen = (id: string) => rows.length <= OPEN_UP_TO || open.has(id);
   const toggleOpen = (id: string) => setOpen((o) => (o.has(id) ? new Set([...o].filter((x) => x !== id)) : new Set([...o, id])));
-
-  /** Takes (`take`) or leaves these cards, the others as they were. */
-  const set = (keys: readonly string[], take: boolean) => {
-    const next = new Set(excluded);
-    for (const k of keys) {
-      if (take) next.delete(k);
-      else next.add(k);
-    }
-    onExclude(next);
-  };
+  const set = (cards: readonly Listed[], take: boolean) => onChoice(choose(choice, cards, take));
+  const allAgain = added.length > 0 && chosenAgain === added.length;
 
   return (
     <Modal opened={opened} onClose={onClose} size="xl" title={`Which cards to add to ${siteLabel}?`}>
       <Stack gap="sm">
         <Group gap="xs">
-          <Button size="xs" variant="default" onClick={() => onExclude(new Set())} disabled={chosen.length === all.length}>
-            All ({all.length})
+          <Button size="xs" variant="default" onClick={() => onChoice({ excluded: new Set(), again: new Set() })} disabled={!fresh.length || (chosenNew === fresh.length && !chosenAgain)}>
+            {added.length ? 'All not added yet' : 'All'} ({fresh.length})
           </Button>
-          <Button size="xs" variant="default" onClick={() => set(all.map((x) => x.key), false)} disabled={!chosen.length}>
+          <Button size="xs" variant="default" onClick={() => onChoice({ excluded: new Set(fresh.map((x) => x.key)), again: new Set() })} disabled={!chosen.length}>
             None
           </Button>
-          <Button size="xs" variant="default" onClick={() => onExclude(new Set(all.filter((x) => !isSure(x.status)).map((x) => x.key)))} disabled={!sureCount}>
-            Only the sure ones ({sureCount})
+          <Button
+            size="xs"
+            variant="default"
+            onClick={() => onChoice({ excluded: new Set(fresh.filter((x) => !isSure(x.status)).map((x) => x.key)), again: new Set() })}
+            disabled={!sureNew.length}
+          >
+            Only the sure ones ({sureNew.length})
           </Button>
-          <Text size="xs" c="dimmed">
-            Sure: green, or blue (checked by you).
-          </Text>
+          {added.length > 0 && (
+            <Button size="xs" variant={allAgain ? 'light' : 'default'} color="teal" onClick={() => set(added, !allAgain)}>
+              {allAgain ? 'Leave out those already added' : `Those already added too (${added.length})`}
+            </Button>
+          )}
         </Group>
+        <Text size="xs" c="dimmed">
+          Sure: green, or blue (checked by you).{added.length ? ' A card already added is left out unless you tick it: it would be added again.' : ''}
+        </Text>
         <Text size="sm">
           {chosen.length === all.length ? `All ${plural(all.length, 'card')}` : `${chosen.length} of ${plural(all.length, 'card')}`} chosen
-          {chosenPhotos ? `, from ${plural(chosenPhotos, 'photo')}` : ''}.
-          {sent ? (
+          {chosenPhotos ? `, from ${plural(chosenPhotos, 'photo')}` : ''}
+          {chosenAgain ? ` (${chosenAgain} of them already added)` : ''}.
+          {added.length > chosenAgain ? (
             <Text span size="sm" c="dimmed">
               {' '}
-              {plural(sent, 'card')} already added {sent === 1 ? 'isn’t' : 'aren’t'} listed.
+              {plural(added.length, 'card')} already added.
             </Text>
           ) : null}
         </Text>
-        <ScrollArea.Autosize mah="calc(100dvh - 380px)" type="auto" offsetScrollbars>
+        <ScrollArea.Autosize mah="calc(100dvh - 400px)" type="auto" offsetScrollbars>
           <Stack gap="xs">
             {rows.map((r) => (
-              <PhotoChoice key={r.p.id} row={r} excluded={excluded} open={isOpen(r.p.id)} canFold={rows.length > OPEN_UP_TO} onToggleOpen={toggleOpen} onSet={set} />
+              <PhotoChoice key={r.p.id} row={r} choice={choice} open={isOpen(r.p.id)} canFold={rows.length > OPEN_UP_TO} onToggleOpen={toggleOpen} onSet={set} />
             ))}
           </Stack>
         </ScrollArea.Autosize>
-        {(chosenPending > 0 || chosenReview > 0) && (
+        {(chosenPending > 0 || chosenReview > 0 || chosenAgain > 0) && (
           <Alert color="orange" variant="light" icon={<IconInfoCircle size={18} />} p="xs">
             <Stack gap={4}>
+              {chosenAgain > 0 && (
+                <Text size="sm">
+                  {plural(chosenAgain, 'chosen card')} {chosenAgain === 1 ? 'was' : 'were'} already added to {siteLabel}: {chosenAgain === 1 ? 'it' : 'they'} will be added again, as{' '}
+                  {chosenAgain === 1 ? 'one more copy' : 'more copies'}.
+                </Text>
+              )}
               {chosenPending > 0 && (
                 <Text size="sm">
                   {plural(chosenPending, 'chosen card')} {chosenPending === 1 ? 'is' : 'are'} still being read: {chosenPending === 1 ? 'its' : 'their'} print and language may still change. Added now,{' '}
@@ -160,36 +182,42 @@ export function chosenWords(taken: number, of: number): string {
   return `${taken} of ${of} cards`;
 }
 
-/** One photo: its box (all its cards), thumbnail, name and counts, and its cards when open. */
+/**
+ * One photo: its box, thumbnail, name and counts, and its cards when open. Its box takes or leaves its cards not added
+ * yet, or all of them when every one was added (a card added already joins only by its own box, or "Those already
+ * added too").
+ */
 const PhotoChoice = memo(function PhotoChoice({
   row,
-  excluded,
+  choice,
   open,
   canFold,
   onToggleOpen,
   onSet,
 }: {
   row: Row;
-  excluded: ReadonlySet<string>;
+  choice: ExportChoice;
   open: boolean;
   canFold: boolean;
   onToggleOpen: (id: string) => void;
-  onSet: (keys: readonly string[], take: boolean) => void;
+  onSet: (cards: readonly Listed[], take: boolean) => void;
 }) {
   const { p, cards } = row;
   const thumb = usePicture(p.thumb ? thumbKey(p.id) : null);
-  const taken = cards.filter((x) => !excluded.has(x.key)).length;
+  const taken = cards.filter((x) => isChosen(choice, x.key, x.sent)).length;
   const review = cards.filter((x) => toReview(x.status)).length;
-  const keys = cards.map((x) => x.key);
+  const sent = cards.filter((x) => x.sent).length;
+  const boxed = sent < cards.length ? cards.filter((x) => !x.sent) : cards;
+  const boxedTaken = boxed.filter((x) => isChosen(choice, x.key, x.sent)).length;
   return (
     <Paper withBorder p="xs" radius="md">
       <Stack gap="xs">
         <Group gap="sm" wrap="nowrap">
           <Checkbox
-            checked={taken === cards.length}
-            indeterminate={taken > 0 && taken < cards.length}
-            onChange={(e) => onSet(keys, e.currentTarget.checked)}
-            aria-label={`Every card of ${p.name}`}
+            checked={boxedTaken === boxed.length}
+            indeterminate={boxedTaken > 0 && boxedTaken < boxed.length}
+            onChange={(e) => onSet(boxed, e.currentTarget.checked)}
+            aria-label={sent < cards.length ? `Every card of ${p.name} not added yet` : `Every card of ${p.name}`}
           />
           {thumb ? (
             <Image src={thumb} h={42} w={56} fit="cover" radius={3} alt="" decoding="async" />
@@ -202,6 +230,7 @@ const PhotoChoice = memo(function PhotoChoice({
             </Text>
             <Text size="xs" c="dimmed">
               {chosenWords(taken, cards.length)}
+              {sent ? ` · ${sent === cards.length ? (sent === 1 ? 'added already' : 'all added already') : `${sent} added already`}` : ''}
               {review ? ` · ${review} to review` : ''}
             </Text>
           </UnstyledButton>
@@ -214,7 +243,7 @@ const PhotoChoice = memo(function PhotoChoice({
         {open && (
           <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="xs" verticalSpacing={6}>
             {cards.map((x) => (
-              <CardChoice key={x.key} photoId={p.id} c={x.c} status={x.status} taken={!excluded.has(x.key)} onSet={(take) => onSet([x.key], take)} />
+              <CardChoice key={x.key} photoId={p.id} x={x} taken={isChosen(choice, x.key, x.sent)} onSet={(take) => onSet([x], take)} />
             ))}
           </SimpleGrid>
         )}
@@ -223,8 +252,9 @@ const PhotoChoice = memo(function PhotoChoice({
   );
 });
 
-/** One card: its box, its number in its colour, its cut-out, and what it's taken for. */
-function CardChoice({ photoId, c, status, taken, onSet }: { photoId: string; c: StoredCard; status: CardStatus; taken: boolean; onSet: (take: boolean) => void }) {
+/** One card: its box, its number in its colour, its cut-out, what it's taken for, and "Added" when it was. */
+function CardChoice({ photoId, x, taken, onSet }: { photoId: string; x: Listed; taken: boolean; onSet: (take: boolean) => void }) {
+  const { c, status } = x;
   const src = usePicture(cutKey(photoId, c));
   const print = chosenPrint(c);
   const finish = cardFinish(c);
@@ -245,10 +275,17 @@ function CardChoice({ photoId, c, status, taken, onSet }: { photoId: string; c: 
             <Text size="xs" fw={500} truncate>
               {print?.name ?? 'Not recognized'}
             </Text>
-            <Text size="xs" c="dimmed" truncate>
-              {print ? `${print.set.toUpperCase()} #${print.cn}` : ''}
-              {isShiny(finish) ? ` · ${finishLabel(finish)}` : ''}
-            </Text>
+            <Group gap={4} wrap="nowrap">
+              <Text size="xs" c="dimmed" truncate>
+                {print ? `${print.set.toUpperCase()} #${print.cn}` : ''}
+                {isShiny(finish) ? ` · ${finishLabel(finish)}` : ''}
+              </Text>
+              {x.sent && (
+                <Badge size="xs" color="teal" variant="light" style={{ flexShrink: 0 }} title={c.sentAt ? `Added ${new Date(c.sentAt).toLocaleDateString()}` : undefined}>
+                  Added
+                </Badge>
+              )}
+            </Group>
           </Stack>
         </Group>
       }

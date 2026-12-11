@@ -66,12 +66,12 @@ export function withLangPrint(c: StoredCard, found: LangPrint): StoredCard {
   return want && sameLangPrint(want, found) ? { ...c, langPrint: found } : c;
 }
 
-/** The Scryfall ids of the prints in their cards' language whose Moxfield card is still to find (cards not sent yet). */
-export function moxfieldIdsToFind(photos: readonly StoredPhoto[]): { photoId: string; n: number; scryfallId: string }[] {
+/** The Scryfall ids of the prints in their cards' language whose Moxfield card is still to find (cards not sent yet; `sent`: those sent too). */
+export function moxfieldIdsToFind(photos: readonly StoredPhoto[], opts: { sent?: boolean } = {}): { photoId: string; n: number; scryfallId: string }[] {
   return photos.flatMap((p) =>
     p.cards.flatMap((c) => {
       const lp = langPrintOf(c);
-      return !c.sentAt && lp?.scryfallId && lp.moxfieldId === undefined ? [{ photoId: p.id, n: c.n, scryfallId: lp.scryfallId }] : [];
+      return (!c.sentAt || opts.sent) && lp?.scryfallId && lp.moxfieldId === undefined ? [{ photoId: p.id, n: c.n, scryfallId: lp.scryfallId }] : [];
     }),
   );
 }
@@ -375,12 +375,41 @@ export function confirmPick(c: StoredCard): StoredCard {
 /** "That's right" is offered on a card to review or not recognized (orange or red) that has a print to keep. */
 export const canConfirm = (c: StoredCard, status: CardStatus): boolean => (status === 'review' || status === 'unknown') && !!chosenPrint(c);
 
-/** The session's cards to export: those not sent yet, one item each (key photo id:number). */
-export function toExportItems(photos: readonly StoredPhoto[]): ExportItem[] {
+/**
+ * Which cards an export takes (keys photo id:number): every card not sent yet but those left out (`excluded`), and the
+ * cards already sent that are chosen again (`again`: added once more). Kept while the Scanner page is open.
+ */
+export interface ExportChoice {
+  excluded: ReadonlySet<string>;
+  again: ReadonlySet<string>;
+}
+
+/** Every card not sent yet, none sent. */
+export const ALL_NEW: ExportChoice = { excluded: new Set(), again: new Set() };
+
+/** The card is in the export: a card not sent yet unless left out, one sent only when chosen again. */
+export const isChosen = (choice: ExportChoice, key: string, sent: boolean): boolean => (sent ? choice.again.has(key) : !choice.excluded.has(key));
+
+/** The choice with these cards taken (`take`) or left out, the others as they were. */
+export function choose(choice: ExportChoice, cards: readonly { key: string; sent: boolean }[], take: boolean): ExportChoice {
+  const excluded = new Set(choice.excluded);
+  const again = new Set(choice.again);
+  for (const { key, sent } of cards) {
+    if (sent) {
+      if (take) again.add(key);
+      else again.delete(key);
+    } else if (take) excluded.delete(key);
+    else excluded.add(key);
+  }
+  return { excluded, again };
+}
+
+/** The session's cards to export, one item each (key photo id:number): those not sent yet, or with `sent` those sent too (added again). */
+export function toExportItems(photos: readonly StoredPhoto[], opts: { sent?: boolean } = {}): ExportItem[] {
   const out: ExportItem[] = [];
   for (const p of photos) {
     for (const c of p.cards) {
-      if (c.sentAt) continue;
+      if (c.sentAt && !opts.sent) continue;
       const print = chosenPrint(c);
       if (!print) continue;
       // The print in the card's language goes by Moxfield's card for it, added on its own: Moxfield's CSV import would

@@ -1,5 +1,5 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { canConfirm, cardFinish, cardLang, cardStatus, chosenPrint, confirmPick, defaultFinish, doubtTwins, finishDoubt, searchLead, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, reviewWhy, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
+import { ALL_NEW, canConfirm, cardFinish, cardLang, cardStatus, choose, chosenPrint, confirmPick, isChosen, type ExportChoice, defaultFinish, doubtTwins, finishDoubt, searchLead, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, reviewWhy, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
 import { scanCounts } from '@/features/scanner/scan-progress';
 import { CHECK_NO_SEEN, CHECK_NO_YEARS, CHECK_VERSION, checkVersion, needsCheck, needsRefind, nextJob, REFIND_DROP, setMarksRecheck, shouldYield, takesNewOutline } from '@/features/scanner/scan-queue';
 import type { MarksRead } from '@/features/scanner/protocol';
@@ -583,6 +583,23 @@ describe('scanned cards as a list', () => {
       { key: 'p1:1', cardId: '', scryfallId: 'tdc-216', name: 'Grenzo, Havoc Raiser', set: 'tdc', setName: 'TDC', cn: '216', finish: 'nonFoil', lang: 'fr', printLang: 'en', qty: 1, note: 'Scanned' },
       { key: 'p1:4', cardId: '', scryfallId: 'm3c-213', name: 'Grenzo, Havoc Raiser', set: 'm3c', setName: 'M3C', cn: '213', finish: 'foil', lang: 'en', printLang: 'en', qty: 1, note: 'Scanned' },
     ]);
+    // To add them again: the sent ones too.
+    expect(toExportItems(photos, { sent: true }).map((i) => i.key)).toEqual(['p1:1', 'p1:3', 'p1:4']);
+  });
+
+  it('chooses the cards to export: those not sent unless left out, those sent only when chosen again', () => {
+    const cards = [
+      { key: 'p1:1', sent: false },
+      { key: 'p1:2', sent: true },
+    ];
+    const chosen = (c: ExportChoice) => cards.filter((x) => isChosen(c, x.key, x.sent)).map((x) => x.key);
+    expect(chosen(ALL_NEW)).toEqual(['p1:1']);
+    const both = choose(ALL_NEW, cards, true);
+    expect(chosen(both)).toEqual(['p1:1', 'p1:2']);
+    expect(chosen(choose(both, cards, false))).toEqual([]);
+    expect(chosen(choose(both, [cards[0]], false))).toEqual(['p1:2']);
+    // The choice given isn't changed.
+    expect(chosen(ALL_NEW)).toEqual(['p1:1']);
   });
 
   describe('its print in its language', () => {
@@ -614,6 +631,10 @@ describe('scanned cards as a list', () => {
       const found = withLangPrint(german(), { set: 'm3c', cn: '213', lang: 'de', scryfallId: deId });
       const photos = [photo('p1', 1, { cards: [found, card(2), { ...german({ n: 3 } as Partial<StoredCard>), sentAt: 1 }] })];
       expect(moxfieldIdsToFind(photos)).toEqual([{ photoId: 'p1', n: 1, scryfallId: deId }]);
+      // A card sent already is looked up only to add it again.
+      const again = [photo('p1', 1, { cards: [{ ...found, sentAt: 1 }] })];
+      expect(moxfieldIdsToFind(again)).toEqual([]);
+      expect(moxfieldIdsToFind(again, { sent: true })).toEqual([{ photoId: 'p1', n: 1, scryfallId: deId }]);
       // Before: the English print with its Language set (Moxfield's CSV import).
       expect(toExportItems(photos)[0]).toMatchObject({ cardId: '', scryfallId: 'm3c-213', lang: 'de', printLang: 'en' });
       // After: the German print, by Moxfield's card (added on its own).

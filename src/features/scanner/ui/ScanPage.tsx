@@ -15,7 +15,7 @@ import { checkPhotos, disposePhoto, findCards, loadPhoto, nameQuads, scanPhoto, 
 import type { IndexPrint } from '../index-file';
 import { ClosedError } from '../protocol';
 import { CHECKED_METHOD, checkCard, type CardCheck } from '../scanner-check';
-import { cardStatus, langPrintOf, langPrintWanted, moxfieldIdsToFind, toExportItems, withLangPrint } from '../scan-export';
+import { ALL_NEW, cardStatus, isChosen, langPrintOf, langPrintWanted, moxfieldIdsToFind, toExportItems, withLangPrint, type ExportChoice } from '../scan-export';
 import { findLangPrint, findMoxfieldCards } from '../lang-prints';
 import { setScanActivity, SCANNER_LOCK } from '../scan-activity';
 import { thumbKey } from '../scan-pictures';
@@ -717,12 +717,15 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setShownId(p.id);
     setSelected(c.n);
   };
-  const items = useMemo(() => toExportItems(photos ?? []), [photos]);
+  /** Every card that can be exported, those already added included (they can be added again). */
+  const items = useMemo(() => toExportItems(photos ?? [], { sent: true }), [photos]);
+  const sentKeys = useMemo(() => new Set((photos ?? []).flatMap((p) => p.cards.filter((c) => c.sentAt).map((c) => `${p.id}:${c.n}`))), [photos]);
   const unsent = useMemo(() => listedCards.filter(({ c }) => !c.sentAt).length, [listedCards]);
   const reviewPhotos = new Set(toReview.map(({ p }) => p.id)).size;
-  /** The cards left out of the export (photo id:number), kept while the page is open: "Which cards to add?" sets them. */
-  const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
-  const chosenCount = useMemo(() => items.filter((i) => !excluded.has(i.key)).length, [items, excluded]);
+  /** The cards left out of the export, and those already added chosen again (photo id:number), kept while the page is
+   * open: "Which cards to add?" sets them. */
+  const [choice, setChoice] = useState<ExportChoice>(ALL_NEW);
+  const chosenCount = useMemo(() => items.filter((i) => isChosen(choice, i.key, sentKeys.has(i.key))).length, [items, choice, sentKeys]);
   /** "Which cards to add?" is open. */
   const [choosing, setChoosing] = useState(false);
   /** The cards chosen when the export opened: cards found after that don't join it. */
@@ -739,7 +742,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
    */
   const startExport = async (keys: string[]) => {
     const chosen = new Set(keys);
-    const todo = site.type === 'moxfield' ? moxfieldIdsToFind(photosRef.current).filter((t) => chosen.has(`${t.photoId}:${t.n}`)) : [];
+    const todo = site.type === 'moxfield' ? moxfieldIdsToFind(photosRef.current, { sent: true }).filter((t) => chosen.has(`${t.photoId}:${t.n}`)) : [];
     if (todo.length) {
       setFindingCards(true);
       try {
@@ -808,7 +811,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setPhotos([]);
     setShownId(null);
     setSelected(null);
-    setExcluded(new Set());
+    setChoice(ALL_NEW);
     setRenaming(new Set());
     setMoved(new Map());
     latestOutline.current.clear();
@@ -1022,7 +1025,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                 {canExport && (
                   <Tooltip label={`${pending} card${pending === 1 ? ' is' : 's are'} still being read: ${pending === 1 ? 'its' : 'their'} print and language may change`} disabled={!pending} withinPortal>
                     <Button size="xs" onClick={() => setChoosing(true)} disabled={!items.length}>
-                      Add {chosenCount} card{chosenCount === 1 ? '' : 's'} to {site.label}…
+                      {chosenCount ? `Add ${chosenCount} card${chosenCount === 1 ? '' : 's'} to ${site.label}…` : `Add cards to ${site.label}…`}
                     </Button>
                   </Tooltip>
                 )}
@@ -1076,8 +1079,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         opened={choosing}
         photos={photos ?? []}
         checking={checkable}
-        excluded={excluded}
-        onExclude={setExcluded}
+        choice={choice}
+        onChoice={setChoice}
         siteLabel={site.label}
         busy={findingCards}
         onNext={(keys) => void startExport(keys)}
@@ -1096,7 +1099,10 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         sourceAccountKey={null}
         source={`Scanner (${exportPhotos} photo${exportPhotos === 1 ? '' : 's'})`}
         onStarted={() => {
-          void markSessionSent(exportItems.map((i) => i.key)).then((changed) => changed.forEach(show));
+          const sent = new Set(exportItems.map((i) => i.key));
+          void markSessionSent([...sent]).then((changed) => changed.forEach(show));
+          // Added again: left out of the next export unless chosen again once more.
+          setChoice((c) => ({ excluded: c.excluded, again: new Set([...c.again].filter((k) => !sent.has(k))) }));
         }}
       />
       <RecentExportsModal
