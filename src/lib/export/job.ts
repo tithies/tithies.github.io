@@ -29,7 +29,7 @@ import type { BinderVisibility, SiteIdentity } from '@/lib/sites/types';
 import { batchIssues, MAX_EXPORT_TARGETS } from './batch';
 import { exporterOf, type DeckHandle, type SiteExporter } from './exporters';
 import { cleanGrouping, validGroup } from './grouping';
-import { addedById, afterRead, beforeRead, boardOf, boardWord, MAINBOARD, mergeItems, planExport, previewRead } from './plan';
+import { afterRead, beforeRead, boardOf, boardWord, deckWays, MAINBOARD, mergeItems, planExport, previewRead } from './plan';
 import { isDeckTarget, type DeckBoardChoice, type DeckContent, type DeckPlan, type ExportDetails, type ExportItem, type ExportPlan, type ExportTarget, type ReadProgress, type TargetRead, type TargetState } from './types';
 import { verifyDecks, verifyExport, type DeckCheck } from './verify';
 
@@ -767,15 +767,13 @@ export class ExportJob {
         const all = p.decks ?? [];
         for (const [k, d] of all.entries()) {
           const of = all.length > 1 ? ` (${k + 1}/${all.length})` : '';
-          const byId = d.items.filter((i) => addedById(i, lim.oneByOne, lim.textBoards));
-          const byText = d.items.filter((i) => !addedById(i, lim.oneByOne, lim.textBoards));
-          // Cards for other boards a text reaches: every board's cards with one bulk edit, which saves every board
-          // (one left out comes back empty: seen 2026-12-11). A new deck is made empty for it (every line fresh keeps
-          // each printing and finish apart); an existing deck's boards are read and saved back with the cards added,
-          // only when they show its cards exactly as read (the plan refuses a deck holding cards that a bulk edit
-          // would change: boardsLosing). Without such cards, the mainboard by import text as before.
-          const bulk = !!(d.bulk && decks.bulk);
-          let parts = chunk(bulk ? [] : byText, lim.importLines);
+          // Every board's cards by import text, each under its board's heading, but those added by card id; a new deck
+          // with cards for a board the import doesn't reach (the maybeboard) is made with its commanders, then gets
+          // every other board's cards in one bulk edit (every line fresh).
+          const ways = deckWays(lim, !d.existing, d.items);
+          const byId = d.items.filter(ways.byId);
+          const fill = decks.fill ? d.items.filter(ways.byFill) : [];
+          let parts = chunk(d.items.filter((i) => !ways.byId(i) && !ways.byFill(i)), lim.importLines);
           let handle: { id: string | null; publicId: string; version: number | null };
           if (d.existing) {
             const c = state.deckCards?.[d.existing.publicId];
@@ -806,20 +804,8 @@ export class ExportJob {
             const res = await write(decks.importIntoDeck(await ready(), part), `Adding the cards to “${d.name}”${of}`);
             handle = { ...handle, id: res.deck?.id ?? handle.id, version: res.deck?.version ?? null };
           }
-          if (bulk && decks.bulk) {
-            const deck = await ready();
-            let current: Record<string, string> = {};
-            let pricing: string | undefined;
-            if (d.existing) {
-              await save({ phase: `Reading the boards of “${d.name}”${of}` });
-              const text = await client.deckText(deck.publicId);
-              if (!decks.bulk.textMatches(text.boards, state.deckCards?.[d.existing.publicId]?.cards ?? [])) {
-                throw new ExportStop(`${label}'s bulk edit of “${d.name}” doesn't show its cards exactly as Tithies read them (a card it can't show, or a change since), so Tithies didn't change that deck.`);
-              }
-              current = text.boards;
-              pricing = text.pricingProvider;
-            }
-            const res = await write(decks.bulk.save(deck, decks.bulk.textWith(current, byText), pricing), `Putting the cards in the boards of “${d.name}”${of}`);
+          if (fill.length && decks.fill) {
+            const res = await write(decks.fill(await ready(), fill), `Putting the cards in the boards of “${d.name}”${of}`);
             handle = { ...handle, id: res.deck?.id ?? handle.id, version: res.deck?.version ?? null };
           }
           for (const i of byId) {

@@ -78,9 +78,6 @@ export function requestUrl(req: unknown): string | null {
       return BINDER_LIST_URL;
     case 'deck':
       return isPublicId(r.publicId) ? deckUrl(r.publicId) : null;
-    case 'deckText':
-      // What Moxfield's own bulk edit reads (2026-12-11), every printing on its own line.
-      return isPublicId(r.publicId) ? `${MOX_API_ORIGIN}/v2/decks/${r.publicId}/bulk-edit?ignoreFlavorNames=false&allowMultiplePrintings=true` : null;
     case 'collection': {
       const page = Math.floor(Number(r.pageNumber));
       const size = Math.floor(Number(r.pageSize));
@@ -245,14 +242,6 @@ export async function runMoxRequest(req: SiteRequest, doFetch: (url: string, ini
     case 'deck': {
       const { lastUpdatedAt, cards, id, version, tooBig } = normalizeDeckCards(body);
       return { ok: true, kind: 'deck', lastUpdatedAt, cards, ...(id ? { id } : {}), ...(version !== undefined ? { version } : {}), ...(tooBig ? { tooBig } : {}) };
-    }
-    case 'deckText': {
-      // `{ boards: { mainboard: "1 Sol Ring (C21) 263\n…", sideboard: "", … }, pricingProvider, … }` (seen 2026-12-11).
-      const raw = body?.boards;
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return siteFail(res.status, 'parse', "Moxfield's bulk edit of the deck sent no boards");
-      const boards = Object.fromEntries(Object.entries<unknown>(raw).filter(([k, v]) => /^[A-Za-z]{1,40}$/.test(k) && typeof v === 'string')) as Record<string, string>;
-      const pricing = typeof body?.pricingProvider === 'string' && /^[A-Za-z]{1,30}$/.test(body.pricingProvider) ? body.pricingProvider : undefined;
-      return { ok: true, kind: 'deckText', boards, ...(pricing ? { pricingProvider: pricing } : {}) };
     }
     case 'collection':
     case 'binderPage': {

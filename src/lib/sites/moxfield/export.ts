@@ -7,7 +7,7 @@ import { MOX_LANGUAGE_NAMES, toMoxCsv } from './csv';
 import { isEnglish, langOf } from '@/lib/cards/languages';
 import { MOX_ENGLISH_ID, MOX_LANGUAGES } from './languages';
 import { moxfieldCardFor } from './cards';
-import { deckText, textMatches, textWith } from './deck-text';
+import { DECK_SECTIONS, deckBoardsText, deckFillBoards } from './deck-text';
 import { DECK_EXPORT_BOARDS, DECK_TEXT_BOARDS, MAX_BULK_REMOVE, MAX_DECK_ADD_QUANTITY, MAX_DECK_NAME, MIN_DECK_NAME, newFolderProblem } from './mutations';
 
 /** Rows per CSV import (kept small: one failed import loses little). */
@@ -62,8 +62,11 @@ export const moxfieldExporter: SiteExporter = {
       oneByOne: addsOneByOne,
       newFolder: newFolderProblem,
       nameLength: { min: MIN_DECK_NAME, max: MAX_DECK_NAME },
+      // The commanders and sideboard under their headings in the import text; the maybeboard (no heading) in a new
+      // deck's bulk edit, or one by one.
       boards: DECK_EXPORT_BOARDS.filter((b) => b !== 'mainboard'),
-      textBoards: DECK_TEXT_BOARDS,
+      sections: DECK_SECTIONS.map(([b]) => b),
+      freshBoards: DECK_TEXT_BOARDS,
       hasCardId,
       // Seen on the user's export of 2026-12-11 (plan.ts boardClash).
       onePrintPerBoard: true,
@@ -78,11 +81,11 @@ export const moxfieldExporter: SiteExporter = {
       op: 'createDeck',
       name: name.trim(),
       visibility,
-      importText: deckText(items),
+      importText: deckBoardsText(items),
       ...(folderId ? { folderId } : {}),
       ...(format && format !== 'none' ? { format } : {}),
     }),
-    importIntoDeck: (deck, items) => ({ site: 'moxfield', op: 'importDeck', deckId: deck.id, publicId: deck.publicId, version: deck.version, importText: deckText(items) }),
+    importIntoDeck: (deck, items) => ({ site: 'moxfield', op: 'importDeck', deckId: deck.id, publicId: deck.publicId, version: deck.version, importText: deckBoardsText(items) }),
     addToDeck: (deck, i) => ({
       site: 'moxfield',
       op: 'addDeckCard',
@@ -95,11 +98,7 @@ export const moxfieldExporter: SiteExporter = {
       ...(i.board && i.board !== 'mainboard' ? { board: i.board } : {}),
     }),
     cardIdOf: (scryfallId) => moxfieldCardFor(scryfallId),
-    bulk: {
-      textWith,
-      textMatches,
-      save: (deck, boards, pricingProvider) => ({ site: 'moxfield', op: 'bulkEditDeck', publicId: deck.publicId, version: deck.version, boards, ...(pricingProvider ? { pricingProvider } : {}) }),
-    },
+    fill: (deck, items) => ({ site: 'moxfield', op: 'bulkEditDeck', publicId: deck.publicId, version: deck.version, boards: deckFillBoards(items) }),
   },
   createBinder: (name, visibility) => ({ site: 'moxfield', op: 'createBinder', name: name.trim(), visibility }),
   removeEntries: (ids) => chunk(ids, MAX_BULK_REMOVE).map((entryIds) => ({ site: 'moxfield', op: 'bulkRemove', entryIds })),

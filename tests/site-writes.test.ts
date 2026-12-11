@@ -413,7 +413,7 @@ describe('Moxfield deck writes', () => {
     expect(newFolderProblem(null, '  ')).toBe('Give the folder a name.');
   });
 
-  it("saves a deck's boards with Moxfield's own bulk edit, and reads them as it does", async () => {
+  it("fills a new deck's boards with Moxfield's own bulk edit", async () => {
     const boards = { mainboard: '2 Sol Ring (C21) 263', sideboard: '1 Opt (XLN) 65 *F*', maybeboard: '' };
     expect(buildMoxMutation({ site: 'moxfield', op: 'bulkEditDeck', publicId: 'pubDeck_22charsXXXXXX', version: 4, boards, pricingProvider: 'cardMarket' })).toEqual({
       method: 'PUT',
@@ -426,12 +426,6 @@ describe('Moxfield deck writes', () => {
     expect(await runMoxRequest({ kind: 'mutate', op: { site: 'moxfield', op: 'bulkEditDeck', publicId: 'pubDeck_22charsXXXXXX', version: 4, boards } }, async () => ok)).toMatchObject({ ok: true, deck: { version: 5 } });
     const no = await runMoxRequest({ kind: 'mutate', op: { site: 'moxfield', op: 'bulkEditDeck', publicId: 'pubDeck_22charsXXXXXX', version: 4, boards } }, async () => answer(200, '{"isSuccessful":false,"errors":["Bad line"]}'));
     expect(no).toMatchObject({ ok: false, message: "Moxfield didn't save the deck's boards: Bad line" });
-    // The read: every printing on its own line; its prices.
-    const urls: string[] = [];
-    const read = await runMoxRequest({ kind: 'deckText', publicId: 'pubDeck_22charsXXXXXX' }, async (url) => (urls.push(url), answer(200, JSON.stringify({ boards: { mainboard: '1 X (A) 1', tokens: '', odd: 3 }, pricingProvider: 'cardMarket' }))));
-    expect(urls).toEqual(['https://api2.moxfield.com/v2/decks/pubDeck_22charsXXXXXX/bulk-edit?ignoreFlavorNames=false&allowMultiplePrintings=true']);
-    expect(read).toMatchObject({ ok: true, kind: 'deckText', boards: { mainboard: '1 X (A) 1', tokens: '' }, pricingProvider: 'cardMarket' });
-    expect(await runMoxRequest({ kind: 'deckText', publicId: 'pubDeck_22charsXXXXXX' }, async () => answer(200, '{}'))).toMatchObject({ ok: false, code: 'parse' });
   });
 
   it('refuses malformed deck writes', () => {

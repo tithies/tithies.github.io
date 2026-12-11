@@ -179,9 +179,20 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
   // A deck folder target splits the cards by set, rarity and color identity: read from Scryfall once.
   const facts = useCardFacts(items, opened && drafts.some((d) => d.kind === 'folder'));
   const deckLimits = exporter?.limits.deck;
-  /** The lines some deck target puts in a board only an add by card id reaches (the commanders: no text holds them), so they need it. */
+  /**
+   * The lines some deck target puts in a board the import text doesn't reach (the maybeboard): an existing deck adds
+   * them by card id, so they need it (a new deck's bulk edit doesn't, but which decks are new isn't known before the preview).
+   */
   const offMain = useMemo(
-    () => new Set(drafts.filter(needsDecks).flatMap((d) => Object.entries(d.boards).filter(([, b]) => b !== MAINBOARD && !deckLimits?.textBoards?.includes(b)).map(([k]) => k))),
+    () =>
+      new Set(
+        drafts.filter(needsDecks).flatMap((d) => {
+          const lines = Object.entries(d.boards).filter(([, b]) => b !== MAINBOARD);
+          const unreached = lines.filter(([, b]) => !deckLimits?.sections?.includes(b));
+          // A new deck with such cards gets its commanders by card id too (deckWays: fill).
+          return (unreached.length ? lines.filter(([, b]) => b === 'commanders' || !deckLimits?.sections?.includes(b)) : []).map(([k]) => k);
+        }),
+      ),
     [drafts, deckLimits],
   );
   const needsId = (i: ExportItem) => offMain.has(lineKey(i)) && !deckLimits?.hasCardId?.(i);

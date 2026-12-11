@@ -20,8 +20,6 @@ export type SiteRequest =
   /** Every deck folder of the account (folders holding only folders too). */
   | { kind: 'deckFolders'; pageNumber: number }
   | { kind: 'deck'; publicId: string }
-  /** A deck's boards as text, as Moxfield's bulk edit shows them (one text per board; every printing on its own line). */
-  | { kind: 'deckText'; publicId: string }
   /** `newestFirst`: most recently changed entries first (else by card name). */
   | { kind: 'collection'; pageNumber: number; pageSize: number; newestFirst?: boolean }
   /** One page of one binder's cards (the site's own binder search; `publicId` as in the binder's URL). */
@@ -82,8 +80,9 @@ export type SiteMutation =
   /** One card into a deck board by its card id (an exact print in one language): the mainboard, or `board`. */
   | { site: 'moxfield'; op: 'addDeckCard'; deckId: string; publicId: string; version: number; cardId: string; quantity: number; finish: Finish; board?: string }
   /**
-   * Every board of a deck at once, as Moxfield's own bulk edit saves them: each board's whole text (what it holds
-   * after), every printing kept apart. `pricingProvider`: the one its bulk edit read said (the user's).
+   * Every text board of a deck at once, as Moxfield's own bulk edit saves them (a text board left out comes back
+   * empty), every printing kept apart: the cards of a new deck, made empty but for its commanders. `pricingProvider`:
+   * the prices it uses.
    */
   | { site: 'moxfield'; op: 'bulkEditDeck'; publicId: string; version: number; boards: Record<string, string>; pricingProvider?: string };
 
@@ -124,8 +123,6 @@ export type SiteSuccess = (
   | { ok: true; kind: 'deckFolders'; folders: DeckFolder[]; totalPages: number }
   /** `id`, `version`: what a change of the deck must send; `tooBig`: it holds more cards than the site shows. */
   | { ok: true; kind: 'deck'; lastUpdatedAt: string; cards: DeckCard[]; id?: string; version?: number; tooBig?: boolean }
-  /** Each board's text (board key → lines), and the prices its bulk edit uses. */
-  | { ok: true; kind: 'deckText'; boards: Record<string, string>; pricingProvider?: string }
   /** `totalCopies`: copies in what is searched (every page), when the site says. */
   | { ok: true; kind: 'collection'; entries: CollectionEntry[]; totalResults: number; totalPages: number; pageSize: number; totalCopies?: number }
   | { ok: true; kind: 'binderPage'; entries: CollectionEntry[]; totalResults: number; totalPages: number; pageSize: number; totalCopies?: number }

@@ -1,7 +1,6 @@
 import { moxfieldExporter } from '@/lib/sites/moxfield/export';
 import type { BinderVisibility, SiteMutation, SiteType } from '@/lib/sites/types';
 import type { PlanLimits } from './plan';
-import type { DeckCard } from '@/lib/decks/types';
 import type { ExportItem } from './types';
 
 /** A deck a deck export changes: its ids and version (what each change of it sends). */
@@ -19,7 +18,7 @@ export interface SiteDeckExporter {
    * `format` when given (a deck with commanders: limits.deck.commanderFormat).
    */
   createDeck(name: string, visibility: BinderVisibility, folderId: string | null, items: ExportItem[], format?: string): SiteMutation;
-  /** Adds `items` to the deck's mainboard by import text (its cards stay). */
+  /** Adds `items` to the deck by import text, each in its board (limits.deck.sections; its cards stay). */
   importIntoDeck(deck: DeckHandle, items: ExportItem[]): SiteMutation;
   /** One item, by its card id, into its board (an item addedById picks: another language, or another board). */
   addToDeck(deck: DeckHandle, item: ExportItem): SiteMutation;
@@ -29,16 +28,10 @@ export interface SiteDeckExporter {
    */
   cardIdOf?(scryfallId: string): Promise<string | null>;
   /**
-   * Every board of a deck at once, when the site has a bulk edit (limits.deck.textBoards: the boards it holds): the
-   * deck's texts are read (SiteClient.deckText), the cards added to them, and they're saved in one change.
+   * A new deck's every text board at once (the site's bulk edit, limits.deck.freshBoards), with these items each in its
+   * board: every line fresh, each printing and finish apart. For a board the import text doesn't reach.
    */
-  bulk?: {
-    /** The texts with `items` added, each in its board. */
-    textWith(boards: Readonly<Record<string, string>>, items: readonly ExportItem[]): Record<string, string>;
-    /** The texts show exactly these cards (as read): only then are they saved back. */
-    textMatches(boards: Readonly<Record<string, string>>, cards: readonly DeckCard[]): boolean;
-    save(deck: DeckHandle, boards: Record<string, string>, pricingProvider?: string): SiteMutation;
-  };
+  fill?(deck: DeckHandle, items: ExportItem[]): SiteMutation;
 }
 
 /** The writes an export makes on one site. */

@@ -304,12 +304,6 @@ export class SiteClient {
     return { lastUpdatedAt, cards, id, version, tooBig };
   }
 
-  /** One deck's boards as text, as the site's bulk edit shows them (every board but the commanders), and the prices it uses. */
-  async deckText(publicId: string): Promise<{ boards: Record<string, string>; pricingProvider?: string }> {
-    const { boards, pricingProvider } = await this.request({ kind: 'deckText', publicId });
-    return { boards, ...(pricingProvider ? { pricingProvider } : {}) };
-  }
-
   /** One page of the whole collection, by card name (or most recently changed first). */
   async collectionPage(pageNumber: number, pageSize: number, opts: { newestFirst?: boolean } = {}): Promise<CollectionPageResult> {
     const { entries, totalResults, totalPages, pageSize: size, totalCopies } = await this.request({
