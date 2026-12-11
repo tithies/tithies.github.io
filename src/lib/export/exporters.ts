@@ -45,6 +45,8 @@ export interface SiteExporter {
   importItems(items: ExportItem[], binderId: string | null): SiteMutation[];
   /** Deck exports, when the site has decks Tithies can write. */
   decks?: SiteDeckExporter;
+  /** A file of `items` for the site's own collection import, to import by hand (the export's "CSV file"). */
+  csvFile?(items: readonly ExportItem[]): string;
 }
 
 export const EXPORTERS: Partial<Record<SiteType, SiteExporter>> = { moxfield: moxfieldExporter };

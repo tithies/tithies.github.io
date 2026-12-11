@@ -222,14 +222,6 @@ export function ExportOpDetails({ op }: { op: ChangeOp }) {
       )}
       <Group gap={6}>
         <Badge variant="default">{plural(d.add.copies, 'copy', 'copies')} exported</Badge>
-        <Button
-          size="compact-xs"
-          variant="subtle"
-          leftSection={<IconDownload size={12} />}
-          onClick={() => downloadText(`tithies-export-${op.id}-${date}.csv`, toMoxCsv(d.items), 'text/csv;charset=utf-8')}
-        >
-          Exported cards (CSV)
-        </Button>
       </Group>
     </Stack>
   );

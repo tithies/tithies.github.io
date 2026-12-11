@@ -13,7 +13,8 @@ import type { ExportItem, ExportMode, Grouping, ReadProgress, TargetRead } from 
 import { DeckBoards } from './DeckBoards';
 import { PercentBar } from './ExportProgress';
 import { GroupingEditor } from './GroupingEditor';
-import type { TargetDraft } from './targets';
+import { CsvFile, TextDecklist } from './FileTargets';
+import { isFileKind, type TargetDraft } from './targets';
 import type { CardFactsState } from './useCardFacts';
 
 const VISIBILITY = [
@@ -98,6 +99,8 @@ export interface TargetFormProps {
   /** The export's cards, and the deck boards a card can be put in (null: the mainboard only), for its own "Deck boards". */
   items: readonly ExportItem[];
   boardOptions: readonly string[] | null;
+  /** The site's file for its own collection import (the "CSV file" target), when it has one. */
+  csvFile?: (items: readonly ExportItem[]) => string;
   onChange: (patch: Partial<TargetDraft>) => void;
   onRemove: () => void;
 }
@@ -218,6 +221,46 @@ function TargetBoards({ p }: { p: TargetFormProps }) {
   return <DeckBoards site={p.site} items={p.items} boards={p.draft.boards} onChange={(boards) => p.onChange({ boards })} options={p.boardOptions} />;
 }
 
+/** A binder target: a new binder (name, visibility), or an existing one (its cards kept, or replaced). */
+function BinderChoice({ p }: { p: TargetFormProps }) {
+  const { draft: d, binders } = p;
+  return (
+    <Stack gap="xs">
+      <Radio.Group value={d.newBinder ? 'new' : 'existing'} onChange={(v) => p.onChange({ newBinder: v === 'new' })}>
+        <Group gap="lg">
+          <Radio value="new" label="New binder" />
+          <Radio value="existing" label="Existing binder" disabled={!binders?.length || !!p.readingTarget} />
+        </Group>
+      </Radio.Group>
+      {d.newBinder ? (
+        <Group grow align="flex-start">
+          <TextInput label="Binder name" value={d.binderName} onChange={(e) => p.onChange({ binderName: e.currentTarget.value })} maxLength={100} />
+          <Select label="Visibility" data={VISIBILITY} value={d.visibility} onChange={(v) => v && p.onChange({ visibility: v as BinderVisibility })} allowDeselect={false} />
+        </Group>
+      ) : (
+        <>
+          <Select
+            label="Binder"
+            placeholder={binders ? (binders.length ? 'Pick a binder' : 'This account has no binder yet') : 'Reading the binders…'}
+            data={(binders ?? []).map((b) => ({ value: b.id, label: b.name }))}
+            value={d.binderId}
+            onChange={(v) => p.onChange({ binderId: v })}
+            disabled={!binders?.length || !!p.readingTarget}
+            searchable={(binders?.length ?? 0) > 8}
+          />
+          <ModeChoice
+            mode={d.mode}
+            setMode={(mode) => p.onChange({ mode })}
+            add="Add the cards to the binder (its cards stay)"
+            replace="Replace the binder's cards (they would be deleted from the collection)"
+            disabled={!!p.readingTarget}
+          />
+        </>
+      )}
+    </Stack>
+  );
+}
+
 /** A deck target: a new deck (name, visibility, folder), or an existing one (the cards are added to its mainboard, or their boards). */
 function DeckChoice({ p }: { p: TargetFormProps }) {
   const { draft: d, folders, decks } = p;
@@ -282,10 +325,13 @@ export function TargetForm(p: TargetFormProps) {
   const name = account ? accountLabel(account) : '';
   const same = !!d.accountKey && d.accountKey === sourceAccountKey && !p.sameNoted;
   const several = p.count > 1;
-  // Five kinds don't fit side by side on a phone.
+  // A file target needs no account: it's made here, nothing is sent.
+  const file = isFileKind(d.kind);
+  // Six kinds don't fit side by side on a phone.
   const orientation = useMatches<'vertical' | 'horizontal'>({ base: 'vertical', sm: 'horizontal' });
   const body: ReactNode = (
     <Stack>
+      {!file && (
       <Select
         label={`${site.label} account to change`}
         description={p.number === 1 ? `Tithies makes the changes as this account: it must be the one logged in on ${site.label} in this browser.` : undefined}
@@ -300,12 +346,13 @@ export function TargetForm(p: TargetFormProps) {
         leftSection={<SiteIcon type={site.type} size={16} />}
         disabled={p.busy}
       />
-      {same && (
+      )}
+      {same && !file && (
         <Alert color="yellow" variant="light" icon={<IconAlertTriangle size={18} />} p="xs">
           This is the account you're comparing. Its collection would change with the export: see the warning in the preview.
         </Alert>
       )}
-      {(p.readingBinders || p.readingDecks) && (
+      {!file && (p.readingBinders || p.readingDecks) && (
         <Group gap="xs">
           <Loader size="xs" />
           <Text size="sm" c="dimmed">
@@ -313,7 +360,7 @@ export function TargetForm(p: TargetFormProps) {
           </Text>
         </Group>
       )}
-      {p.readError && !p.readingBinders && !p.readingTarget && (
+      {!file && p.readError && !p.readingBinders && !p.readingTarget && (
         <Alert color={p.readError.code === 'busy' ? 'yellow' : 'red'} variant="light" icon={<IconAlertTriangle size={18} />}>
           <Group justify="space-between" gap="xs">
             <Text size="sm">{p.readError.error}</Text>
@@ -331,45 +378,15 @@ export function TargetForm(p: TargetFormProps) {
         onChange={(v) => p.onChange({ kind: v as TargetDraft['kind'] })}
         disabled={!!p.readingTarget}
         data={[
-          { value: 'newBinder', label: 'New binder', disabled: !site.capabilities.exportTo.binders },
-          { value: 'binder', label: 'Existing binder', disabled: !site.capabilities.exportTo.binders },
+          { value: 'binder', label: 'Binder', disabled: !site.capabilities.exportTo.binders },
           { value: 'collection', label: 'Collection', disabled: !site.capabilities.exportTo.collection },
           { value: 'deck', label: 'Deck', disabled: !site.capabilities.exportTo.decks },
           { value: 'folder', label: 'Deck folder', disabled: !site.capabilities.exportTo.decks },
+          { value: 'csv', label: 'CSV file', disabled: !p.csvFile },
+          { value: 'text', label: 'Text' },
         ]}
       />
-      {d.kind === 'newBinder' && (
-        <Group grow align="flex-start">
-          <TextInput label="Binder name" value={d.binderName} onChange={(e) => p.onChange({ binderName: e.currentTarget.value })} maxLength={100} />
-          <Select
-            label="Visibility"
-            data={VISIBILITY}
-            value={d.visibility}
-            onChange={(v) => v && p.onChange({ visibility: v as BinderVisibility })}
-            allowDeselect={false}
-          />
-        </Group>
-      )}
-      {d.kind === 'binder' && (
-        <Stack gap="xs">
-          <Select
-            label="Binder"
-            placeholder={binders ? (binders.length ? 'Pick a binder' : 'This account has no binder yet') : 'Reading the binders…'}
-            data={(binders ?? []).map((b) => ({ value: b.id, label: b.name }))}
-            value={d.binderId}
-            onChange={(v) => p.onChange({ binderId: v })}
-            disabled={!binders?.length || !!p.readingTarget}
-            searchable={(binders?.length ?? 0) > 8}
-          />
-          <ModeChoice
-            mode={d.mode}
-            setMode={(mode) => p.onChange({ mode })}
-            add="Add the cards to the binder (its cards stay)"
-            replace="Replace the binder's cards (they would be deleted from the collection)"
-            disabled={!!p.readingTarget}
-          />
-        </Stack>
-      )}
+      {d.kind === 'binder' && <BinderChoice p={p} />}
       {d.kind === 'collection' && (
         <ModeChoice
           mode={d.mode}
@@ -381,6 +398,10 @@ export function TargetForm(p: TargetFormProps) {
       )}
       {d.kind === 'deck' && <DeckChoice p={p} />}
       {d.kind === 'folder' && <FolderChoice p={p} />}
+      {d.kind === 'csv' && p.csvFile && <CsvFile site={site} items={p.items} csvFile={p.csvFile} />}
+      {d.kind === 'text' && (
+        <TextDecklist site={site} draft={d} items={p.items} boardOptions={p.boardOptions ?? ['mainboard', 'commanders', 'sideboard', 'maybeboard']} onChange={p.onChange} />
+      )}
       {p.issues.map((i, k) => (
         <Alert
           key={k}

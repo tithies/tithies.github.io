@@ -100,6 +100,9 @@ export const moxfieldExporter: SiteExporter = {
     cardIdOf: (scryfallId) => moxfieldCardFor(scryfallId),
     fill: (deck, items) => ({ site: 'moxfield', op: 'bulkEditDeck', publicId: deck.publicId, version: deck.version, boards: deckFillBoards(items) }),
   },
+  // The rows of its own collection import (importCsv): a print in another language comes in as the English one, its
+  // Language column set (verified 2026-11-18), unlike Tithies' own export, which adds those by card id.
+  csvFile: (items) => toMoxCsv(items.map((i) => ({ qty: i.qty, name: i.name, set: i.set, cn: i.cn, finish: i.finish, language: MOX_LANGUAGE_NAMES[langOf(i)] ?? 'English' }))),
   createBinder: (name, visibility) => ({ site: 'moxfield', op: 'createBinder', name: name.trim(), visibility }),
   removeEntries: (ids) => chunk(ids, MAX_BULK_REMOVE).map((entryIds) => ({ site: 'moxfield', op: 'bulkRemove', entryIds })),
   deleteCollection: () => ({ site: 'moxfield', op: 'deleteCollection' }),

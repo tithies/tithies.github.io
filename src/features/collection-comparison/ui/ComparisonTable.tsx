@@ -1,6 +1,6 @@
 import { ActionIcon, Anchor, Badge, Button, Group, HoverCard, Menu, MultiSelect, NumberInput, Paper, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core';
 import { useDebouncedCallback, useLocalStorage } from '@mantine/hooks';
-import { IconDownload, IconExternalLink, IconFileExport, IconListDetails, IconPlus, IconSearch, IconTrash, IconX } from '@tabler/icons-react';
+import { IconExternalLink, IconFileExport, IconListDetails, IconPlus, IconSearch, IconTrash, IconX } from '@tabler/icons-react';
 import { MAX_EXPORT_QTY, type ExportList } from '@/lib/export/list';
 import { exportQty, rowItemKeys, rowToItems } from '../export';
 
@@ -23,7 +23,6 @@ import { FinishBadge } from '@/lib/ui/Foil';
 import { renderPagination } from '@/lib/ui/pagination';
 import { ONE_LINE_PILLS, SetMultiSelect } from '@/lib/ui/SetMultiSelect';
 import type { ComparisonRow, DeckUse, OtherPrint } from '../compare';
-import { downloadComparisonCsv } from '../csv';
 import {
   applyComparisonFilters,
   applyComparisonSort,
@@ -456,17 +455,6 @@ export function ComparisonTable({ rows, allRows = rows, exportList, decks, board
             </Menu.Dropdown>
           </Menu>
         )}
-        <Menu position="bottom-end" withinPortal>
-          <Menu.Target>
-            <Button variant="default" leftSection={<IconDownload size={14} />} disabled={!rows.length} ml={exportList ? undefined : 'auto'}>
-              CSV
-            </Button>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Item onClick={() => downloadComparisonCsv(view, deckName, boardLabel, filtered ? '-filtered' : '')}>Current view ({view.length} rows)</Menu.Item>
-            <Menu.Item onClick={() => downloadComparisonCsv(applyComparisonSort(rows, sort, deckName), deckName, boardLabel)}>All rows ({rows.length})</Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
       </Group>
 
       <Paper ref={tableRef} withBorder radius="md">

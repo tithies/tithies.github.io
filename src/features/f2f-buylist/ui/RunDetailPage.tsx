@@ -429,7 +429,7 @@ export function RunDetailPage() {
         </Text>
         <Group gap="xs">
           <ColumnsMenu hidden={hidden} onChange={saveHidden} />
-          <RunActions run={run} viewItems={() => view} />
+          <RunActions run={run} />
         </Group>
       </Group>
 

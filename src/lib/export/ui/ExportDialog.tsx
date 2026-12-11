@@ -18,7 +18,7 @@ import { isDeckTarget, type ExportItem, type ExportPlan, type ExportTarget, type
 import { ConfirmStep, typedAll, type ConfirmTarget } from './ConfirmStep';
 import { ExportBatchProgress, ExportProgress } from './ExportProgress';
 import { plural, PreviewStep, PreviewTabs, targetTitle, type PreviewTarget } from './PreviewStep';
-import { draftTarget, latestBinders, latestDecks, needsDecks, newDraft, pickState, type TargetDraft } from './targets';
+import { draftTarget, isFileKind, latestBinders, latestDecks, needsDecks, newDraft, pickState, type TargetDraft } from './targets';
 import { TargetForm } from './TargetForm';
 import { useCardFacts } from './useCardFacts';
 
@@ -160,7 +160,11 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
   };
 
   // Each target's account: its binder list (one request), to pick a binder; its decks and folders for a deck target.
-  const draftAccounts = useMemo(() => [...new Set(drafts.map((d) => d.accountKey).filter((k): k is AccountKey => !!k))], [drafts]);
+  /** The targets on the site (the file targets are made in their forms, nothing sent): what is planned, previewed and run. */
+  const siteDrafts = useMemo(() => drafts.filter((d) => !isFileKind(d.kind)), [drafts]);
+  /** A site target's number in the list of every target (as its form shows it). */
+  const numberOf = (i: number) => drafts.indexOf(siteDrafts[i]) + 1;
+  const draftAccounts = useMemo(() => [...new Set(siteDrafts.map((d) => d.accountKey).filter((k): k is AccountKey => !!k))], [siteDrafts]);
   const deckAccounts = useMemo(() => [...new Set(drafts.filter(needsDecks).map((d) => d.accountKey).filter((k): k is AccountKey => !!k))], [drafts]);
   useEffect(() => {
     if (!opened) return;
@@ -241,7 +245,7 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
     const a = accounts.find((x) => x.key === key);
     return a ? accountLabel(a) : '';
   };
-  const targets = useMemo(() => drafts.map((d) => draftTarget(d, facts.items ?? undefined)), [drafts, facts.items]);
+  const targets = useMemo(() => siteDrafts.map((d) => draftTarget(d, facts.items ?? undefined)), [siteDrafts, facts.items]);
   const targetsKey = JSON.stringify(targets);
   const plans: (ExportPlan | null)[] = useMemo(() => {
     const fresh = new Set(saved.split(','));
@@ -254,10 +258,11 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
   // The rules between targets (the same destination twice…), on the targets complete so far.
   const issues = useMemo(() => {
     const at = targets.map((t, i) => (t ? i : -1)).filter((i) => i >= 0);
-    return batchIssues(at.map((i) => targets[i]!)).map((x) => ({ ...x, index: at[x.index] ?? x.index }));
+    // Said in the form of the target they're about (by its id): the file targets aren't among them.
+    return batchIssues(at.map((i) => targets[i]!)).map((x) => ({ ...x, id: siteDrafts[at[x.index] ?? x.index]?.id, text: x.text.replace(/Target (\d+)/g, (_, k) => `Target ${numberOf(Number(k) - 1)}`) }));
   }, [targetsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const complete = drafts.length > 0 && targets.every(Boolean);
-  const order = complete ? runOrder(targets as ExportTarget[]) : drafts.map((_, i) => i);
+  const complete = siteDrafts.length > 0 && targets.every(Boolean);
+  const order = complete ? runOrder(targets as ExportTarget[]) : siteDrafts.map((_, i) => i);
   const allPlanned = complete && plans.every((p) => p && !p.blocked);
 
   /** "Preview the changes": finds the cards for other boards, reads what each target needs (if not read yet), then shows the preview. */
@@ -266,7 +271,7 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
     for (const [i, t] of targets.entries()) {
       if (!t) return;
       const need = previewRead(t);
-      if (!pickState(statesRef.current[t.accountKey], need) && !(await doRead(t.accountKey, need, drafts[i].id))) return;
+      if (!pickState(statesRef.current[t.accountKey], need) && !(await doRead(t.accountKey, need, siteDrafts[i].id))) return;
     }
     setStep(1);
   };
@@ -281,27 +286,27 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
   const addTarget = () => setDrafts((ds) => [...ds, newDraft(nextId.current++, ds[ds.length - 1]?.accountKey ?? defaultKey, ds, today())]);
   const removeTarget = (id: number) => setDrafts((ds) => ds.filter((d) => d.id !== id));
 
-  const previewTargets: PreviewTarget[] = drafts.flatMap((d, i) => {
+  const previewTargets: PreviewTarget[] = siteDrafts.flatMap((d, i) => {
     const plan = plans[i];
     if (!plan) return [];
     // The export made just before this one on the same account (in the order they run).
     const pos = order.indexOf(i);
     const before = order.slice(0, pos).filter((j) => targets[j]?.accountKey === d.accountKey && plans[j]);
     const prev = before.length ? before[before.length - 1] : -1;
-    const after = prev >= 0 ? `${targetTitle({ plan: plans[prev]!, name: nameOf(d.accountKey) }, 1)} (target ${prev + 1})` : undefined;
-    return [{ number: i + 1, plan, name: nameOf(d.accountKey), after }];
+    const after = prev >= 0 ? `${targetTitle({ plan: plans[prev]!, name: nameOf(d.accountKey) }, 1)} (target ${numberOf(prev)})` : undefined;
+    return [{ number: numberOf(i), plan, name: nameOf(d.accountKey), after }];
   });
   const confirmTargets: ConfirmTarget[] = order.flatMap((i) => {
     const plan = plans[i];
-    const d = drafts[i];
+    const d = siteDrafts[i];
     const a = accounts.find((x) => x.key === d?.accountKey);
-    return plan && d && a ? [{ id: d.id, number: i + 1, plan, name: accountLabel(a), userName: a.userName }] : [];
+    return plan && d && a ? [{ id: d.id, number: numberOf(i), plan, name: accountLabel(a), userName: a.userName }] : [];
   });
-  const sameAccount = accounts.find((a) => a.key === sourceAccountKey && drafts.some((d) => d.accountKey === a.key));
+  const sameAccount = accounts.find((a) => a.key === sourceAccountKey && siteDrafts.some((d) => d.accountKey === a.key));
   const destructive = confirmTargets.some((t) => t.plan.remove.entries.length > 0);
   const anyDecks = targets.some((t) => t && isDeckTarget(t));
   const canExport = allPlanned && understood && (!sameAccount || sameUnderstood) && typedAll(confirmTargets, typed);
-  const several = drafts.length > 1;
+  const several = siteDrafts.length > 1;
 
   const go = async () => {
     if (!allPlanned) return;
@@ -335,7 +340,7 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
   };
 
   const readingDraft = reading?.draftId ?? null;
-  const targetCount = sent?.targets ?? drafts.length;
+  const targetCount = sent?.targets ?? siteDrafts.length;
   return (
     <Modal
       opened={opened}
@@ -379,11 +384,12 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
                     newFolderProblem={exporter?.limits.deck?.newFolder}
                     items={items}
                     boardOptions={deckLimits?.boards?.length ? [MAINBOARD, ...deckLimits.boards] : null}
+                    csvFile={exporter?.csvFile}
                     readError={(d.accountKey && errors[d.accountKey]) || null}
                     onRetry={() => d.accountKey && void doRead(d.accountKey, needsDecks(d) ? { kind: 'decks' } : { kind: 'binders' }, null)}
                     readingTarget={readingDraft === d.id ? reading!.read : null}
                     progress={readingDraft === d.id ? progress : null}
-                    issues={issues.filter((x) => x.index === i)}
+                    issues={issues.filter((x) => x.id === d.id)}
                     busy={!!reading}
                     onChange={(patch) => update(d.id, patch)}
                     onRemove={() => removeTarget(d.id)}
@@ -408,17 +414,24 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
                     The same cards go to every target: each target is its own export, made one after another.
                   </Text>
                 </Group>
-                <Text size="xs" c="dimmed">
-                  Cards will be added {anyDecks ? 'to binders and the collection ' : ''}Near Mint, each in its language, with their exact set, collector number and
-                  finish (Moxfield's CSV import){anyDecks ? '; to decks, in the mainboard or the board picked for them, as their exact print and finish' : ''}. Nothing is changed until you
-                  confirm, two steps from here.
-                </Text>
+                {siteDrafts.length > 0 ? (
+                  <Text size="xs" c="dimmed">
+                    Cards will be added {anyDecks ? 'to binders and the collection ' : ''}Near Mint, each in its language, with their exact set, collector number and
+                    finish (Moxfield's CSV import){anyDecks ? '; to decks, in the mainboard or the board picked for them, as their exact print and finish' : ''}. Nothing is changed until you
+                    confirm, two steps from here.
+                  </Text>
+                ) : (
+                  <Text size="xs" c="dimmed">
+                    Nothing is sent to {site.label}: copy or download each file above.
+                  </Text>
+                )}
               </>
             )}
             <Group justify="flex-end">
               <Button variant="default" onClick={close}>
-                Cancel
+                {siteDrafts.length ? 'Cancel' : 'Close'}
               </Button>
+              {siteDrafts.length > 0 && (
               <Button
                 disabled={!complete || issues.some((x) => x.level === 'error') || draftAccounts.some((k) => !states[k]?.length) || (!!reading && readingDraft == null)}
                 loading={readingDraft != null || !!finding}
@@ -426,6 +439,7 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
               >
                 Preview the changes
               </Button>
+              )}
             </Group>
           </Stack>
         </Stepper.Step>
@@ -467,7 +481,7 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
                 Back
               </Button>
               <Button color={destructive ? 'red' : 'blue'} disabled={!canExport} loading={starting} leftSection={<IconUpload size={16} />} onClick={() => void go()}>
-                {several ? `${destructive ? 'Delete and start' : 'Start'} the ${drafts.length} exports` : destructive ? 'Delete and export' : 'Export now'}
+                {several ? `${destructive ? 'Delete and start' : 'Start'} the ${siteDrafts.length} exports` : destructive ? 'Delete and export' : 'Export now'}
               </Button>
             </Group>
           </Stack>

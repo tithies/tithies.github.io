@@ -4,10 +4,17 @@ import type { DeckFolder, DeckSummary } from '@/lib/decks/types';
 import type { BinderVisibility, SiteBinder } from '@/lib/sites/types';
 import { DEFAULT_GROUPING, pruneGrouping } from '../grouping';
 import { stateCovers } from '../plan';
+import { DECKLIST_FORMATS, type DecklistOptions } from '../decklist';
 import type { DeckBoardChoice, ExportItem, ExportMode, ExportTarget, Grouping, TargetRead, TargetState } from '../types';
 
-/** What the target form shows: a binder (new or existing), the collection, a deck, a deck folder. */
-export type DraftKind = 'newBinder' | 'binder' | 'collection' | 'deck' | 'folder';
+/**
+ * What the target form shows: a binder (new or existing), the collection, a deck, a deck folder; or a file made at once
+ * (nothing sent to the site): a CSV for the site's own import, a decklist as text.
+ */
+export type DraftKind = 'binder' | 'collection' | 'deck' | 'folder' | 'csv' | 'text';
+
+/** A file made in the dialog, copied or downloaded: no account, nothing sent. */
+export const isFileKind = (k: DraftKind) => k === 'csv' || k === 'text';
 
 /** One target being chosen: every field kept, whichever kind is picked (switching back keeps them). */
 export interface TargetDraft {
@@ -15,6 +22,8 @@ export interface TargetDraft {
   id: number;
   accountKey: AccountKey | null;
   kind: DraftKind;
+  /** Binder: a new one (its name), or an existing one (added to, or replaced). */
+  newBinder: boolean;
   binderName: string;
   /** A new binder's, a new deck's, or the new decks' of a folder export. */
   visibility: BinderVisibility;
@@ -34,8 +43,11 @@ export interface TargetDraft {
   grouping: Grouping;
   /** The account whose remembered levels and name format the grouping has taken (null: none yet). */
   folderDefaultsFor: AccountKey | null;
-  /** Deck and deck folder: the cards this target puts in another board than the mainboard (DeckBoards). */
+  /** Deck, deck folder and text: the cards this target puts in another board than the mainboard (DeckBoards). */
   boards: DeckBoardChoice;
+  /** Text: how the decklist is written, and the deck's name it may show. */
+  decklist: Omit<DecklistOptions, 'name'>;
+  decklistName: string;
 }
 
 /** "Tithies export 2026-11-24", then "… (2)", "… (3)" for the names other targets already use. */
@@ -60,10 +72,11 @@ export function newDraft(id: number, accountKey: AccountKey | null, others: read
   return {
     id,
     accountKey,
-    kind: 'newBinder',
+    kind: 'binder',
+    newBinder: true,
     binderName: defaultBinderName(
       date,
-      same.filter((d) => d.kind === 'newBinder').map((d) => d.binderName),
+      same.filter((d) => d.kind === 'binder' && d.newBinder).map((d) => d.binderName),
     ),
     visibility: 'private',
     binderId: null,
@@ -86,6 +99,8 @@ export function newDraft(id: number, accountKey: AccountKey | null, others: read
     grouping: DEFAULT_GROUPING,
     folderDefaultsFor: null,
     boards: {},
+    decklist: DECKLIST_FORMATS[0].options,
+    decklistName: '',
   };
 }
 
@@ -98,9 +113,11 @@ export function draftTarget(d: TargetDraft, items?: readonly ExportItem[]): Expo
   if (!accountKey) return null;
   const boards = Object.keys(d.boards).length ? { boards: d.boards } : {};
   switch (d.kind) {
-    case 'newBinder':
-      return { accountKey, kind: 'newBinder', name: d.binderName, visibility: d.visibility };
+    case 'csv':
+    case 'text':
+      return null;
     case 'binder':
+      if (d.newBinder) return { accountKey, kind: 'newBinder', name: d.binderName, visibility: d.visibility };
       return d.binderId ? { accountKey, kind: 'binder', binderId: d.binderId, mode: d.mode } : null;
     case 'collection':
       return { accountKey, kind: 'collection', mode: d.mode };

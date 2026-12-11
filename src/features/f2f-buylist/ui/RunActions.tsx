@@ -1,21 +1,17 @@
 import { ActionIcon, Button, Group, Popover, Stack, Text, Tooltip } from '@mantine/core';
-import { IconDownload, IconPlayerPause, IconPlayerPlay, IconPlayerStop, IconRefresh, IconTrash } from '@tabler/icons-react';
+import { IconPlayerPause, IconPlayerPlay, IconPlayerStop, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { itemsOfRun } from '@/lib/accounts/data';
 import { sendMessage, type RunAction } from '@/lib/messaging';
 import { deleteRun } from '../runner';
 import type { Run } from '../types';
-import { downloadCsv } from './csv';
 
 interface Props {
   run: Run;
   compact?: boolean;
-  /** Rows currently shown (filtered + sorted) for "export view". */
-  viewItems?: () => Promise<import('../types').Item[]> | import('../types').Item[];
 }
 
-export function RunActions({ run, compact, viewItems }: Props) {
+export function RunActions({ run, compact }: Props) {
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState(false);
   const act = (action: RunAction) => void sendMessage('controlRun', { runId: run.id!, action });
@@ -23,21 +19,12 @@ export function RunActions({ run, compact, viewItems }: Props) {
   const active = run.status === 'running' || run.status === 'queued' || reading;
   // A whole-collection run whose read failed has no cards to resume with: check the collection again instead.
   const resumable = (run.status === 'paused' || run.status === 'failed' || run.status === 'cancelled') && !(run.source.wholeCollection && !run.totals.prints);
-  const exportAll = async () => downloadCsv(run, await itemsOfRun(run.id!));
 
   const actions = [
     active && !reading && { key: 'pause', label: 'Pause', icon: IconPlayerPause, color: 'yellow', onClick: () => act('pause') },
     resumable && { key: 'resume', label: 'Resume', icon: IconPlayerPlay, color: 'blue', onClick: () => act('resume') },
     active && { key: 'cancel', label: 'Cancel', icon: IconPlayerStop, color: 'gray', onClick: () => act('cancel') },
     run.totals.errors > 0 && !active && { key: 'retry', label: `Retry ${run.totals.errors} errors`, icon: IconRefresh, color: 'red', onClick: () => act('retryErrors') },
-    { key: 'csv', label: 'Export CSV (all)', icon: IconDownload, color: 'gray', onClick: exportAll },
-    viewItems && {
-      key: 'csv-view',
-      label: 'Export CSV (filtered view)',
-      icon: IconDownload,
-      color: 'gray',
-      onClick: async () => downloadCsv(run, await viewItems(), '-filtered'),
-    },
   ].filter(Boolean) as { key: string; label: string; icon: typeof IconTrash; color: string; onClick: () => void }[];
 
   const del = (
