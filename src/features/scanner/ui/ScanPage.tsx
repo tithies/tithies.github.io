@@ -1025,7 +1025,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                 {canExport && (
                   <Tooltip label={`${pending} card${pending === 1 ? ' is' : 's are'} still being read: ${pending === 1 ? 'its' : 'their'} print and language may change`} disabled={!pending} withinPortal>
                     <Button size="xs" onClick={() => setChoosing(true)} disabled={!items.length}>
-                      {chosenCount ? `Add ${chosenCount} card${chosenCount === 1 ? '' : 's'} to ${site.label}…` : `Add cards to ${site.label}…`}
+                      {chosenCount ? `Export ${chosenCount} card${chosenCount === 1 ? '' : 's'}…` : 'Export cards…'}
                     </Button>
                   </Tooltip>
                 )}
@@ -1081,7 +1081,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         checking={checkable}
         choice={choice}
         onChoice={setChoice}
-        siteLabel={site.label}
         busy={findingCards}
         onNext={(keys) => void startExport(keys)}
         onReview={() => {
@@ -1121,7 +1120,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
           </Text>
           {canExport && unsent > 0 && (
             <Text size="sm">
-              {unsent === listedCards.length ? `None of them has been added to ${site.label} yet.` : `${plural(unsent, 'card')} ${unsent === 1 ? 'hasn’t' : 'haven’t'} been added to ${site.label} yet.`}
+              {unsent === listedCards.length ? 'None of them has been exported yet.' : `${plural(unsent, 'card')} ${unsent === 1 ? 'hasn’t' : 'haven’t'} been exported yet.`}
             </Text>
           )}
           <Group justify="flex-end">

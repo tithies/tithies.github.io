@@ -349,7 +349,7 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
       title={
         <Group gap="xs">
           <IconUpload size={18} />
-          <Text fw={600}>Export to {site.label}</Text>
+          <Text fw={600}>Export</Text>
           <Badge variant="light">{plural(sent?.copies ?? items.reduce((s, i) => s + i.qty, 0), 'copy', 'copies')}</Badge>
           {targetCount > 1 && <Badge variant="outline">{plural(targetCount, 'target')}</Badge>}
         </Group>

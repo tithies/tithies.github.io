@@ -40,7 +40,6 @@ export interface ScanExportChoiceProps {
   /** The cards left out and those added already chosen again, kept while the page is open. */
   choice: ExportChoice;
   onChoice: (choice: ExportChoice) => void;
-  siteLabel: string;
   /** The next step is getting ready (the cards in another language looked up on the site). */
   busy?: boolean;
   /** The cards chosen (exportKey), in photo order. */
@@ -57,7 +56,7 @@ export interface ScanExportChoiceProps {
  * the sure ones" and "Those already added too" choose at once. The choice stays while the page is open. The cards
  * still being read, to review or added already among those chosen are said under the list.
  */
-export function ScanExportChoice({ opened, photos, checking, choice, onChoice, siteLabel, busy, onNext, onReview, onClose }: ScanExportChoiceProps) {
+export function ScanExportChoice({ opened, photos, checking, choice, onChoice, busy, onNext, onReview, onClose }: ScanExportChoiceProps) {
   // Only while open: the page draws again often during a scan.
   const rows = useMemo<Row[]>(
     () =>
@@ -90,7 +89,7 @@ export function ScanExportChoice({ opened, photos, checking, choice, onChoice, s
   const allAgain = added.length > 0 && chosenAgain === added.length;
 
   return (
-    <Modal opened={opened} onClose={onClose} size="xl" title={`Which cards to add to ${siteLabel}?`}>
+    <Modal opened={opened} onClose={onClose} size="xl" title="Which cards to export?">
       <Stack gap="sm">
         <Group gap="xs">
           <Button size="xs" variant="default" onClick={() => onChoice({ excluded: new Set(), again: new Set() })} disabled={!fresh.length || (chosenNew === fresh.length && !chosenAgain)}>
@@ -139,7 +138,7 @@ export function ScanExportChoice({ opened, photos, checking, choice, onChoice, s
             <Stack gap={4}>
               {chosenAgain > 0 && (
                 <Text size="sm">
-                  {plural(chosenAgain, 'chosen card')} {chosenAgain === 1 ? 'was' : 'were'} already added to {siteLabel}: {chosenAgain === 1 ? 'it' : 'they'} will be added again, as{' '}
+                  {plural(chosenAgain, 'chosen card')} {chosenAgain === 1 ? 'was' : 'were'} already exported: exported again, {chosenAgain === 1 ? 'it' : 'they'} will be added as{' '}
                   {chosenAgain === 1 ? 'one more copy' : 'more copies'}.
                 </Text>
               )}
