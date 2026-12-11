@@ -6,7 +6,7 @@ import type { AccountKey } from '@/lib/accounts/types';
 import { langLabel, langOf } from '@/lib/cards/languages';
 import { copyKey } from '@/lib/cards/prints';
 import type { CollectionEntry } from '@/lib/cards/types';
-import type { DeckFolder, DeckSummary } from '@/lib/decks/types';
+import type { DeckCard, DeckFolder, DeckSummary } from '@/lib/decks/types';
 import { folderDecks, groupingFields, lastSegment, type FolderDeck } from './grouping';
 import {
   isDeckTarget,
@@ -282,7 +282,7 @@ export function planExport(target: ExportTarget, rawItems: readonly ExportItem[]
   const imports = csvImports + single;
   if (items.length) {
     steps.push(
-      `Add ${plural(add.copies, 'copy', 'copies')} to ${target.kind === 'collection' ? `${who}'s collection, not in a binder` : targetLabel}, Near Mint, each card in its language${csvImports > 1 ? `, in ${csvImports} imports` : ''}${single ? `; the ${plural(copies(items.filter(ctx.limits.oneByOne!)), 'copy', 'copies')} in another language than English one by one, to keep their exact print` : ''}`,
+      `Add ${plural(add.copies, 'copy', 'copies')} to ${target.kind === 'collection' ? `${who}'s collection, not in a binder` : targetLabel}, Near Mint, each card in its language${csvImports > 1 ? `, in ${csvImports} imports` : ''}${single ? `; the ${plural(copies(items.filter(ctx.limits.oneByOne!)), 'copy', 'copies')} in another language than English one by one, to keep ${copies(items.filter(ctx.limits.oneByOne!)) === 1 ? 'its' : 'their'} exact print` : ''}`,
     );
   } else {
     blocked ??= 'Nothing to export.';
@@ -431,6 +431,40 @@ function boardClash(deck: string, items: readonly ExportItem[], before: readonly
       return `${i.name} would go in the ${where} of “${deck}” as ${[i, ...same].map(printWords).join(' and ')}, but a deck keeps one print of each card in a board, in one finish: put all but one of them in another board.`;
     }
   }
+  return null;
+}
+
+/**
+ * A card of an existing deck (on one of these boards: those its bulk edit holds) that a bulk edit wouldn't give back as
+ * it is, and why; `adding`: the cards the export puts in by text, which can make a print's second finish. A bulk edit
+ * saves every board's cards again from their texts, which have no language (a Japanese Soltari Lancer came back
+ * English), keep one finish of a print a board holds twice (Smelted Chargebug foil ×1 and non-foil ×2 came back foil
+ * ×3: both on an existing deck, 2026-12-11), and show no proxy nor alteration.
+ */
+export function boardsLosing(
+  cards: readonly DeckCard[],
+  boards: ReadonlySet<string>,
+  adding: readonly ExportItem[] = [],
+): { name: string; board: string; why: string; adding: boolean } | null {
+  const on = cards.filter((c) => boards.has(c.board));
+  for (const c of on) {
+    const lang = langOf({ lang: c.card.lang });
+    if (lang !== 'en') return { name: c.card.name, board: c.board, why: `in ${langLabel(lang)}`, adding: false };
+    if (c.isProxy) return { name: c.card.name, board: c.board, why: 'as a proxy', adding: false };
+    if (c.isAlter) return { name: c.card.name, board: c.board, why: 'altered', adding: false };
+  }
+  // Two finishes of one print in a board, once the cards are in.
+  const finishes = new Map<string, { name: string; board: string; set: Set<string>; added: boolean }>();
+  const note = (board: string, set: string, cn: string, finish: string, name: string, added: boolean) => {
+    const k = `${board}|${set.toLowerCase()}|${cn}`;
+    const f = finishes.get(k) ?? { name, board, set: new Set<string>(), added: false };
+    if (!f.set.has(finish) && f.set.size) f.added ||= added;
+    f.set.add(finish);
+    finishes.set(k, f);
+  };
+  for (const c of on) note(c.board, c.card.set, c.card.cn, c.finish, c.card.name, false);
+  for (const i of adding) if (boards.has(boardOf(i))) note(boardOf(i), i.set, i.cn, i.finish, i.name, true);
+  for (const f of finishes.values()) if (f.set.size > 1) return { name: f.name, board: f.board, why: 'in two finishes', adding: f.added };
   return null;
 }
 
@@ -609,13 +643,12 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
       over = clash;
       overKind.set(g.name, 'clash');
     }
-    // The bulk edit saves every board as its text: an existing deck's cards must all show in it (a proxy or an altered
-    // card doesn't), or its boards aren't saved back.
+    // The bulk edit saves every board from its text: an existing deck's cards must all come back as they are.
     const bulk = dItems.some(byBulk);
-    const unshown = bulk && content?.cards.find((c) => (c.isProxy || c.isAlter) && textBoards!.includes(c.board));
-    if (!over && unshown) {
+    const losing = bulk && g.existing && content ? boardsLosing(content.cards, new Set(textBoards), dItems.filter((i) => !byId(i))) : null;
+    if (!over && losing) {
       const where = [...new Set(dItems.filter(byBulk).map((i) => boardWord(boardOf(i))))].join(' and ');
-      over = `“${g.name}” has ${unshown.isProxy ? 'proxies' : 'altered cards'}, which a bulk edit of its boards wouldn't keep, so Tithies can't put cards in its ${where}. Put them in its mainboard, or in a new deck.`;
+      over = `“${g.name}” ${losing.adding ? 'would have' : 'has'} ${losing.name} ${losing.why} in its ${boardWord(losing.board)}, which a bulk edit of its boards would change, so Tithies can't put cards in its ${where}. Put them in its mainboard, or in a new deck.`;
       overKind.set(g.name, 'clash');
     }
     return {
@@ -680,9 +713,13 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
     steps.push(
       `Each card goes in as its exact print and finish${
         inBulk.length
-          ? `; those for the ${bulkBoards} with one bulk edit of ${inBulk.length === 1 ? 'the deck' : 'each deck'} (its boards read just before, every printing kept apart${inBulk.some((d) => d.existing) ? ', and saved only if they show its cards exactly as read' : ''})`
+          ? `; with those for the ${bulkBoards}, every board's cards go in with one bulk edit of ${inBulk.length === 1 ? 'the deck' : 'each deck'} (${
+              inBulk.every((d) => !d.existing)
+                ? 'made empty for it, every printing kept apart'
+                : "its boards read just before and saved back with the cards added, only if they show its cards exactly as read"
+            })`
           : ''
-      }${single ? `; the ${plural(single, 'copy', 'copies')} in another language than English one by one, to keep their exact print` : ''}${
+      }${single ? `; the ${plural(single, 'copy', 'copies')} in another language than English one by one, to keep ${single === 1 ? 'its' : 'their'} exact print` : ''}${
         elsewhere ? `; the ${plural(elsewhere, 'copy', 'copies')} for the ${byIdBoards} one by one` : ''
       }${otherLanguage ? '. A deck has no Language field: a copy whose Language differs from its print goes in as its print' : ''}`,
     );
@@ -701,12 +738,13 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
   let versionReads = 0;
   let textReads = 0;
   for (const d of deckPlans) {
-    // The mainboard by import text (a new deck's in its creation); with a bulk edit, an existing deck's in that.
+    // The mainboard by import text (a new deck's in its creation); with a bulk edit, every board's cards in that (a
+    // new deck made empty for it; an existing deck's boards read first).
     const main = d.items.filter((i) => !byId(i) && !byBulk(i)).length;
-    const text = d.bulk && d.existing ? 0 : chunks(main, lim?.importLines ?? 1000);
+    const text = d.bulk ? 0 : chunks(main, lim?.importLines ?? 1000);
     const one = d.items.filter(byId).length;
     const w = (d.existing ? text : 1 + Math.max(0, text - 1)) + (d.bulk ? 1 : 0) + one;
-    if (d.bulk) textReads++;
+    if (d.bulk && d.existing) textReads++;
     writes += w;
     // A new deck's next change needs its id and version: read once, in case its creation didn't say.
     if (!d.existing && w > 1) versionReads++;

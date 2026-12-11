@@ -81,7 +81,7 @@ describe('Export plan', () => {
     const fr = { ...item('Suspend', 'mh2', '68', 1), cardId: '1MR1a', lang: 'fr', printLang: 'fr' };
     const p = planExport({ accountKey: A_KEY, kind: 'newBinder', name: 'x', visibility: 'private' }, [...exportList, fr], state(), ctx({ limits: { ...moxfieldExporter.limits } }));
     expect(p.writes).toBe(1 + 1 + 1); // the binder, one CSV import, the French print
-    expect(p.steps.join('\n')).toMatch(/the 1 copy in another language than English one by one, to keep their exact print/);
+    expect(p.steps.join('\n')).toMatch(/the 1 copy in another language than English one by one, to keep its exact print/);
     // Without a card id it can only go through the CSV.
     expect(moxfieldExporter.importItems([{ ...fr, cardId: '' }], null).map((w) => w.op)).toEqual(['importCsv']);
   });
@@ -448,8 +448,9 @@ class FakeMox {
         const d = this.decks.find((x) => x.publicId === op.publicId);
         if (!d) return { ok: false, status: 404, code: 'http', message: 'Moxfield answered HTTP 404' };
         if (d.version !== op.version) return { ok: false, status: 409, code: 'http', message: 'Moxfield answered HTTP 409' };
-        // Each board sent becomes its text (every printing apart); the others (the commanders) stay.
-        const kept = d.cards.filter((c) => !(c.board in op.boards));
+        // Like Moxfield (2026-12-11): each board sent becomes its text (every printing apart), a text board left out
+        // comes back empty; the commanders (no text holds them) stay.
+        const kept = d.cards.filter((c) => !(DECK_TEXT_BOARDS as readonly string[]).includes(c.board));
         const made: DeckCard[] = [];
         for (const [board, text] of Object.entries(op.boards)) {
           for (const line of text.split('\n').filter(Boolean)) {
@@ -1153,7 +1154,7 @@ describe('Deck export plan', () => {
     expect(p.writes).toBe(2);
     expect(p.decks![0].bulk).toBe(true);
     expect(p.steps[0]).toBe('Create the private deck “Spare” in the folder “Collection”, with 4 copies: 2 in its mainboard, 1 in its sideboard and 1 in its maybeboard');
-    expect(p.steps[1]).toBe('Each card goes in as its exact print and finish; those for the sideboard and maybeboard with one bulk edit of the deck (its boards read just before, every printing kept apart)');
+    expect(p.steps[1]).toBe("Each card goes in as its exact print and finish; with those for the sideboard and maybeboard, every board's cards go in with one bulk edit of the deck (made empty for it, every printing kept apart)");
     // Another deck target of the same cards has its own boards (none: every card in the mainboard), and its own digest.
     const plain = planExport(NEW_DECK, raw, dstate(), dctx());
     expect(plain.items.every((i) => !i.board)).toBe(true);
@@ -1198,12 +1199,21 @@ describe('Deck export plan', () => {
     // A print in another language goes by its card id: it can't meet its English print in the mainboard.
     const fr: ExportItem = { ...item('Opt', 'xln', '65', 1), key: 'xln|65|nonFoil|fr', cardId: 'frOpt', lang: 'fr', printLang: 'fr' };
     expect(planExport(NEW_DECK, [item('Opt', 'xln', '65', 2), fr], dstate(), dctx()).blocked).toMatch(/^Opt would go in the mainboard of “Spare” as XLN #65 in French and XLN #65,/);
-    // An existing deck with a proxy (or an altered card) in a board the bulk edit holds: its boards aren't saved back.
-    const proxied = dstate([summary()], { pd1: [{ ...deckCard('Island', 'dsk', '279', 1), isProxy: true }] });
-    expect(planExport({ ...t, boards: maybe(woe) }, [woe], proxied, dctx()).blocked).toBe(
-      '“Spare” has proxies, which a bulk edit of its boards wouldn\'t keep, so Tithies can\'t put cards in its maybeboard. Put them in its mainboard, or in a new deck.',
+    // An existing deck: a bulk edit saves all its boards again from their texts (2026-12-11, on a TESTING deck: a
+    // Japanese print came back English, a print's two finishes came back as one). A deck holding such cards, a proxy or
+    // an altered card, or that the export would give a print's second finish, can't get cards in other boards.
+    const holding = (...cards: DeckCard[]) => dstate([summary()], { pd1: cards });
+    const side = { ...t, boards: maybe(woe) };
+    const ja = { ...deckCard('Soltari Lancer', 'tmp', '44', 1), card: { ...card('Soltari Lancer', 'tmp', '44'), lang: 'ja' } };
+    expect(planExport(side, [woe], holding(ja), dctx()).blocked).toBe(
+      '“Spare” has Soltari Lancer in Japanese in its mainboard, which a bulk edit of its boards would change, so Tithies can\'t put cards in its maybeboard. Put them in its mainboard, or in a new deck.',
     );
-    expect(planExport({ ...t, boards: {} }, [woe], proxied, dctx()).blocked).toBeUndefined();
+    expect(planExport(side, [woe], holding({ ...deckCard('Island', 'dsk', '279', 1), isProxy: true }), dctx()).blocked).toMatch(/has Island as a proxy in its mainboard/);
+    expect(planExport(side, [woe], holding(deckCard('Opt', 'xln', '65', 1, 'sideboard', 'foil'), deckCard('Opt', 'xln', '65', 1, 'sideboard')), dctx()).blocked).toMatch(/has Opt in two finishes in its sideboard/);
+    expect(planExport({ ...t, boards: maybe(woe, plain) }, [woe, plain], holding(deckCard('Smelted Chargebug', 'mh3', '139', 1, 'maybeboard', 'foil')), dctx()).blocked).toMatch(/would have Smelted Chargebug in two finishes in its maybeboard/);
+    expect(planExport(side, [woe], holding(deckCard('Island', 'dsk', '279', 1)), dctx()).blocked).toBeUndefined();
+    // In its mainboard only (by import text), or in a new deck: fine.
+    expect(planExport({ ...t, boards: {} }, [woe], holding(ja), dctx()).blocked).toBeUndefined();
   });
 
   it('merges copies for different boards apart only when asked (a deck plan)', () => {
@@ -1507,13 +1517,15 @@ describe('Deck export job', () => {
     expect(op.error).toBeUndefined();
     expect(plan.writes).toBe(3);
     expect(mox.writes.map((w) => w.op)).toEqual(['createDeck', 'bulkEditDeck', 'addDeckCard']);
-    expect(mox.writes[0]).toMatchObject({ format: 'commander', importText: '1 Llanowar Elves (DOM) 168 *F*\n2 Sol Ring (C21) 263' });
-    // The boards read just before, the cards added to them: the mainboard as Moxfield had it, the others with their lines.
-    expect(mox.deckReads.filter((r) => r.startsWith('text:'))).toHaveLength(1);
-    expect(mox.writes[1]).toMatchObject({
+    // Made empty, then every board's cards in one bulk edit: every line fresh (nothing read first).
+    expect(mox.writes[0]).toMatchObject({ format: 'commander', importText: '' });
+    expect(mox.deckReads.filter((r) => r.startsWith('text:'))).toHaveLength(0);
+    expect(mox.writes[1]).toEqual({
+      site: 'moxfield',
       op: 'bulkEditDeck',
-      pricingProvider: 'cardMarket',
-      boards: expect.objectContaining({ mainboard: '1 Llanowar Elves (DOM) 168 *F*\n2 Sol Ring (C21) 263', sideboard: '2 Opt (XLN) 65', maybeboard: '1 Plains (VOW) 269\n1 Plains (WOE) 262' }),
+      publicId: mox.decks[0].publicId,
+      version: 1,
+      boards: { mainboard: '1 Llanowar Elves (DOM) 168 *F*\n2 Sol Ring (C21) 263', sideboard: '2 Opt (XLN) 65', maybeboard: '1 Plains (VOW) 269\n1 Plains (WOE) 262' },
     });
     expect(calls[1]).toMatchObject({ method: 'PUT', url: expect.stringMatching(/\/v3\/decks\/pubdeck\d+\/bulk-edit$/) });
     expect(JSON.parse(calls[1].body)).toMatchObject({ allowMultiplePrintings: true, usePrefPrintings: false });
@@ -1534,9 +1546,10 @@ describe('Deck export job', () => {
     const t: ExportTarget = { accountKey: acc.key, kind: 'deck', deckId: 'dk9', publicId: 'pubdeck9', boards: { [lineKey(opt)]: 'sideboard' } };
     const { op, details } = await exportWith(job, acc.key as never, t, [item('Island', 'dsk', '279', 2), opt]);
     expect(op.error).toBeUndefined();
-    // One change: the mainboard's cards in it too, each added to the copies of its line.
+    // One change, its boards read just before: every board sent back, the cards added to the copies of their lines.
     expect(mox.writes.map((w) => w.op)).toEqual(['bulkEditDeck']);
-    expect(mox.writes[0]).toMatchObject({ version: 5, boards: expect.objectContaining({ mainboard: '12 Island (DSK) 279', sideboard: '3 Opt (XLN) 65' }) });
+    expect(mox.deckReads.filter((r) => r.startsWith('text:'))).toHaveLength(1);
+    expect(mox.writes[0]).toMatchObject({ version: 5, pricingProvider: 'cardMarket', boards: expect.objectContaining({ mainboard: '12 Island (DSK) 279', sideboard: '3 Opt (XLN) 65', maybeboard: '', tokens: '' }) });
     // The copies already there count too: 12 Islands, 3 Opt.
     expect(details.verify).toMatchObject({ ok: true, expectedCopies: 15, foundCopies: 15 });
     // A text that doesn't show the deck as read (a change since, a card it can't show): stopped, that deck untouched.

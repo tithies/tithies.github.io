@@ -769,11 +769,13 @@ export class ExportJob {
           const of = all.length > 1 ? ` (${k + 1}/${all.length})` : '';
           const byId = d.items.filter((i) => addedById(i, lim.oneByOne, lim.textBoards));
           const byText = d.items.filter((i) => !addedById(i, lim.oneByOne, lim.textBoards));
-          // Cards for other boards a text reaches go in with one bulk edit of the deck; an existing deck's mainboard
-          // cards go in that too (a new deck gets them when it's made).
-          const others = d.bulk && decks.bulk ? byText.filter((i) => boardOf(i) !== MAINBOARD) : [];
-          const toBulk = others.length && d.existing ? byText : others;
-          let parts = chunk(others.length && d.existing ? [] : byText.filter((i) => boardOf(i) === MAINBOARD), lim.importLines);
+          // Cards for other boards a text reaches: every board's cards with one bulk edit, which saves every board
+          // (one left out comes back empty: seen 2026-12-11). A new deck is made empty for it (every line fresh keeps
+          // each printing and finish apart); an existing deck's boards are read and saved back with the cards added,
+          // only when they show its cards exactly as read (the plan refuses a deck holding cards that a bulk edit
+          // would change: boardsLosing). Without such cards, the mainboard by import text as before.
+          const bulk = !!(d.bulk && decks.bulk);
+          let parts = chunk(bulk ? [] : byText, lim.importLines);
           let handle: { id: string | null; publicId: string; version: number | null };
           if (d.existing) {
             const c = state.deckCards?.[d.existing.publicId];
@@ -804,16 +806,20 @@ export class ExportJob {
             const res = await write(decks.importIntoDeck(await ready(), part), `Adding the cards to “${d.name}”${of}`);
             handle = { ...handle, id: res.deck?.id ?? handle.id, version: res.deck?.version ?? null };
           }
-          if (toBulk.length && decks.bulk) {
+          if (bulk && decks.bulk) {
             const deck = await ready();
-            await save({ phase: `Reading the boards of “${d.name}”${of}` });
-            const text = await client.deckText(deck.publicId);
-            // Saved back only when the texts show the deck exactly as read before: nothing of it is lost.
-            const read = d.existing ? (state.deckCards?.[d.existing.publicId]?.cards ?? []) : [];
-            if (d.existing && !decks.bulk.textMatches(text.boards, read)) {
-              throw new ExportStop(`${label}'s bulk edit of “${d.name}” doesn't show its cards exactly as Tithies read them (a card it can't show, or a change since), so Tithies didn't change that deck.`);
+            let current: Record<string, string> = {};
+            let pricing: string | undefined;
+            if (d.existing) {
+              await save({ phase: `Reading the boards of “${d.name}”${of}` });
+              const text = await client.deckText(deck.publicId);
+              if (!decks.bulk.textMatches(text.boards, state.deckCards?.[d.existing.publicId]?.cards ?? [])) {
+                throw new ExportStop(`${label}'s bulk edit of “${d.name}” doesn't show its cards exactly as Tithies read them (a card it can't show, or a change since), so Tithies didn't change that deck.`);
+              }
+              current = text.boards;
+              pricing = text.pricingProvider;
             }
-            const res = await write(decks.bulk.save(deck, decks.bulk.textWith(text.boards, toBulk), text.pricingProvider), `Putting the cards in the boards of “${d.name}”${of}`);
+            const res = await write(decks.bulk.save(deck, decks.bulk.textWith(current, byText), pricing), `Putting the cards in the boards of “${d.name}”${of}`);
             handle = { ...handle, id: res.deck?.id ?? handle.id, version: res.deck?.version ?? null };
           }
           for (const i of byId) {
