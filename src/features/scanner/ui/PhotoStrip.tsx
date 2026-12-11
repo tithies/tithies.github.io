@@ -1,6 +1,6 @@
 import { ActionIcon, Badge, Box, Card, Group, Image, Loader, Stack, Text, ThemeIcon, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconCheck, IconHourglass, IconPhotoOff, IconRefresh, IconSend, IconTrash, IconX } from '@tabler/icons-react';
-import { memo, type ReactNode } from 'react';
+import { memo } from 'react';
 import type { PhotoState, PhotoSummary } from '../scan-progress';
 import { thumbKey } from '../scan-pictures';
 import type { StoredPhoto } from '../scan-session';
@@ -61,18 +61,15 @@ export interface PhotoStripProps {
    * stay the same from one render to the next (each thumbnail then draws again only when its photo changes). */
   onRetry?: (p: StoredPhoto) => void;
   onRemove?: (id: string) => void;
-  /** Shown after the last thumbnail (the Scanner page's "Drop more photos here"). */
-  end?: ReactNode;
 }
 
 /** The scan's photos as thumbnails: each one's state at a glance (its border's colour and the icon in its middle). */
-export function PhotoStrip({ photos, shownId, onShow, summaryOf, onRetry, onRemove, end }: PhotoStripProps) {
+export function PhotoStrip({ photos, shownId, onShow, summaryOf, onRetry, onRemove }: PhotoStripProps) {
   return (
     <Group gap="xs">
       {photos.map((p) => (
         <PhotoThumb key={p.id} p={p} sum={summaryOf(p)} shown={p.id === shownId} onShow={onShow} onRetry={onRetry} onRemove={onRemove} />
       ))}
-      {end}
     </Group>
   );
 }

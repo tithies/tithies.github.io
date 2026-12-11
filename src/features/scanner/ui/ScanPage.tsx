@@ -126,7 +126,7 @@ const WHOLE_PAGE = 'calc(100dvh - 2 * var(--mantine-spacing-md))';
 /** The drop panel before the first photo: a large place to drop them. */
 const EMPTY_PANEL_HEIGHT = 'max(300px, 45dvh)';
 
-/** After the last thumbnail, on two lines (narrow, it stays beside the photos): photos can be added at any time. */
+/** Under the photos, beside "Add photos": photos can be added at any time. */
 const DROP_MORE = (
   <Group gap={6} wrap="nowrap" c="dimmed">
     <IconDragDrop size={16} stroke={1.5} />
@@ -997,11 +997,13 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
               }
               onRetry={retryShown}
               onRemove={removeShown}
-              end={DROP_MORE}
             />
+            <Group justify="center" gap="md">
+              <AddPhotosButton size="xs" variant="light" onFiles={(files) => void addFiles(files)} />
+              {DROP_MORE}
+            </Group>
             <Group justify="space-between">
               <Group gap="xs">
-                <AddPhotosButton size="xs" variant="light" onFiles={(files) => void addFiles(files)} />
                 <Text size="sm">
                   {listedCards.length} card{listedCards.length === 1 ? '' : 's'} in {photos.length} photo{photos.length === 1 ? '' : 's'}
                   {toReview.length ? ` · ${toReview.length} to review${reviewPhotos > 1 ? ` in ${reviewPhotos} photos` : ''}` : ''}
