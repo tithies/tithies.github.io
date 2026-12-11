@@ -148,11 +148,11 @@ Dropped (the user's choice, 2026-12-09): one row per print with a quantity (a ro
   - covered cards remain the main weak spot.
 
   `--from v5` fine-tunes it.
-- **Hugging Face repo: the move to `sushies/magiczvision`** (the user's go, 2026-12-11). Done: the trainer's `publish` sends `LICENSE` (CC BY-NC 4.0, the user's choice: no commercial use), `LICENSE-APACHE-2.0` and `NOTICE` (`trainer/hub-files/`) instead of a model card, and removes a `README.md`; `publish --copy-from tithies/card-scanner` copies the current files (dry run checked: 11 files, about 238 MB); the page change is committed (`SCANNER_DEV.md` section 7, "The move"). **Left, in order:**
+- **Hugging Face repo: moved to `sushies/magiczvision`, finished 2026-12-11** (the user's go). Done: the trainer's `publish` sends `LICENSE` (CC BY-NC 4.0, the user's choice: no commercial use), `LICENSE-APACHE-2.0` and `NOTICE` (`trainer/hub-files/`) instead of a model card, and removes a `README.md`; `publish --copy-from tithies/card-scanner` copies the current files (dry run checked: 11 files, about 238 MB); the page change is committed (`SCANNER_DEV.md` section 7, "The move"). **Left, in order:**
   1. ~~the copy~~ done by the user (2026-12-11): the new repository has the old one's manifest and 11 files, byte for byte, the licence files, no README;
   2. ~~`HF_TOKEN`~~ replaced by the user (2026-12-11);
-  3. the page: checked in the user's Chrome (2026-12-11: the install moved to `sushies/magiczvision` by itself, only the manifest fetched, the same 11 stored files, no Update shown); **its release waits for the user's go**;
-  4. about a month later, the old repository deleted (older copies of the extension read it).
+  3. the page: checked in the user's Chrome (the install moved to `sushies/magiczvision` by itself, only the manifest fetched, the same 11 stored files, no Update shown), released as 1.0.14;
+  4. the old repository deleted by the user right after the release (their choice, not a month later): a copy of the extension older than 1.0.14 can no longer download the Scanner's files.
   - Known: the organization's member list is public and shows the `tithies` account (a separate user owning the organization would hide it); the versions published before under Apache-2.0 stay Apache-2.0 for whoever has them.
 
 ---
