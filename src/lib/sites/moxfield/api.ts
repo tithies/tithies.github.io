@@ -78,6 +78,9 @@ export function requestUrl(req: unknown): string | null {
       return BINDER_LIST_URL;
     case 'deck':
       return isPublicId(r.publicId) ? deckUrl(r.publicId) : null;
+    case 'deckText':
+      // What Moxfield's own bulk edit reads (2026-12-11), every printing on its own line.
+      return isPublicId(r.publicId) ? `${MOX_API_ORIGIN}/v2/decks/${r.publicId}/bulk-edit?ignoreFlavorNames=false&allowMultiplePrintings=true` : null;
     case 'collection': {
       const page = Math.floor(Number(r.pageNumber));
       const size = Math.floor(Number(r.pageSize));
@@ -189,6 +192,14 @@ async function runMoxWrite(op: unknown, doFetch: (url: string, init?: WriteInit)
     if (!folder) return { ...siteFail(res.status, 'parse', "Moxfield created the folder but its answer didn't say which one"), response };
     return { ok: true, kind: 'mutate', status: res.status, response, folder: folder.path ? folder : { ...folder, path: (op as { name: string }).name.trim() } };
   }
+  if (kind === 'bulkEditDeck') {
+    // `{ isSuccessful, errors, bulkEdit: { boards }, deck? }`, the new version in this header (Moxfield's own app reads it there).
+    const { deck, failed, errors } = deckFromAnswer(parse(text));
+    const header = Number(res.headers.get('x-deck-version') ?? NaN);
+    if (Number.isInteger(header) && header >= 0) deck.version = header;
+    if (failed) return { ...siteFail(res.status, 'http', `Moxfield didn't save the deck's boards${errors.length ? `: ${errors.slice(0, 3).join('; ')}` : ''}`), response };
+    return { ok: true, kind: 'mutate', status: res.status, response, deck, ...(errors.length ? { imported: { ok: true, count: 0, errors } } : {}) };
+  }
   if (kind === 'createDeck' || kind === 'importDeck' || kind === 'addDeckCard') {
     const { deck, failed, errors } = deckFromAnswer(parse(text));
     // An added card's answer has no deck in it: Moxfield's own app reads the new version from this header.
@@ -234,6 +245,14 @@ export async function runMoxRequest(req: SiteRequest, doFetch: (url: string, ini
     case 'deck': {
       const { lastUpdatedAt, cards, id, version, tooBig } = normalizeDeckCards(body);
       return { ok: true, kind: 'deck', lastUpdatedAt, cards, ...(id ? { id } : {}), ...(version !== undefined ? { version } : {}), ...(tooBig ? { tooBig } : {}) };
+    }
+    case 'deckText': {
+      // `{ boards: { mainboard: "1 Sol Ring (C21) 263\n…", sideboard: "", … }, pricingProvider, … }` (seen 2026-12-11).
+      const raw = body?.boards;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return siteFail(res.status, 'parse', "Moxfield's bulk edit of the deck sent no boards");
+      const boards = Object.fromEntries(Object.entries<unknown>(raw).filter(([k, v]) => /^[A-Za-z]{1,40}$/.test(k) && typeof v === 'string')) as Record<string, string>;
+      const pricing = typeof body?.pricingProvider === 'string' && /^[A-Za-z]{1,30}$/.test(body.pricingProvider) ? body.pricingProvider : undefined;
+      return { ok: true, kind: 'deckText', boards, ...(pricing ? { pricingProvider: pricing } : {}) };
     }
     case 'collection':
     case 'binderPage': {

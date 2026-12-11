@@ -86,6 +86,8 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
   const askedBinders = useRef(new Set<AccountKey>());
   const askedDecks = useRef(new Set<AccountKey>());
   const openedRef = useRef(opened);
+  /** The exports were started: the next opening starts from scratch (not with what was just sent). */
+  const submitted = useRef(false);
   const [understood, setUnderstood] = useState(false);
   const [sameUnderstood, setSameUnderstood] = useState(false);
   const [typed, setTyped] = useState<Record<number, string>>({});
@@ -117,9 +119,12 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
     setFindError(null);
     askedBinders.current = new Set();
     askedDecks.current = new Set();
-    // The targets are kept, but each export starts with every card in the mainboard.
+    // The targets are kept while nothing was sent (every card in the mainboard again); once exports were started, it
+    // starts over with one new target.
+    const fresh = submitted.current;
+    submitted.current = false;
     setDrafts((ds) => {
-      const kept = ds.filter((d) => d.accountKey && accounts.some((a) => a.key === d.accountKey)).map((d) => ({ ...d, boards: {} }));
+      const kept = fresh ? [] : ds.filter((d) => d.accountKey && accounts.some((a) => a.key === d.accountKey)).map((d) => ({ ...d, boards: {} }));
       return kept.length ? kept : [newDraft(nextId.current++, defaultKey, [], today())];
     });
   }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -174,8 +179,11 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
   // A deck folder target splits the cards by set, rarity and color identity: read from Scryfall once.
   const facts = useCardFacts(items, opened && drafts.some((d) => d.kind === 'folder'));
   const deckLimits = exporter?.limits.deck;
-  /** The lines some deck target puts in another board than the mainboard: added by their card id, so they need it. */
-  const offMain = useMemo(() => new Set(drafts.filter(needsDecks).flatMap((d) => Object.entries(d.boards).filter(([, b]) => b !== MAINBOARD).map(([k]) => k))), [drafts]);
+  /** The lines some deck target puts in a board only an add by card id reaches (the commanders: no text holds them), so they need it. */
+  const offMain = useMemo(
+    () => new Set(drafts.filter(needsDecks).flatMap((d) => Object.entries(d.boards).filter(([, b]) => b !== MAINBOARD && !deckLimits?.textBoards?.includes(b)).map(([k]) => k))),
+    [drafts, deckLimits],
+  );
   const needsId = (i: ExportItem) => offMain.has(lineKey(i)) && !deckLimits?.hasCardId?.(i);
   /** The cards with their groups once read, and the card ids found for those some deck target puts in another board (the plans and the export use these). */
   const planItems = useMemo(() => {
@@ -302,6 +310,7 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
       });
       if (!res.ok) setStartError(res.index != null && ordered.length > 1 && ordered[res.index] ? `Target ${ordered[res.index].i + 1}: ${res.error}` : res.error);
       else {
+        submitted.current = true;
         setSent({ prints: items.length, copies: items.reduce((s, i) => s + i.qty, 0), targets: ordered.length });
         setOpIds(res.opIds);
         setStep(3);

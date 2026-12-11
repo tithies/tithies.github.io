@@ -1,6 +1,7 @@
 import { moxfieldExporter } from '@/lib/sites/moxfield/export';
 import type { BinderVisibility, SiteMutation, SiteType } from '@/lib/sites/types';
 import type { PlanLimits } from './plan';
+import type { DeckCard } from '@/lib/decks/types';
 import type { ExportItem } from './types';
 
 /** A deck a deck export changes: its ids and version (what each change of it sends). */
@@ -24,9 +25,20 @@ export interface SiteDeckExporter {
   addToDeck(deck: DeckHandle, item: ExportItem): SiteMutation;
   /**
    * The site's card id for a print (its Scryfall id), or null when the site has none; throws when the site can't be
-   * reached. Asked from the dashboard, before the preview, for the cards put in another board that don't have it.
+   * reached. Asked from the dashboard, before the preview, for the cards put in a board only an add by id reaches.
    */
   cardIdOf?(scryfallId: string): Promise<string | null>;
+  /**
+   * Every board of a deck at once, when the site has a bulk edit (limits.deck.textBoards: the boards it holds): the
+   * deck's texts are read (SiteClient.deckText), the cards added to them, and they're saved in one change.
+   */
+  bulk?: {
+    /** The texts with `items` added, each in its board. */
+    textWith(boards: Readonly<Record<string, string>>, items: readonly ExportItem[]): Record<string, string>;
+    /** The texts show exactly these cards (as read): only then are they saved back. */
+    textMatches(boards: Readonly<Record<string, string>>, cards: readonly DeckCard[]): boolean;
+    save(deck: DeckHandle, boards: Record<string, string>, pricingProvider?: string): SiteMutation;
+  };
 }
 
 /** The writes an export makes on one site. */

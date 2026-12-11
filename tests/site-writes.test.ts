@@ -413,6 +413,27 @@ describe('Moxfield deck writes', () => {
     expect(newFolderProblem(null, '  ')).toBe('Give the folder a name.');
   });
 
+  it("saves a deck's boards with Moxfield's own bulk edit, and reads them as it does", async () => {
+    const boards = { mainboard: '2 Sol Ring (C21) 263', sideboard: '1 Opt (XLN) 65 *F*', maybeboard: '' };
+    expect(buildMoxMutation({ site: 'moxfield', op: 'bulkEditDeck', publicId: 'pubDeck_22charsXXXXXX', version: 4, boards, pricingProvider: 'cardMarket' })).toEqual({
+      method: 'PUT',
+      url: 'https://api2.moxfield.com/v3/decks/pubDeck_22charsXXXXXX/bulk-edit',
+      headers: { 'x-public-deck-id': 'pubDeck_22charsXXXXXX', 'x-deck-version': '4' },
+      json: { boards, pricingProvider: 'cardMarket', usePrefPrintings: false, ignoreFlavorNames: false, allowMultiplePrintings: true },
+    });
+    // Its answer: the new version in its header; a refusal with its reasons.
+    const ok = new Response('{"isSuccessful":true,"bulkEdit":{"boards":{}}}', { status: 200, headers: { 'x-deck-version': '5' } });
+    expect(await runMoxRequest({ kind: 'mutate', op: { site: 'moxfield', op: 'bulkEditDeck', publicId: 'pubDeck_22charsXXXXXX', version: 4, boards } }, async () => ok)).toMatchObject({ ok: true, deck: { version: 5 } });
+    const no = await runMoxRequest({ kind: 'mutate', op: { site: 'moxfield', op: 'bulkEditDeck', publicId: 'pubDeck_22charsXXXXXX', version: 4, boards } }, async () => answer(200, '{"isSuccessful":false,"errors":["Bad line"]}'));
+    expect(no).toMatchObject({ ok: false, message: "Moxfield didn't save the deck's boards: Bad line" });
+    // The read: every printing on its own line; its prices.
+    const urls: string[] = [];
+    const read = await runMoxRequest({ kind: 'deckText', publicId: 'pubDeck_22charsXXXXXX' }, async (url) => (urls.push(url), answer(200, JSON.stringify({ boards: { mainboard: '1 X (A) 1', tokens: '', odd: 3 }, pricingProvider: 'cardMarket' }))));
+    expect(urls).toEqual(['https://api2.moxfield.com/v2/decks/pubDeck_22charsXXXXXX/bulk-edit?ignoreFlavorNames=false&allowMultiplePrintings=true']);
+    expect(read).toMatchObject({ ok: true, kind: 'deckText', boards: { mainboard: '1 X (A) 1', tokens: '' }, pricingProvider: 'cardMarket' });
+    expect(await runMoxRequest({ kind: 'deckText', publicId: 'pubDeck_22charsXXXXXX' }, async () => answer(200, '{}'))).toMatchObject({ ok: false, code: 'parse' });
+  });
+
   it('refuses malformed deck writes', () => {
     const bad: unknown[] = [
       { site: 'moxfield', op: 'createDeckFolder', name: 'Final Fantasy: Rare' },
@@ -435,6 +456,13 @@ describe('Moxfield deck writes', () => {
       { site: 'moxfield', op: 'addDeckCard', deckId: 'dk1', publicId: 'p', version: 1, cardId: 'c', quantity: 1, finish: 'foil', board: '../tags' },
       { site: 'moxfield', op: 'addDeckCard', deckId: 'dk1', publicId: 'p', version: 1, cardId: 'c', quantity: 1, finish: 'foil', board: 'tokens' },
       { site: 'moxfield', op: 'createDeck', name: 'xy', visibility: 'private', importText: '', format: 'modern' },
+      // A bulk edit: only the boards it holds (not the commanders), texts, and a plain pricing name.
+      { site: 'moxfield', op: 'bulkEditDeck', publicId: 'p', version: 1, boards: { commanders: '1 X (A) 1' } },
+      { site: 'moxfield', op: 'bulkEditDeck', publicId: 'p', version: 1, boards: {} },
+      { site: 'moxfield', op: 'bulkEditDeck', publicId: 'p', version: 1, boards: { mainboard: 3 } },
+      { site: 'moxfield', op: 'bulkEditDeck', publicId: 'p', version: 1, boards: { mainboard: 'x'.repeat(300_000) } },
+      { site: 'moxfield', op: 'bulkEditDeck', publicId: 'p', version: 1, boards: { mainboard: '' }, pricingProvider: '../x' },
+      { site: 'moxfield', op: 'bulkEditDeck', publicId: '../p', version: 1, boards: { mainboard: '' } },
     ];
     for (const b of bad) expect(buildMoxMutation(b)).toBeNull();
   });

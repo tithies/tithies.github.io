@@ -184,6 +184,8 @@ export interface DeckPlan {
   existing: { id: string; publicId: string } | null;
   /** A new deck's format, when it isn't "none": a deck with cards in its Commanders board is made a commander deck. */
   format?: string;
+  /** Some of its cards go in another board than the mainboard with the site's bulk edit (one change for every board). */
+  bulk?: true;
   /** The cards it gets (merged by print and board: a deck has no Language field). */
   items: ExportItem[];
   copies: number;

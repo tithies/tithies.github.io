@@ -87,8 +87,9 @@ export function DeckBoards({ site, items, boards, onChange, options }: DeckBoard
         {open && (
           <>
             <Text size="xs" c="dimmed">
-              Tick cards, then pick their board; or change one card's board in its row. A card in another board than the mainboard is added on its own, one at a time,
-              so the export takes a little longer. A new deck that gets cards in Commanders is made a commander deck; an existing deck must be one.
+              Tick cards, then pick their board; or change one card's board in its row. The sideboard and maybeboard go in with one bulk edit of the deck, each
+              printing kept apart; the commanders are added one at a time. A new deck that gets cards in Commanders is made a commander deck; an existing deck must
+              be one.
             </Text>
             <Group gap="xs" align="flex-end">
               <TextInput

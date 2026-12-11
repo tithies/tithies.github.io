@@ -7,7 +7,8 @@ import { MOX_LANGUAGE_NAMES, toMoxCsv } from './csv';
 import { isEnglish, langOf } from '@/lib/cards/languages';
 import { MOX_ENGLISH_ID, MOX_LANGUAGES } from './languages';
 import { moxfieldCardFor } from './cards';
-import { DECK_EXPORT_BOARDS, MAX_BULK_REMOVE, MAX_DECK_ADD_QUANTITY, MAX_DECK_NAME, MIN_DECK_NAME, newFolderProblem } from './mutations';
+import { deckText, textMatches, textWith } from './deck-text';
+import { DECK_EXPORT_BOARDS, DECK_TEXT_BOARDS, MAX_BULK_REMOVE, MAX_DECK_ADD_QUANTITY, MAX_DECK_NAME, MIN_DECK_NAME, newFolderProblem } from './mutations';
 
 /** Rows per CSV import (kept small: one failed import loses little). */
 export const IMPORT_ROWS = 500;
@@ -20,13 +21,7 @@ export const DECK_MAX_CARDS = 1000;
 /** Deck import text lines per request (a deck holds at most 1,000 cards: one request). */
 export const DECK_IMPORT_LINES = 1000;
 
-/**
- * One line of Moxfield's deck import text: "2 Sol Ring (C21) 263", " *F*" foil, " *E*" etched
- * (the layout of its own export with finishes). No language: a deck has no Language field.
- */
-export const deckLine = (i: Pick<ExportItem, 'qty' | 'name' | 'set' | 'cn' | 'finish'>) =>
-  `${i.qty} ${i.name} (${i.set.toUpperCase()}) ${i.cn}${i.finish === 'foil' ? ' *F*' : i.finish === 'etched' ? ' *E*' : ''}`;
-export const deckText = (items: readonly ExportItem[]) => items.map(deckLine).join('\n');
+export { deckLine, deckText } from './deck-text';
 
 const chunk = <T>(list: readonly T[], size: number): T[][] => {
   const out: T[][] = [];
@@ -68,6 +63,7 @@ export const moxfieldExporter: SiteExporter = {
       newFolder: newFolderProblem,
       nameLength: { min: MIN_DECK_NAME, max: MAX_DECK_NAME },
       boards: DECK_EXPORT_BOARDS.filter((b) => b !== 'mainboard'),
+      textBoards: DECK_TEXT_BOARDS,
       hasCardId,
       // Seen on the user's export of 2026-12-11 (plan.ts boardClash).
       onePrintPerBoard: true,
@@ -99,6 +95,11 @@ export const moxfieldExporter: SiteExporter = {
       ...(i.board && i.board !== 'mainboard' ? { board: i.board } : {}),
     }),
     cardIdOf: (scryfallId) => moxfieldCardFor(scryfallId),
+    bulk: {
+      textWith,
+      textMatches,
+      save: (deck, boards, pricingProvider) => ({ site: 'moxfield', op: 'bulkEditDeck', publicId: deck.publicId, version: deck.version, boards, ...(pricingProvider ? { pricingProvider } : {}) }),
+    },
   },
   createBinder: (name, visibility) => ({ site: 'moxfield', op: 'createBinder', name: name.trim(), visibility }),
   removeEntries: (ids) => chunk(ids, MAX_BULK_REMOVE).map((entryIds) => ({ site: 'moxfield', op: 'bulkRemove', entryIds })),

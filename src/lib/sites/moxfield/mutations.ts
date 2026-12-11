@@ -27,6 +27,11 @@ export const MAX_DECK_ADD_QUANTITY = 99;
  * URL (`/v2/decks/{id}/cards/{board}`, the board keys of its deck JSON; read from its web app 2026-12-11).
  */
 export const DECK_EXPORT_BOARDS = ['commanders', 'mainboard', 'sideboard', 'maybeboard'] as const;
+/**
+ * The boards Moxfield's bulk edit holds as text (its own read of a deck, `GET /v2/decks/{publicId}/bulk-edit`, seen
+ * 2026-12-11): every board but the commanders (and signature spells), which it sets apart.
+ */
+export const DECK_TEXT_BOARDS = ['mainboard', 'sideboard', 'maybeboard', 'companions', 'attractions', 'stickers', 'contraptions', 'planes', 'schemes', 'tokens'] as const;
 /** The formats an export makes a new deck in: none, or Commander for a deck with commanders (Moxfield's format ids). */
 export const DECK_EXPORT_FORMATS = ['none', 'commander'] as const;
 /** Largest deck import text sent in one request (characters; a deck shows at most 1,000 cards). */
@@ -206,6 +211,21 @@ export function buildMoxMutation(raw: unknown): BuiltMutation | null {
         url: `${MOX_API_ORIGIN}/v2/decks/${m.deckId}/cards/${board}`,
         headers: deckHeaders(m.publicId, m.version),
         json: { cardId: m.cardId, quantity: q, finish: m.finish, usePrefPrinting: false },
+      };
+    }
+    case 'bulkEditDeck': {
+      // Moxfield's own SAVE_BULK_EDIT (read from its web app 2026-12-11): every board's whole text, each printing kept
+      // apart (allowMultiplePrintings), the exact prints its lines name (no preferred printings).
+      if (!isId(m.publicId) || !isVersion(m.version) || !m.boards || typeof m.boards !== 'object' || Array.isArray(m.boards)) return null;
+      const boards = Object.entries(m.boards as Record<string, unknown>);
+      if (!boards.length || !boards.every(([k, v]) => (DECK_TEXT_BOARDS as readonly string[]).includes(k) && typeof v === 'string')) return null;
+      if (boards.reduce((n, [, v]) => n + (v as string).length, 0) > MAX_DECK_TEXT) return null;
+      if (m.pricingProvider !== undefined && !(typeof m.pricingProvider === 'string' && /^[A-Za-z]{1,30}$/.test(m.pricingProvider))) return null;
+      return {
+        method: 'PUT',
+        url: `${MOX_API_ORIGIN}/v3/decks/${m.publicId}/bulk-edit`,
+        headers: deckHeaders(m.publicId, m.version),
+        json: { boards: Object.fromEntries(boards), pricingProvider: m.pricingProvider ?? 'tcgplayer', usePrefPrintings: false, ignoreFlavorNames: false, allowMultiplePrintings: true },
       };
     }
     default:

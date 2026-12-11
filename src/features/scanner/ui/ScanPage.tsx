@@ -1099,10 +1099,9 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         sourceAccountKey={null}
         source={`Scanner (${exportPhotos} photo${exportPhotos === 1 ? '' : 's'})`}
         onStarted={() => {
-          const sent = new Set(exportItems.map((i) => i.key));
-          void markSessionSent([...sent]).then((changed) => changed.forEach(show));
-          // Added again: left out of the next export unless chosen again once more.
-          setChoice((c) => ({ excluded: c.excluded, again: new Set([...c.again].filter((k) => !sent.has(k))) }));
+          void markSessionSent(exportItems.map((i) => i.key)).then((changed) => changed.forEach(show));
+          // Sent: the next "Which cards to add?" starts over (every card not added yet, none added).
+          setChoice(ALL_NEW);
         }}
       />
       <RecentExportsModal
