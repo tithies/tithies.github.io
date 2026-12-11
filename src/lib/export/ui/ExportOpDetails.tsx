@@ -7,10 +7,19 @@ import { MOX_CONDITION_NAMES, MOX_LANGUAGE_NAMES, toMoxCsv } from '@/lib/sites/m
 import { isEnglish, langBadge, langLabel } from '@/lib/cards/languages';
 import { downloadText } from '@/lib/ui/download';
 import { Stat } from '@/lib/ui/Stat';
-import { isDeckTarget, type ExportDetails, type RemovedEntry, type VerifyDiff } from '../types';
+import { boardCopies, boardOf, boardWord, MAINBOARD } from '../plan';
+import { isDeckTarget, type ExportDetails, type ExportItem, type RemovedEntry, type VerifyDiff } from '../types';
 
 const n = (v: number) => v.toLocaleString('en-CA');
 const plural = (v: number, one: string, many = `${one}s`) => `${n(v)} ${v === 1 ? one : many}`;
+
+/** "In the mainboard of 3 decks", "2 in the mainboard, 1 in the sideboard". */
+export function inDeckBoards(items: readonly ExportItem[], decks: number): string {
+  const by = boardCopies(items);
+  const of = decks > 1 ? ` of ${plural(decks, 'deck')}` : '';
+  if (by.length === 1) return `In the ${boardWord(by[0][0])}${of}`;
+  return `${by.map(([b, c]) => `${n(c)} in the ${boardWord(b)}`).join(', ')}${of}`;
+}
 const print = (d: { set: string; cn: string; finish: VerifyDiff['finish']; lang?: string; printLang?: string }) => (
   <>
     {d.set.toUpperCase()} #{d.cn} <FinishText finish={d.finish} />
@@ -60,10 +69,10 @@ function DiffTable({ title, rows, color }: { title: string; rows: VerifyDiff[]; 
               {decks && <Table.Td>{d.deck}</Table.Td>}
               <Table.Td>
                 {d.name}
-                {d.outside ? (
+                {d.outside || d.board ? (
                   <Text span size="xs" c="dimmed">
                     {' '}
-                    ({d.board ? `in the ${d.board}` : 'outside the binder'})
+                    ({d.board ? `in the ${boardWord(d.board)}` : 'outside the binder'})
                   </Text>
                 ) : null}
               </Table.Td>
@@ -134,11 +143,7 @@ export function ExportOpDetails({ op }: { op: ChangeOp }) {
             {d.targetLabel}
           </Text>
         </Stat>
-        <Stat
-          label="Added"
-          value={plural(d.add.copies, 'copy', 'copies')}
-          lines={[toDecks ? (decks.length > 1 ? `In the mainboard of ${plural(decks.length, 'deck')}` : 'In the mainboard') : 'Near Mint, each in its language']}
-        />
+        <Stat label="Added" value={plural(d.add.copies, 'copy', 'copies')} lines={[toDecks ? inDeckBoards(d.items, decks.length) : 'Near Mint, each in its language']} />
         <Stat
           label="Deleted first"
           value={d.removed.length ? plural(d.removed.reduce((s, r) => s + r.qty, 0), 'copy', 'copies') : 'Nothing'}
@@ -173,7 +178,7 @@ export function ExportOpDetails({ op }: { op: ChangeOp }) {
             {v.scope === 'binder'
               ? `Checked after the export: all ${plural(v.expectedCopies, 'copy', 'copies')} are in the binder, and nothing else in it changed.`
               : v.scope === 'decks'
-                ? `Checked after the export: all ${plural(v.expectedCopies, 'copy', 'copies')} are in the mainboard${decks.length > 1 ? ` of the ${n(decks.length)} decks` : ''}, and nothing else in ${decks.length > 1 ? 'them' : 'it'} changed.`
+                ? `Checked after the export: all ${plural(v.expectedCopies, 'copy', 'copies')} are in ${d.items.some((i) => boardOf(i) !== MAINBOARD) ? 'their boards' : 'the mainboard'}${decks.length > 1 ? ` of the ${n(decks.length)} decks` : ''}, and nothing else in ${decks.length > 1 ? 'them' : 'it'} changed.`
                 : `Checked after the export: all ${plural(v.expectedCopies, 'copy', 'copies')} are in the collection, and nothing else in it changed.`}
           </Alert>
         ) : (

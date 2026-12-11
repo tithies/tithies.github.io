@@ -7,6 +7,7 @@ import type { CollectionEntry, Finish } from '@/lib/cards/types';
 import { batchIssues, runOrder } from '@/lib/export/batch';
 import { ExportJob, type StartExportRequest, type StartExportsRequest } from '@/lib/export/job';
 import { afterRead, beforeRead, mergeItems, planExport, previewRead, stateCovers, type PlanContext } from '@/lib/export/plan';
+import { verifyDecks } from '@/lib/export/verify';
 import type { ExportDetails, ExportItem, ExportTarget, GroupKey, Grouping, TargetState } from '@/lib/export/types';
 import { verifyExport } from '@/lib/export/verify';
 import { SiteLock } from '@/lib/sites/lock';
@@ -287,6 +288,7 @@ interface FakeDeck {
   publicId: string;
   name: string;
   folderId?: string;
+  format?: string;
   version: number;
   lastUpdatedAt: string;
   cards: DeckCard[];
@@ -354,7 +356,7 @@ class FakeMox {
       id: d.id,
       publicId: d.publicId,
       name: d.name,
-      format: 'none',
+      format: d.format ?? 'none',
       visibility: 'private',
       folderPath: folder?.path ?? '',
       ...(folder ? { folderId: folder.id } : {}),
@@ -418,7 +420,7 @@ class FakeMox {
         return { ok: true, kind: 'mutate', status: 200, response: JSON.stringify({ id: f.id, name: f.path }), folder: f };
       }
       case 'createDeck': {
-        const d: FakeDeck = { id: `dk${++this.n}`, publicId: `pubdeck${this.n}`, name: op.name, folderId: op.folderId, version: 0, lastUpdatedAt: '', cards: [] };
+        const d: FakeDeck = { id: `dk${++this.n}`, publicId: `pubdeck${this.n}`, name: op.name, folderId: op.folderId, format: op.format, version: 0, lastUpdatedAt: '', cards: [] };
         this.importText(d, op.importText);
         this.deckChanged(d);
         this.decks.push(d);
@@ -436,7 +438,9 @@ class FakeMox {
         if ('ok' in d) return d;
         const c = this.catalog.get(op.cardId);
         if (!c) return { ok: false, status: 400, code: 'http', message: 'Moxfield answered HTTP 400' };
-        const dc = deckCard(c.name, c.set, c.cn, op.quantity, 'mainboard', op.finish);
+        // Like Moxfield: a deck of no format has no Commanders board.
+        if (op.board === 'commanders' && (d.format ?? 'none') === 'none') return { ok: false, status: 400, code: 'http', message: 'Moxfield answered HTTP 400' };
+        const dc = deckCard(c.name, c.set, c.cn, op.quantity, op.board ?? 'mainboard', op.finish);
         addDeckCard(d, { ...dc, card: { ...dc.card, id: op.cardId, lang: c.lang } });
         this.deckChanged(d);
         // This answer doesn't say the new version: the next change reads the deck first.
@@ -1073,6 +1077,72 @@ describe('Deck export plan', () => {
     expect(planExport({ ...t, deckId: 'x' }, [item('Opt', 'xln', '65', 1)], state, dctx()).blocked).toMatch(/deck isn't on alice/);
   });
 
+  it('cards for other boards: kept apart from the mainboard, each added by its card id; a binder merges them', () => {
+    const side = (i: ExportItem, board: string): ExportItem => ({ ...i, board });
+    const raw = [item('Sol Ring', 'c21', '263', 2), side(item('Sol Ring', 'c21', '263', 1), 'sideboard'), side(item('Opt', 'xln', '65', 1), 'maybeboard')];
+    expect(mergeItems(raw).map((i) => [i.name, i.qty, i.board])).toEqual([
+      ['Opt', 1, undefined],
+      ['Sol Ring', 3, undefined],
+    ]);
+    expect(mergeItems(raw, { boards: true }).map((i) => [i.name, i.qty, i.board ?? 'mainboard'])).toEqual([
+      ['Opt', 1, 'maybeboard'],
+      ['Sol Ring', 2, 'mainboard'],
+      ['Sol Ring', 1, 'sideboard'],
+    ]);
+    // "mainboard" given is the same as none.
+    expect(mergeItems([...raw, side(item('Sol Ring', 'c21', '263', 1), 'mainboard')], { boards: true }).find((i) => i.name === 'Sol Ring' && !i.board)?.qty).toBe(3);
+
+    const p = planExport(NEW_DECK, raw, dstate(), dctx());
+    expect(p.blocked).toBeUndefined();
+    expect(p.add).toEqual({ prints: 3, copies: 4 });
+    expect(p.decks![0]).toMatchObject({ copies: 4, after: 4 });
+    expect(p.decks![0].format).toBeUndefined();
+    // The deck is made with its mainboard, then one add per card for another board.
+    expect(p.writes).toBe(3);
+    expect(p.steps[0]).toBe('Create the private deck “Spare” in the folder “Collection”, with 4 copies: 2 in its mainboard, 1 in its sideboard and 1 in its maybeboard');
+    expect(p.steps[1]).toBe('Each card goes in as its exact print and finish; the 2 copies for other boards than the mainboard one by one');
+    // An existing deck: each board said.
+    const t: ExportTarget = { accountKey: A_KEY, kind: 'deck', deckId: 'd1', publicId: 'pd1' };
+    const into = planExport(t, raw, dstate([summary()], { pd1: [] }), dctx());
+    expect(into.steps[0]).toBe('Add 4 copies to “Spare”, 2 in its mainboard, 1 in its sideboard and 1 in its maybeboard (its cards stay)');
+    expect(planExport(t, [side(item('Opt', 'xln', '65', 1), 'sideboard')], dstate([summary()], { pd1: [] }), dctx()).steps[0]).toBe('Add 1 copy to the sideboard of “Spare” (its cards stay)');
+    // The boards are part of what the run must find the same.
+    expect(planExport(NEW_DECK, [item('Sol Ring', 'c21', '263', 3), side(item('Opt', 'xln', '65', 1), 'maybeboard')], dstate(), dctx()).digest).not.toBe(p.digest);
+    // A card for another board needs its card id; a board the site has no add for is refused.
+    expect(planExport(NEW_DECK, [{ ...side(item('Opt', 'xln', '65', 1), 'sideboard'), cardId: '' }], dstate(), dctx()).blocked).toMatch(/couldn't find the site's card for Opt \(XLN #65\), so it can only go in the mainboard/);
+    expect(planExport(NEW_DECK, [side(item('Opt', 'xln', '65', 1), 'attractions')], dstate(), dctx()).blocked).toMatch(/Opt is set to go in the attractions board: Tithies can't add cards to that board/);
+    expect(planExport(NEW_DECK, [side(item('Opt', 'xln', '65', 100), 'sideboard')], dstate(), dctx()).blocked).toMatch(/Opt has 100 copies for its sideboard, and Tithies adds at most 99/);
+  });
+
+  it('commanders: a new deck that gets some is a commander deck; an existing deck must be one', () => {
+    const cmd: ExportItem = { ...item('Atraxa, Grand Unifier', 'one', '196', 1), board: 'commanders' };
+    const p = planExport(NEW_DECK, [item('Sol Ring', 'c21', '263', 1), cmd], dstate(), dctx());
+    expect(p.blocked).toBeUndefined();
+    expect(p.decks![0].format).toBe('commander');
+    expect(p.steps[0]).toBe('Create the private commander deck “Spare” in the folder “Collection”, with 2 copies: 1 in its commanders board and 1 in its mainboard');
+    const t: ExportTarget = { accountKey: A_KEY, kind: 'deck', deckId: 'd1', publicId: 'pd1' };
+    expect(planExport(t, [cmd], dstate([summary()], { pd1: [] }), dctx()).blocked).toBe(
+      '“Spare” isn\'t a commander deck (its format: none), so it has no Commanders board. Put the commanders in another board, or pick a commander deck.',
+    );
+    expect(planExport(t, [cmd], dstate([summary({ format: 'commander' })], { pd1: [] }), dctx()).blocked).toBeUndefined();
+    expect(planExport(t, [cmd], dstate([summary({ format: 'someNewFormat', commanders: ['Kenrith'] })], { pd1: [] }), dctx()).blocked).toBeUndefined();
+  });
+
+  it('the check after a deck export expects each card in its board', () => {
+    const plan = planExport(NEW_DECK, [item('Sol Ring', 'c21', '263', 1), { ...item('Opt', 'xln', '65', 2), board: 'sideboard' }], dstate(), dctx()).decks![0];
+    const right = verifyDecks([{ name: 'Spare', plan, before: [], after: [deckCard('Sol Ring', 'c21', '263', 1), deckCard('Opt', 'xln', '65', 2, 'sideboard')] }]);
+    expect(right).toMatchObject({ ok: true, expectedCopies: 3, foundCopies: 3 });
+    // In the mainboard instead: short in its board, and extra in the mainboard (a board the export adds to).
+    const wrong = verifyDecks([{ name: 'Spare', plan, before: [], after: [deckCard('Sol Ring', 'c21', '263', 1), deckCard('Opt', 'xln', '65', 2)] }]);
+    expect(wrong.ok).toBe(false);
+    expect(wrong.short).toEqual([expect.objectContaining({ name: 'Opt', board: 'sideboard', expected: 2, found: 0 })]);
+    expect(wrong.short[0].outside).toBeUndefined();
+    expect(wrong.extra).toEqual([expect.objectContaining({ name: 'Opt', expected: 0, found: 2 })]);
+    // A board it doesn't add to that changed is outside the export.
+    const other = verifyDecks([{ name: 'Spare', plan, before: [deckCard('Island', 'dsk', '279', 1, 'maybeboard')], after: [deckCard('Sol Ring', 'c21', '263', 1), deckCard('Opt', 'xln', '65', 2, 'sideboard')] }]);
+    expect(other.otherChanged).toEqual([expect.objectContaining({ name: 'Island', board: 'maybeboard', outside: true })]);
+  });
+
   it('a deck folder: one deck per group; in an existing folder, a group whose deck is there adds to it', () => {
     const grouping = groups(['set'], { 'set:fin': 'rarity' });
     const nf: ExportTarget = { accountKey: A_KEY, kind: 'newFolder', name: 'By set', parentFolderId: 'fo1', visibility: 'unlisted', grouping };
@@ -1311,6 +1381,23 @@ describe('Deck export job', () => {
       ['Final Fantasy', true],
     ]);
     expect(details.verify).toMatchObject({ ok: true });
+  });
+
+  it('puts each card in its board: the mainboard by import text, the others one by one; a commander deck for commanders', async () => {
+    const { acc, mox, job } = await setup();
+    mox.catalog.set('one-196', { name: 'Atraxa, Grand Unifier', set: 'one', cn: '196', lang: 'en' });
+    mox.catalog.set('xln-65', { name: 'Opt', set: 'xln', cn: '65', lang: 'en' });
+    const items = [...TO_DECK, { ...item('Atraxa, Grand Unifier', 'one', '196', 1), board: 'commanders' }, { ...item('Opt', 'xln', '65', 2), board: 'sideboard' }];
+    const { op, details, calls } = await exportWith(job, acc.key as never, { accountKey: acc.key, kind: 'newDeck', name: 'Atraxa', visibility: 'private', folderId: null }, items);
+    expect(op.error).toBeUndefined();
+    expect(mox.writes.map((w) => w.op)).toEqual(['createDeck', 'addDeckCard', 'addDeckCard']);
+    expect(mox.writes[0]).toMatchObject({ format: 'commander', importText: '1 Llanowar Elves (DOM) 168 *F*\n2 Sol Ring (C21) 263' });
+    expect(mox.writes.slice(1)).toEqual([expect.objectContaining({ cardId: 'one-196', board: 'commanders', quantity: 1 }), expect.objectContaining({ cardId: 'xln-65', board: 'sideboard', quantity: 2 })]);
+    expect(calls.map((c) => c.url).slice(-2)).toEqual([expect.stringMatching(/\/cards\/commanders$/), expect.stringMatching(/\/cards\/sideboard$/)]);
+    const boards = mox.decks[0].cards.map((c) => `${c.board} ${c.qty} ${c.card.name}`).sort();
+    expect(boards).toEqual(['commanders 1 Atraxa, Grand Unifier', 'mainboard 1 Llanowar Elves', 'mainboard 2 Sol Ring', 'sideboard 2 Opt']);
+    expect(details.verify).toMatchObject({ ok: true, expectedCopies: 6, foundCopies: 6 });
+    expect(details.items.filter((i) => i.board).map((i) => i.board)).toEqual(['commanders', 'sideboard']);
   });
 
   it('refuses a deck changed since the preview; a card imported as another print shows in the check', async () => {

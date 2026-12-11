@@ -12,9 +12,10 @@ import { batchIssues, MAX_EXPORT_TARGETS, runOrder } from '../batch';
 import { cancelExportRead, readExportTarget, startExport, useReadProgress } from '../client';
 import { exporterOf } from '../exporters';
 import type { ReadTargetResult } from '../job';
-import { planExport, previewRead } from '../plan';
+import { boardOf, MAINBOARD, mergeItems, planExport, previewRead } from '../plan';
 import { isDeckTarget, type ExportItem, type ExportPlan, type ExportTarget, type TargetRead, type TargetState } from '../types';
 import { ConfirmStep, typedAll, type ConfirmTarget } from './ConfirmStep';
+import { DeckBoards, withBoards } from './DeckBoards';
 import { ExportBatchProgress, ExportProgress } from './ExportProgress';
 import { plural, PreviewStep, PreviewTabs, targetTitle, type PreviewTarget } from './PreviewStep';
 import { draftTarget, latestBinders, latestDecks, needsDecks, newDraft, pickState, type TargetDraft } from './targets';
@@ -95,6 +96,12 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
   const [sent, setSent] = useState<{ prints: number; copies: number; targets: number } | null>(null);
   const progress = useReadProgress(reading?.accountKey ?? null);
   const defaultKey = (accounts.find((a) => a.key !== sourceAccountKey) ?? accounts[0])?.key ?? null;
+  /** Each card's deck board when it isn't the mainboard (DeckBoards: by print, finish and language). */
+  const [boards, setBoards] = useState<Record<string, string>>({});
+  /** The site's card ids found for cards put in another board (by Scryfall id; null: the site has none). */
+  const [cardIds, setCardIds] = useState<Record<string, string | null>>({});
+  const [finding, setFinding] = useState<{ done: number; total: number } | null>(null);
+  const [findError, setFindError] = useState<string | null>(null);
 
   // Opening: start over at the target step (targets kept, reads made again); another account than the compared one first.
   useEffect(() => {
@@ -109,6 +116,9 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
     setTyped({});
     setStates({});
     setErrors({});
+    // Each export starts with every card in the mainboard.
+    setBoards({});
+    setFindError(null);
     askedBinders.current = new Set();
     askedDecks.current = new Set();
     setDrafts((ds) => {
@@ -166,8 +176,46 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
 
   // A deck folder target splits the cards by set, rarity and color identity: read from Scryfall once.
   const facts = useCardFacts(items, opened && drafts.some((d) => d.kind === 'folder'));
-  /** The cards with their groups once read (the plans and the export use these). */
-  const planItems = facts.items ?? items;
+  const deckLimits = exporter?.limits.deck;
+  /** The cards with their groups once read, their deck boards, and the card ids found for those (the plans and the export use these). */
+  const planItems = useMemo(() => {
+    const placed = withBoards(facts.items ?? items, boards);
+    if (!Object.keys(cardIds).length) return placed;
+    return placed.map((i) => {
+      const id = boardOf(i) !== MAINBOARD && !deckLimits?.hasCardId?.(i) ? cardIds[i.scryfallId] : null;
+      return id ? { ...i, cardId: id } : i;
+    });
+  }, [facts.items, items, boards, cardIds, deckLimits]);
+  /** The cards put in another board whose card id the site must be asked for (once each), by Scryfall id. */
+  const idsToFind = useMemo(
+    () => [...new Set(planItems.filter((i) => boardOf(i) !== MAINBOARD && !deckLimits?.hasCardId?.(i) && cardIds[i.scryfallId] === undefined).map((i) => i.scryfallId))],
+    [planItems, cardIds, deckLimits],
+  );
+  /** Asks the site for the card ids still to find (before the preview); false when it couldn't be reached. */
+  const findCardIds = async (): Promise<boolean> => {
+    const ask = exporter?.decks?.cardIdOf;
+    if (!idsToFind.length || !ask) return true;
+    setFindError(null);
+    setFinding({ done: 0, total: idsToFind.length });
+    const found: Record<string, string | null> = {};
+    try {
+      for (const [k, id] of idsToFind.entries()) {
+        if (!openedRef.current) return false;
+        // One at a time, spaced: the site's limits aren't known.
+        if (k) await new Promise((r) => setTimeout(r, 150));
+        found[id] = await ask(id);
+        setFinding({ done: k + 1, total: idsToFind.length });
+      }
+      return true;
+    } catch (e) {
+      console.error('Export: finding the cards for other boards', e);
+      setFindError(`Couldn't reach ${site.label} to find the cards to put in other boards. Try again in a moment.`);
+      return false;
+    } finally {
+      setCardIds((c) => ({ ...c, ...found }));
+      setFinding(null);
+    }
+  };
 
   const saved = useSavedCollections(draftAccounts);
   const nameOf = (key: AccountKey | null) => {
@@ -193,8 +241,9 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
   const order = complete ? runOrder(targets as ExportTarget[]) : drafts.map((_, i) => i);
   const allPlanned = complete && plans.every((p) => p && !p.blocked);
 
-  /** "Preview the changes": reads what each target needs (if not read yet), then shows the preview. */
+  /** "Preview the changes": finds the cards for other boards, reads what each target needs (if not read yet), then shows the preview. */
   const preview = async () => {
+    if (targets.some((t) => t && isDeckTarget(t)) && !(await findCardIds())) return;
     for (const [i, t] of targets.entries()) {
       if (!t) return;
       const need = previewRead(t);
@@ -232,6 +281,7 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
   const sameAccount = accounts.find((a) => a.key === sourceAccountKey && drafts.some((d) => d.accountKey === a.key));
   const destructive = confirmTargets.some((t) => t.plan.remove.entries.length > 0);
   const anyDecks = targets.some((t) => t && isDeckTarget(t));
+  const deckDrafts = drafts.filter(needsDecks).length;
   const canExport = allPlanned && understood && (!sameAccount || sameUnderstood) && typedAll(confirmTargets, typed);
   const several = drafts.length > 1;
 
@@ -244,8 +294,9 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
       await chain.current;
       const ordered = order.map((i) => ({ i, plan: plans[i]! }));
       const res = await startExport(site.type, {
-        // The cards as planned (with their groups for a deck folder target): every plan has the same.
-        items: ordered[0].plan.items,
+        // The cards as planned (with their groups for a deck folder target, and their boards for a deck): every plan
+        // takes what it needs from them.
+        items: mergeItems(planItems, { boards: true }),
         sourceAccountKey,
         source,
         exports: ordered.map(({ plan }) => ({ target: plan.target, digest: plan.digest, estimate: plan.requests, label: plan.targetLabel })),
@@ -317,6 +368,18 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
                     onRemove={() => removeTarget(d.id)}
                   />
                 ))}
+                {deckDrafts > 0 && !!deckLimits?.boards?.length && (
+                  <DeckBoards
+                    site={site}
+                    items={items}
+                    boards={boards}
+                    onChange={setBoards}
+                    options={[MAINBOARD, ...deckLimits.boards]}
+                    several={deckDrafts > 1}
+                    finding={finding}
+                    findError={findError}
+                  />
+                )}
                 <Group>
                   <Button variant="light" size="xs" leftSection={<IconPlus size={14} />} onClick={addTarget} disabled={drafts.length >= MAX_EXPORT_TARGETS || readingDraft != null}>
                     Add a target
@@ -327,7 +390,7 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
                 </Group>
                 <Text size="xs" c="dimmed">
                   Cards will be added {anyDecks ? 'to binders and the collection ' : ''}Near Mint, each in its language, with their exact set, collector number and
-                  finish (Moxfield's CSV import){anyDecks ? '; to decks, in the mainboard, as their exact print and finish' : ''}. Nothing is changed until you
+                  finish (Moxfield's CSV import){anyDecks ? '; to decks, in the mainboard or the board picked for them, as their exact print and finish' : ''}. Nothing is changed until you
                   confirm, two steps from here.
                 </Text>
               </>
@@ -338,7 +401,7 @@ export function ExportDialog({ opened, onClose, site, items, sourceAccountKey, s
               </Button>
               <Button
                 disabled={!complete || issues.some((x) => x.level === 'error') || draftAccounts.some((k) => !states[k]?.length) || (!!reading && readingDraft == null)}
-                loading={readingDraft != null}
+                loading={readingDraft != null || !!finding}
                 onClick={() => void preview()}
               >
                 Preview the changes

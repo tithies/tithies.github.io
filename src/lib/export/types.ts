@@ -72,13 +72,19 @@ export interface ExportItem {
   note?: string;
   /** Its set, rarity and color identity, for a deck folder export (see ItemGroup). */
   group?: ItemGroup;
+  /**
+   * The deck board its copies go in, for a deck target (the site's board key: "sideboard"…); unset: the mainboard.
+   * Binders and the collection have no boards: it doesn't count there.
+   */
+  board?: string;
 }
 
 export type ExportMode = 'replace' | 'add';
 
 /**
- * Deck targets add the cards to the mainboard; an existing deck keeps its cards (Moxfield can't
- * replace only a deck's mainboard: its import's replace empties every board).
+ * Deck targets add the cards to the mainboard, or to the board each card is given (ExportItem.board);
+ * an existing deck keeps its cards (Moxfield can't replace only a deck's mainboard: its import's
+ * replace empties every board).
  */
 export type DeckTarget =
   /** A new deck, in a folder or not. */
@@ -166,7 +172,9 @@ export interface DeckPlan {
   folder?: string;
   /** The deck, when it exists already (an existing deck target, or a deck of the folder with the group's name). */
   existing: { id: string; publicId: string } | null;
-  /** The cards it gets (merged by print: a deck has no Language field). */
+  /** A new deck's format, when it isn't "none": a deck with cards in its Commanders board is made a commander deck. */
+  format?: string;
+  /** The cards it gets (merged by print and board: a deck has no Language field). */
   items: ExportItem[];
   copies: number;
   /** Copies in the deck (every board) now, and after. */

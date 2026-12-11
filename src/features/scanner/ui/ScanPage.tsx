@@ -51,8 +51,9 @@ import {
 import { PicturesContext, usePicture, usePictures } from './pictures';
 import { PhotoStrip, plural } from './PhotoStrip';
 import { PASTE_MOD, usePhotoDrop } from './photo-drop';
-import { cutKey } from './ScanCardParts';
+import { canConfirm, CONFIRM_KEY, confirmPick, cutKey } from './ScanCardParts';
 import { ScanHeader } from './ScanHeader';
+import { ScanExportChoice } from './ScanExportChoice';
 import { ScanPrintPicker } from './ScanPrintPicker';
 import { ScanWatch } from './ScanWatch';
 import { ShownPhoto, type ShownPhotoActions } from './ShownPhoto';
@@ -719,19 +720,26 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
   const items = useMemo(() => toExportItems(photos ?? []), [photos]);
   const unsent = useMemo(() => listedCards.filter(({ c }) => !c.sentAt).length, [listedCards]);
   const reviewPhotos = new Set(toReview.map(({ p }) => p.id)).size;
-  /** "Add to …" with cards still being read or to review: asked first. */
-  const [confirmExport, setConfirmExport] = useState(false);
+  /** The cards left out of the export (photo id:number), kept while the page is open: "Which cards to add?" sets them. */
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
+  const chosenCount = useMemo(() => items.filter((i) => !excluded.has(i.key)).length, [items, excluded]);
+  /** "Which cards to add?" is open. */
+  const [choosing, setChoosing] = useState(false);
+  /** The cards chosen when the export opened: cards found after that don't join it. */
+  const [exportKeys, setExportKeys] = useState<ReadonlySet<string> | null>(null);
+  const exportItems = useMemo(() => (exporting && exportKeys ? items.filter((i) => exportKeys.has(i.key)) : NO_ITEMS), [exporting, exportKeys, items]);
+  const exportPhotos = new Set(exportItems.map((i) => i.key.slice(0, i.key.lastIndexOf(':')))).size;
   /** "Clear scan…": asked first. */
   const [confirmClear, setConfirmClear] = useState(false);
   /** Moxfield's cards for the prints in another language being found, before the export opens. */
   const [findingCards, setFindingCards] = useState(false);
   /**
-   * "Add N cards to …": on Moxfield, a print in another language is added as itself through Moxfield's card for it, so
-   * those cards are found first (once each). Then the export, or the question first when cards are being read or are
-   * to review.
+   * "Continue" with the cards chosen: on Moxfield, a print in another language is added as itself through Moxfield's
+   * card for it, so those cards are found first (once each). Then the export, with those cards only.
    */
-  const askExport = async () => {
-    const todo = site.type === 'moxfield' ? moxfieldIdsToFind(photosRef.current) : [];
+  const startExport = async (keys: string[]) => {
+    const chosen = new Set(keys);
+    const todo = site.type === 'moxfield' ? moxfieldIdsToFind(photosRef.current).filter((t) => chosen.has(`${t.photoId}:${t.n}`)) : [];
     if (todo.length) {
       setFindingCards(true);
       try {
@@ -746,31 +754,41 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
       } catch (e) {
         console.error('Scanner: finding the cards in their language on Moxfield', e);
         setError(`Couldn't reach ${site.label} to find the cards in their language. Try again in a moment.`);
+        setChoosing(false);
         return;
       } finally {
         setFindingCards(false);
       }
     }
-    if (pending || toReview.length) setConfirmExport(true);
-    else setExporting(true);
+    setExportKeys(chosen);
+    setChoosing(false);
+    setExporting(true);
   };
   /** Photos dropped anywhere on the page or pasted are added, unless a dialog is open. */
-  const dialogOpen = picking !== null || exporting || confirmExport || confirmClear || pickingExport || viewedExport !== null;
+  const dialogOpen = picking !== null || exporting || choosing || confirmClear || pickingExport || viewedExport !== null;
   const dropping = usePhotoDrop(visible && rt.state === 'ready', !dialogOpen, (files) => void addFiles(files));
 
-  // Keys: A adds a missed card, Esc stops (or lets go of the selected card), N goes to the next card to review (only
-  // while the page is shown).
+  /** "That's right" for the selected card (Y): its card and print kept as shown, when it's orange or red. */
+  const confirmSelected = () => {
+    const c = shown && selected !== null ? shown.cards.find((x) => x.n === selected) : undefined;
+    if (shown && c && canConfirm(c, cardStatus(c, { checking: checkable }))) editCard(shown.id, c.n, confirmPick);
+  };
+
+  // Keys: A adds a missed card, Esc stops (or lets go of the selected card), N goes to the next card to review, Y says
+  // the selected card is right (only while the page is shown, and no dialog is open for the last two).
   useEffect(() => {
     if (!visible) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') {
         // Stops adding a card, else lets go of the selected one (its panel closes), unless it closes a dialog.
         if (adding) setAdding(false);
-        else if (picking === null && !exporting && !confirmExport && !confirmClear) setSelected(null);
-      } else if (e.key === 'a' || e.key === 'A') shown?.status === 'named' && setAdding(true);
-      else if (e.key === 'n' || e.key === 'N') nextToReview();
+        else if (!dialogOpen) setSelected(null);
+      } else if (e.key === 'a' || e.key === 'A') shown?.status === 'named' && !dialogOpen && setAdding(true);
+      else if (e.key === 'n' || e.key === 'N') !dialogOpen && nextToReview();
+      else if (e.key.toUpperCase() === CONFIRM_KEY) !dialogOpen && confirmSelected();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -790,6 +808,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setPhotos([]);
     setShownId(null);
     setSelected(null);
+    setExcluded(new Set());
     setRenaming(new Set());
     setMoved(new Map());
     latestOutline.current.clear();
@@ -804,7 +823,7 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
     setAdding(false);
     setPicking(null);
     setExporting(false);
-    setConfirmExport(false);
+    setChoosing(false);
     setConfirmClear(false);
     setPickingExport(false);
     setViewedExport(null);
@@ -1002,8 +1021,8 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
                 <AddPhotosButton size="xs" variant="light" onFiles={(files) => void addFiles(files)} />
                 {canExport && (
                   <Tooltip label={`${pending} card${pending === 1 ? ' is' : 's are'} still being read: ${pending === 1 ? 'its' : 'their'} print and language may change`} disabled={!pending} withinPortal>
-                    <Button size="xs" onClick={() => void askExport()} loading={findingCards} disabled={!items.length}>
-                      Add {items.length} card{items.length === 1 ? '' : 's'} to {site.label}…
+                    <Button size="xs" onClick={() => setChoosing(true)} disabled={!items.length}>
+                      Add {chosenCount} card{chosenCount === 1 ? '' : 's'} to {site.label}…
                     </Button>
                   </Tooltip>
                 )}
@@ -1053,16 +1072,31 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
           onPick={(p, finish) => editCard(shown.id, pickingCard.n, (c) => ({ ...c, edit: { ...c.edit, print: p, finish } }))}
         />
       )}
+      <ScanExportChoice
+        opened={choosing}
+        photos={photos ?? []}
+        checking={checkable}
+        excluded={excluded}
+        onExclude={setExcluded}
+        siteLabel={site.label}
+        busy={findingCards}
+        onNext={(keys) => void startExport(keys)}
+        onReview={() => {
+          setChoosing(false);
+          nextToReview();
+        }}
+        onClose={() => setChoosing(false)}
+      />
       <ExportDialog
         opened={exporting}
         onClose={() => setExporting(false)}
         site={site}
         // Closed, it gets none: it would plan the export again on each change of the scan.
-        items={exporting ? items : NO_ITEMS}
+        items={exportItems}
         sourceAccountKey={null}
-        source={`Scanner (${photos?.length ?? 0} photo${photos?.length === 1 ? '' : 's'})`}
+        source={`Scanner (${exportPhotos} photo${exportPhotos === 1 ? '' : 's'})`}
         onStarted={() => {
-          void markSessionSent(items.map((i) => i.key)).then((changed) => changed.forEach(show));
+          void markSessionSent(exportItems.map((i) => i.key)).then((changed) => changed.forEach(show));
         }}
       />
       <RecentExportsModal
@@ -1075,46 +1109,6 @@ function ScanSession({ visible = true, onIdleAway }: ScanPageProps) {
         onClose={() => setPickingExport(false)}
       />
       <ExportProgressModal opId={viewedExport} onClose={() => setViewedExport(null)} />
-      <Modal opened={confirmExport} onClose={() => setConfirmExport(false)} title={`Add the cards to ${site.label} now?`} centered>
-        <Stack>
-          {pending > 0 && (
-            <Text size="sm">
-              {plural(pending, 'card')} {pending === 1 ? 'is' : 'are'} still being read: {pending === 1 ? 'its' : 'their'} print and language may still change. Added now, {pending === 1 ? 'it goes' : 'they go'} as {pending === 1 ? 'it is' : 'they are'}.
-            </Text>
-          )}
-          {toReview.length > 0 && (
-            <Text size="sm">
-              {plural(toReview.length, 'card')}
-              {reviewPhotos > 1 ? ` in ${reviewPhotos} photos` : ''} {toReview.length === 1 ? 'needs' : 'need'} a look (orange or red): the card or its print may be wrong.
-            </Text>
-          )}
-          <Group justify="flex-end">
-            {toReview.length > 0 ? (
-              <Button
-                variant="default"
-                onClick={() => {
-                  setConfirmExport(false);
-                  nextToReview();
-                }}
-              >
-                Review first
-              </Button>
-            ) : (
-              <Button variant="default" onClick={() => setConfirmExport(false)}>
-                Wait
-              </Button>
-            )}
-            <Button
-              onClick={() => {
-                setConfirmExport(false);
-                setExporting(true);
-              }}
-            >
-              Add anyway
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
       <Modal opened={confirmClear} onClose={() => setConfirmClear(false)} title="Clear the scan?" centered>
         <Stack>
           <Text size="sm">

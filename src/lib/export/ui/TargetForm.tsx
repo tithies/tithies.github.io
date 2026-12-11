@@ -207,7 +207,7 @@ function FolderChoice({ p }: { p: TargetFormProps }) {
   );
 }
 
-/** A deck target: a new deck (name, visibility, folder), or an existing one (the cards are added to its mainboard). */
+/** A deck target: a new deck (name, visibility, folder), or an existing one (the cards are added to its mainboard, or their boards). */
 function DeckChoice({ p }: { p: TargetFormProps }) {
   const { draft: d, folders, decks } = p;
   return (
@@ -255,7 +255,8 @@ function DeckChoice({ p }: { p: TargetFormProps }) {
         </>
       )}
       <Text size="xs" c="dimmed">
-        The cards are added to the mainboard, each as its exact print and finish; an existing deck keeps its cards. A deck holds at most{' '}
+        The cards are added to the mainboard (or the board picked for them in “Deck boards” below), each as its exact print and finish; an existing deck keeps its
+        cards. A deck holds at most{' '}
         {p.maxDeckCards.toLocaleString('en-CA')} cards: a bigger export is refused (a deck folder can split it into several decks).
       </Text>
     </Stack>

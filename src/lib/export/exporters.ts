@@ -10,15 +10,23 @@ export interface DeckHandle {
   version: number;
 }
 
-/** The writes of deck exports (into a deck's mainboard). */
+/** The writes of deck exports (into a deck's mainboard, or the board each card is given). */
 export interface SiteDeckExporter {
   createFolder(path: string): SiteMutation;
-  /** A new deck with `items` (only those the import text can add: see limits.deck.oneByOne), in the folder when given. */
-  createDeck(name: string, visibility: BinderVisibility, folderId: string | null, items: ExportItem[]): SiteMutation;
+  /**
+   * A new deck with `items` (only those the import text can add: plan.ts addedById), in the folder when given; in
+   * `format` when given (a deck with commanders: limits.deck.commanderFormat).
+   */
+  createDeck(name: string, visibility: BinderVisibility, folderId: string | null, items: ExportItem[], format?: string): SiteMutation;
   /** Adds `items` to the deck's mainboard by import text (its cards stay). */
   importIntoDeck(deck: DeckHandle, items: ExportItem[]): SiteMutation;
-  /** One item, by its card id (an item limits.deck.oneByOne picks). */
+  /** One item, by its card id, into its board (an item addedById picks: another language, or another board). */
   addToDeck(deck: DeckHandle, item: ExportItem): SiteMutation;
+  /**
+   * The site's card id for a print (its Scryfall id), or null when the site has none; throws when the site can't be
+   * reached. Asked from the dashboard, before the preview, for the cards put in another board that don't have it.
+   */
+  cardIdOf?(scryfallId: string): Promise<string | null>;
 }
 
 /** The writes an export makes on one site. */

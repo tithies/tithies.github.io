@@ -380,6 +380,12 @@ describe('Moxfield deck writes', () => {
       headers: { 'x-public-deck-id': 'pubDeck', 'x-deck-version': '8' },
       json: { cardId: 'Yl7l6', quantity: 3, finish: 'foil', usePrefPrinting: false },
     });
+    // Another board: in the URL, as Moxfield's own ADD_CARD_TO_BOARD.
+    expect(buildMoxMutation({ site: 'moxfield', op: 'addDeckCard', deckId: 'dk1', publicId: 'pubDeck', version: 8, cardId: 'Yl7l6', quantity: 1, finish: 'nonFoil', board: 'commanders' })).toMatchObject({
+      url: 'https://api2.moxfield.com/v2/decks/dk1/cards/commanders',
+    });
+    // A deck with commanders is made a Commander deck.
+    expect(buildMoxMutation({ site: 'moxfield', op: 'createDeck', name: 'Atraxa', visibility: 'private', importText: '', format: 'commander' })).toMatchObject({ json: { format: 'commander' } });
     // The change log shows the headers too.
     expect(describeMoxMutation(IMPORT_DECK)).toMatchObject({ headers: { 'x-deck-version': '7' } });
   });
@@ -425,6 +431,10 @@ describe('Moxfield deck writes', () => {
       { ...IMPORT_DECK, deckId: 'a/b' },
       { site: 'moxfield', op: 'addDeckCard', deckId: 'dk1', publicId: 'p', version: 1, cardId: 'c', quantity: 100, finish: 'foil' },
       { site: 'moxfield', op: 'addDeckCard', deckId: 'dk1', publicId: 'p', version: 1, cardId: 'c', quantity: 1, finish: 'gold' },
+      // Only the boards and formats an export writes.
+      { site: 'moxfield', op: 'addDeckCard', deckId: 'dk1', publicId: 'p', version: 1, cardId: 'c', quantity: 1, finish: 'foil', board: '../tags' },
+      { site: 'moxfield', op: 'addDeckCard', deckId: 'dk1', publicId: 'p', version: 1, cardId: 'c', quantity: 1, finish: 'foil', board: 'tokens' },
+      { site: 'moxfield', op: 'createDeck', name: 'xy', visibility: 'private', importText: '', format: 'modern' },
     ];
     for (const b of bad) expect(buildMoxMutation(b)).toBeNull();
   });

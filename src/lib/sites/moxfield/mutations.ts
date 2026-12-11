@@ -22,6 +22,13 @@ export const MAX_ADD_QUANTITY = 10_000;
 
 /** Most copies of a card added to a deck in one addDeckCard (Moxfield's own "add card" caps it at 99). */
 export const MAX_DECK_ADD_QUANTITY = 99;
+/**
+ * The deck boards an export can add a card to by its card id: Moxfield's own ADD_CARD_TO_BOARD puts the board in its
+ * URL (`/v2/decks/{id}/cards/{board}`, the board keys of its deck JSON; read from its web app 2026-12-11).
+ */
+export const DECK_EXPORT_BOARDS = ['commanders', 'mainboard', 'sideboard', 'maybeboard'] as const;
+/** The formats an export makes a new deck in: none, or Commander for a deck with commanders (Moxfield's format ids). */
+export const DECK_EXPORT_FORMATS = ['none', 'commander'] as const;
 /** Largest deck import text sent in one request (characters; a deck shows at most 1,000 cards). */
 export const MAX_DECK_TEXT = 200_000;
 /** A deck name's length, as Moxfield takes it ("Name must be between 2 and 100 characters.", HTTP 400, verified 2026-11-24). */
@@ -160,12 +167,13 @@ export function buildMoxMutation(raw: unknown): BuiltMutation | null {
       if (!validDeckName(name) || !VISIBILITIES.includes(m.visibility as BinderVisibility)) return null;
       if (typeof m.importText !== 'string' || m.importText.length > MAX_DECK_TEXT) return null;
       if (m.folderId !== undefined && !isId(m.folderId)) return null;
+      if (m.format !== undefined && !(DECK_EXPORT_FORMATS as readonly unknown[]).includes(m.format)) return null;
       return {
         method: 'POST',
         url: `${MOX_API_ORIGIN}/v3/decks`,
         json: {
           name,
-          format: 'none',
+          format: m.format ?? 'none',
           visibility: m.visibility,
           importText: m.importText,
           pricingProvider: 'tcgplayer',
@@ -187,13 +195,15 @@ export function buildMoxMutation(raw: unknown): BuiltMutation | null {
       };
     }
     case 'addDeckCard': {
-      // Moxfield's own ADD_CARD_TO_BOARD (2026-11-24), into the mainboard.
+      // Moxfield's own ADD_CARD_TO_BOARD (2026-11-24), into the mainboard or the board asked for.
       const q = m.quantity;
+      const board = m.board ?? 'mainboard';
       if (!isId(m.deckId) || !isId(m.publicId) || !isVersion(m.version) || !isId(m.cardId)) return null;
       if (!Number.isInteger(q) || (q as number) < 1 || (q as number) > MAX_DECK_ADD_QUANTITY || !FINISHES.has(m.finish as string)) return null;
+      if (!(DECK_EXPORT_BOARDS as readonly unknown[]).includes(board)) return null;
       return {
         method: 'POST',
-        url: `${MOX_API_ORIGIN}/v2/decks/${m.deckId}/cards/mainboard`,
+        url: `${MOX_API_ORIGIN}/v2/decks/${m.deckId}/cards/${board}`,
         headers: deckHeaders(m.publicId, m.version),
         json: { cardId: m.cardId, quantity: q, finish: m.finish, usePrefPrinting: false },
       };

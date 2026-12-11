@@ -6,7 +6,8 @@ import type { SiteMutation } from '@/lib/sites/types';
 import { MOX_LANGUAGE_NAMES, toMoxCsv } from './csv';
 import { isEnglish, langOf } from '@/lib/cards/languages';
 import { MOX_ENGLISH_ID, MOX_LANGUAGES } from './languages';
-import { MAX_BULK_REMOVE, MAX_DECK_ADD_QUANTITY, MAX_DECK_NAME, MIN_DECK_NAME, newFolderProblem } from './mutations';
+import { moxfieldCardFor } from './cards';
+import { DECK_EXPORT_BOARDS, MAX_BULK_REMOVE, MAX_DECK_ADD_QUANTITY, MAX_DECK_NAME, MIN_DECK_NAME, newFolderProblem } from './mutations';
 
 /** Rows per CSV import (kept small: one failed import loses little). */
 export const IMPORT_ROWS = 500;
@@ -38,7 +39,17 @@ const chunk = <T>(list: readonly T[], size: number): T[][] => {
  * the Language column says (verified 2026-11-18: a French IKO #2 Farfinder came in as the English
  * print with Language French). A print in another language is added by its card id instead.
  */
-export const addsOneByOne = (i: ExportItem): boolean => !isEnglish(i.printLang) && /^[A-Za-z0-9_-]{1,64}$/.test(i.cardId);
+export const addsOneByOne = (i: ExportItem): boolean => !isEnglish(i.printLang) && hasCardId(i);
+
+/** The item has Moxfield's card id (what adds that very print, one card at a time). */
+export const hasCardId = (i: ExportItem): boolean => /^[A-Za-z0-9_-]{1,64}$/.test(i.cardId);
+
+/**
+ * Moxfield's deck formats with a Commanders board (its formats' `usesCommander`, read from its web app 2026-12-11; the
+ * ids whose names were certain), and the one a new deck with commanders is made in.
+ */
+export const COMMANDER_FORMATS = ['commander', 'commanderPrecons', 'pauperEdh', 'oathbreaker', 'centurion', 'conquest', 'leviathan', 'pendragon', 'tinyLeaders', 'duelCommanderRussian'];
+export const COMMANDER_FORMAT = 'commander';
 
 const languageId = (lang: string) => MOX_LANGUAGES.find((l) => l.code === lang)?.id ?? MOX_ENGLISH_ID;
 
@@ -56,20 +67,36 @@ export const moxfieldExporter: SiteExporter = {
       oneByOne: addsOneByOne,
       newFolder: newFolderProblem,
       nameLength: { min: MIN_DECK_NAME, max: MAX_DECK_NAME },
+      boards: DECK_EXPORT_BOARDS.filter((b) => b !== 'mainboard'),
+      hasCardId,
+      commanderFormats: COMMANDER_FORMATS,
+      commanderFormat: COMMANDER_FORMAT,
     },
   },
   decks: {
     createFolder: (path) => ({ site: 'moxfield', op: 'createDeckFolder', name: path.trim() }),
-    createDeck: (name, visibility, folderId, items) => ({
+    createDeck: (name, visibility, folderId, items, format) => ({
       site: 'moxfield',
       op: 'createDeck',
       name: name.trim(),
       visibility,
       importText: deckText(items),
       ...(folderId ? { folderId } : {}),
+      ...(format && format !== 'none' ? { format } : {}),
     }),
     importIntoDeck: (deck, items) => ({ site: 'moxfield', op: 'importDeck', deckId: deck.id, publicId: deck.publicId, version: deck.version, importText: deckText(items) }),
-    addToDeck: (deck, i) => ({ site: 'moxfield', op: 'addDeckCard', deckId: deck.id, publicId: deck.publicId, version: deck.version, cardId: i.cardId, quantity: i.qty, finish: i.finish }),
+    addToDeck: (deck, i) => ({
+      site: 'moxfield',
+      op: 'addDeckCard',
+      deckId: deck.id,
+      publicId: deck.publicId,
+      version: deck.version,
+      cardId: i.cardId,
+      quantity: i.qty,
+      finish: i.finish,
+      ...(i.board && i.board !== 'mainboard' ? { board: i.board } : {}),
+    }),
+    cardIdOf: (scryfallId) => moxfieldCardFor(scryfallId),
   },
   createBinder: (name, visibility) => ({ site: 'moxfield', op: 'createBinder', name: name.trim(), visibility }),
   removeEntries: (ids) => chunk(ids, MAX_BULK_REMOVE).map((entryIds) => ({ site: 'moxfield', op: 'bulkRemove', entryIds })),

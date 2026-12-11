@@ -363,6 +363,18 @@ export function nameDoubt(c: StoredCard, max = 6): { level: 'review' | 'unknown'
   return { level, others };
 }
 
+/**
+ * "That's right": the user says the card is what it's shown as. Its print and finish become theirs (it turns blue,
+ * like a card they corrected) without opening the picker. A card with no print to keep stays as it is.
+ */
+export function confirmPick(c: StoredCard): StoredCard {
+  const print = chosenPrint(c);
+  return print ? { ...c, edit: { ...c.edit, print, finish: cardFinish(c) } } : c;
+}
+
+/** "That's right" is offered on a card to review or not recognized (orange or red) that has a print to keep. */
+export const canConfirm = (c: StoredCard, status: CardStatus): boolean => (status === 'review' || status === 'unknown') && !!chosenPrint(c);
+
 /** The session's cards to export: those not sent yet, one item each (key photo id:number). */
 export function toExportItems(photos: readonly StoredPhoto[]): ExportItem[] {
   const out: ExportItem[] = [];

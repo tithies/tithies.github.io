@@ -9,7 +9,7 @@ import { copyKey } from '@/lib/cards/prints';
 import { langOf } from '@/lib/cards/languages';
 import type { CollectionEntry } from '@/lib/cards/types';
 import type { DeckCard } from '@/lib/decks/types';
-import { deckKey, MAINBOARD } from './plan';
+import { boardOf, deckKey, MAINBOARD } from './plan';
 import type { DeckPlan, ExportPlan, ExportVerification, VerifyDiff } from './types';
 
 interface Slot {
@@ -151,8 +151,8 @@ function deckTally(cards: readonly DeckCard[]) {
 }
 
 /**
- * After a deck export: each deck's mainboard must be what it was (nothing for a new deck) plus its
- * cards, print by print; its other boards must be unchanged.
+ * After a deck export: each board the export adds to (the mainboard, and those its cards were given) must be what it
+ * was (nothing for a new deck) plus its cards, print by print; its other boards must be unchanged.
  */
 export function verifyDecks(decks: readonly DeckCheck[], now = Date.now()): ExportVerification {
   const short: VerifyDiff[] = [];
@@ -166,13 +166,16 @@ export function verifyDecks(decks: readonly DeckCheck[], now = Date.now()): Expo
     const expected = new Map<string, Slot & { board: string }>();
     for (const [k, s] of b) expected.set(k, { ...s });
     const cartKeys = new Set<string>();
+    /** The boards the export adds to: the mainboard, and those its cards were given. */
+    const touched = new Set([MAINBOARD, ...d.plan.items.map(boardOf)]);
     for (const i of d.plan.items) {
       const printLang = i.lang ?? 'en';
-      const key = `${MAINBOARD}|${deckKey(i.set, i.cn, i.finish, printLang)}`;
+      const board = boardOf(i);
+      const key = `${board}|${deckKey(i.set, i.cn, i.finish, printLang)}`;
       cartKeys.add(key);
       const s = expected.get(key);
       if (s) s.qty += i.qty;
-      else expected.set(key, { key, board: MAINBOARD, name: i.name, set: i.set, cn: i.cn, finish: i.finish, lang: printLang, printLang, qty: i.qty });
+      else expected.set(key, { key, board, name: i.name, set: i.set, cn: i.cn, finish: i.finish, lang: printLang, printLang, qty: i.qty });
     }
     const diff = (s: Slot & { board: string }, exp: number, found: number): VerifyDiff => ({
       key: s.key,
@@ -185,7 +188,8 @@ export function verifyDecks(decks: readonly DeckCheck[], now = Date.now()): Expo
       expected: exp,
       found,
       deck: d.name,
-      ...(s.board !== MAINBOARD ? { outside: true, board: s.board } : {}),
+      ...(s.board !== MAINBOARD ? { board: s.board } : {}),
+      ...(!touched.has(s.board) ? { outside: true } : {}),
     });
     for (const key of new Set([...expected.keys(), ...a.keys()])) {
       const exp = expected.get(key)?.qty ?? 0;
@@ -197,8 +201,8 @@ export function verifyDecks(decks: readonly DeckCheck[], now = Date.now()): Expo
       if (exp === found) continue;
       const s = (expected.get(key) ?? a.get(key))!;
       if (cartKeys.has(key)) (found < exp ? short : extra).push(diff(s, exp, found));
-      // In the mainboard but not in the export: a card added as another print (extra), or one that was there and changed.
-      else if (s.board === MAINBOARD && !b.has(key) && found > exp) extra.push(diff(s, exp, found));
+      // In a board the export adds to, but not in it: a card added as another print (extra), or one that was there and changed.
+      else if (touched.has(s.board) && !b.has(key) && found > exp) extra.push(diff(s, exp, found));
       else otherChanged.push(diff(s, exp, found));
     }
   }

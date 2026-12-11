@@ -24,8 +24,20 @@ import {
 
 /** Most decks one deck folder export makes or adds to. */
 export const MAX_FOLDER_DECKS = 100;
-/** The board deck exports write into. */
+/** The board deck exports write into, unless a card is given another (ExportItem.board). */
 export const MAINBOARD = 'mainboard';
+/** The board of commanders: only a commander deck has it. */
+export const COMMANDERS = 'commanders';
+/** The board an item goes in, in a deck. */
+export const boardOf = (i: Pick<ExportItem, 'board'>): string => i.board || MAINBOARD;
+/** A board as the steps say it: "mainboard", "sideboard", "commanders board", "signature spells board". */
+export const boardWord = (board: string): string => {
+  const words = board.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  return words.endsWith('board') ? words : `${words} board`;
+};
+/** The boards in a deck's order (the others after, by name). */
+const BOARD_ORDER = ['commanders', 'companions', 'signatureSpells', 'mainboard', 'sideboard', 'maybeboard'];
+const boardRank = (b: string) => (BOARD_ORDER.includes(b) ? BOARD_ORDER.indexOf(b) : BOARD_ORDER.length);
 
 /** Most rows in one import, and most entries removed in one request (the site's limits, see its exporter). */
 export interface PlanLimits {
@@ -46,6 +58,15 @@ export interface PlanLimits {
     maxAddQty: number;
     importLines: number;
     oneByOne: (item: ExportItem) => boolean;
+    /**
+     * The boards a card can be put in besides the mainboard (the import text fills only the mainboard: a card for
+     * another board is added on its own, by its card id, which `hasCardId` says it has). None: the mainboard only.
+     */
+    boards?: readonly string[];
+    hasCardId?: (item: ExportItem) => boolean;
+    /** The deck formats that have a Commanders board, and the one a new deck with commanders is made in. */
+    commanderFormats?: readonly string[];
+    commanderFormat?: string;
     /** Why the site wouldn't take a new folder `name` in `parent` (a full "/"-separated path; null: at the top), or null when it would. */
     newFolder?: (parent: string | null, name: string) => string | null;
     /** Shortest and longest deck name the site takes. */
@@ -100,12 +121,21 @@ export function stateCovers(state: TargetState, read: TargetRead): boolean {
   return r.kind === 'collection';
 }
 
-/** Merges items of the same print in the same language (set + collector number + finish + language, whatever their list key), drops empty ones. */
-export function mergeItems(items: readonly ExportItem[]): ExportItem[] {
+/** An item's key once merged: its print and language, and its board when it isn't the mainboard (`boards`). */
+export const mergedKey = (i: ExportItem, boards = false) => `${copyKey(i.set, i.cn, i.finish, i.lang)}${boards && boardOf(i) !== MAINBOARD ? `|${boardOf(i)}` : ''}`;
+
+/**
+ * Merges items of the same print in the same language (set + collector number + finish + language, whatever their list
+ * key), drops empty ones. `boards` (deck targets, and the batch every target plans from): copies for different deck
+ * boards stay apart; else the boards are dropped (binders and the collection have none).
+ */
+export function mergeItems(items: readonly ExportItem[], opts: { boards?: boolean } = {}): ExportItem[] {
   const by = new Map<string, ExportItem>();
-  for (const i of items) {
-    if (!(i.qty > 0)) continue;
-    const key = copyKey(i.set, i.cn, i.finish, i.lang);
+  for (const raw of items) {
+    if (!(raw.qty > 0)) continue;
+    const { board, ...rest } = raw;
+    const i: ExportItem = opts.boards && board && board !== MAINBOARD ? { ...rest, board } : rest;
+    const key = mergedKey(i, opts.boards);
     const prev = by.get(key);
     by.set(key, prev ? { ...prev, qty: prev.qty + i.qty } : { ...i, key });
   }
@@ -311,24 +341,52 @@ const listedSize = (d: DeckSummary) => d.mainboardCount + d.sideboardCount + d.m
 const contentSize = (c: DeckContent) => c.cards.reduce((s, x) => s + x.qty, 0);
 
 /**
+ * A deck item is added on its own, by its card id: a print the import text would take as the English one
+ * (`oneByOne`), or a card for another board than the mainboard (the import text fills the mainboard only).
+ */
+export const addedById = (i: ExportItem, oneByOne: (i: ExportItem) => boolean) => boardOf(i) !== MAINBOARD || oneByOne(i);
+
+/**
  * The print language a card arrives in, in a deck: its own for an item added by card id, else the
  * English print (the import text has no language).
  */
-export const deckPrintLang = (i: ExportItem, oneByOne: (i: ExportItem) => boolean) => (oneByOne(i) ? langOf({ lang: i.printLang }) : 'en');
+export const deckPrintLang = (i: ExportItem, oneByOne: (i: ExportItem) => boolean) => (addedById(i, oneByOne) ? langOf({ lang: i.printLang }) : 'en');
 /** A deck print: set|cn|finish|print language (a deck has no Language field). */
 export const deckKey = (set: string, cn: string, finish: string, printLang: string) => `${set.toLowerCase()}|${cn}|${finish}|${printLang}`;
 
-/** Items merged by the print they become in a deck (two Language fields of one print are one deck card). */
+/** Items merged by the print they become in a deck, board by board (two Language fields of one print are one deck card). */
 export function mergeForDeck(items: readonly ExportItem[], oneByOne: (i: ExportItem) => boolean): ExportItem[] {
   const by = new Map<string, ExportItem>();
   for (const i of items) {
     if (!(i.qty > 0)) continue;
     const lang = deckPrintLang(i, oneByOne);
-    const key = deckKey(i.set, i.cn, i.finish, lang);
+    const board = boardOf(i);
+    const key = `${deckKey(i.set, i.cn, i.finish, lang)}${board !== MAINBOARD ? `|${board}` : ''}`;
     const prev = by.get(key);
     by.set(key, prev ? { ...prev, qty: prev.qty + i.qty } : { ...i, key, lang });
   }
   return [...by.values()].sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+}
+
+/** Copies per board, in a deck's order (commanders, mainboard, sideboard, maybeboard…); the mainboard alone when empty. */
+export function boardCopies(items: readonly ExportItem[]): [board: string, copies: number][] {
+  const by = new Map<string, number>([[MAINBOARD, 0]]);
+  for (const i of items) by.set(boardOf(i), (by.get(boardOf(i)) ?? 0) + i.qty);
+  return [...by.entries()].filter(([b, c]) => c > 0 || (b === MAINBOARD && by.size === 1)).sort(([a], [b]) => boardRank(a) - boardRank(b) || a.localeCompare(b));
+}
+
+/** "2 in its mainboard and 1 in its sideboard". */
+const boardList = (items: readonly ExportItem[]) => {
+  const parts = boardCopies(items).map(([b, c]) => `${n(c)} in its ${boardWord(b)}`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : (parts[0] ?? '');
+};
+
+/** "3 copies in its mainboard", "3 copies: 2 in its mainboard and 1 in its sideboard". */
+function inBoards(items: readonly ExportItem[]): string {
+  const by = boardCopies(items);
+  const all = items.reduce((s, i) => s + i.qty, 0);
+  if (by.length === 1) return `${plural(all, 'copy', 'copies')} in its ${boardWord(by[0][0])}`;
+  return `${plural(all, 'copy', 'copies')}: ${boardList(items)}`;
 }
 
 /**
@@ -337,7 +395,7 @@ export function mergeForDeck(items: readonly ExportItem[], oneByOne: (i: ExportI
  * than the site shows refuses the export.
  */
 function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], state: TargetState, ctx: PlanContext): ExportPlan {
-  const items = mergeItems(rawItems);
+  const items = mergeItems(rawItems, { boards: true });
   const add = { prints: items.length, copies: copies(items) };
   const warnings: PlanWarning[] = [];
   const steps: string[] = [];
@@ -345,6 +403,7 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
   const lim = ctx.limits.deck;
   let blocked: string | undefined = !lim ? "Tithies can't export to decks on this site." : stateCovers(state, previewRead(target)) ? undefined : `Read ${who}'s decks first.`;
   const oneByOne = lim?.oneByOne ?? (() => false);
+  const byId = (i: ExportItem) => addedById(i, oneByOne);
   const maxCards = lim?.maxCards ?? Number.POSITIVE_INFINITY;
   const maxAdd = lim?.maxAddQty ?? Number.POSITIVE_INFINITY;
   const decks = state.decks ?? [];
@@ -446,7 +505,17 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
   const len = lim?.nameLength;
   const badName = isFolder && len ? groups.find((g) => g.name.trim().length < len.min || g.name.trim().length > len.max) : undefined;
   if (badName) blocked ??= `The deck “${badName.name}” would have a name of ${badName.name.trim().length} characters: a deck name has ${len!.min} to ${len!.max}. Split that group another way, or change its name format.`;
+  // Cards for another board: a board the site takes, each added by its card id (looked up before the preview).
+  const boards = new Set([MAINBOARD, ...(lim?.boards ?? [])]);
+  const badBoard = items.find((i) => !boards.has(boardOf(i)));
+  if (badBoard) blocked ??= `${badBoard.name} is set to go in the ${boardWord(boardOf(badBoard))}: Tithies can't add cards to that board on this site.`;
+  const noId = items.filter((i) => boardOf(i) !== MAINBOARD && !lim?.hasCardId?.(i));
+  if (noId.length) {
+    const names = noId.slice(0, 3).map((i) => `${i.name} (${i.set.toUpperCase()} #${i.cn})`).join(', ');
+    blocked ??= `Tithies couldn't find the site's card for ${names}${noId.length > 3 ? ` and ${n(noId.length - 3)} more` : ''}, so ${noId.length === 1 ? 'it' : 'they'} can only go in the mainboard: put ${noId.length === 1 ? 'it' : 'them'} back there.`;
+  }
 
+  const commanderFormats = new Set(lim?.commanderFormats ?? []);
   const deckPlans: DeckPlan[] = groups.map((g) => {
     const dItems = mergeForDeck(g.items, oneByOne);
     const c = copies(dItems);
@@ -456,12 +525,23 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
     let over: string | undefined;
     if (content?.tooBig) over = `“${g.name}” already has more cards than a deck shows (over ${n(maxCards)}): Tithies couldn't check it.`;
     else if (after > maxCards) over = `“${g.name}” would have ${n(after)} cards${g.existing ? ` (${n(now)} now)` : ''}: a deck shows at most ${n(maxCards)}.`;
-    const big = dItems.find((i) => oneByOne(i) && i.qty > maxAdd);
-    if (!over && big) over = `“${g.name}”: ${big.name} has ${n(big.qty)} copies in another language than English, and Tithies adds at most ${n(maxAdd)} of those at once.`;
+    const big = dItems.find((i) => byId(i) && i.qty > maxAdd);
+    if (!over && big) {
+      const why = boardOf(big) !== MAINBOARD ? `for its ${boardWord(boardOf(big))}` : 'in another language than English';
+      over = `“${g.name}”: ${big.name} has ${n(big.qty)} copies ${why}, and Tithies adds at most ${n(maxAdd)} of those at once.`;
+    }
+    // Commanders: a new deck that gets some is made a commander deck; an existing one must be one (a deck of another
+    // format has no Commanders board: none of the user's 142 decks of no format had a commander, 2026-12-11).
+    const commanders = dItems.some((i) => boardOf(i) === COMMANDERS);
+    const format = commanders && !g.existing && lim?.commanderFormat ? lim.commanderFormat : undefined;
+    if (!over && commanders && g.existing && !commanderFormats.has(g.existing.format) && !g.existing.commanders.length) {
+      over = `“${g.name}” isn't a commander deck (its format: ${g.existing.format || 'none'}), so it has no Commanders board.`;
+    }
     return {
       name: g.name,
       ...(g.folder ? { folder: g.folder } : {}),
       existing: g.existing ? { id: g.existing.id, publicId: g.existing.publicId } : null,
+      ...(format ? { format } : {}),
       items: dItems,
       copies: c,
       before: now,
@@ -471,7 +551,11 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
   });
   const overs = deckPlans.filter((d) => d.over);
   if (overs.length) {
-    const hint = isFolder ? 'Split them into more groups, or take cards out of the export.' : 'Take cards out of the export, or export to a deck folder split into several decks.';
+    const hint = overs.some((d) => d.over!.includes('Commanders board'))
+      ? 'Put the commanders in another board, or pick a commander deck.'
+      : isFolder
+        ? 'Split them into more groups, or take cards out of the export.'
+        : 'Take cards out of the export, or export to a deck folder split into several decks.';
     blocked ??= `${overs.length === 1 ? overs[0].over : `${overs.length} decks are too big: ${overs.slice(0, 3).map((d) => d.over).join(' ')}${overs.length > 3 ? ' …' : ''}`} ${hint}`;
   }
   if (!items.length) blocked ??= 'Nothing to export.';
@@ -486,23 +570,27 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
     steps.push(`Create ${plural(made.length, 'folder')} inside “${folder?.path ?? ''}”: ${made.slice(0, 3).map((f) => `“${f.path.slice((folder?.path.length ?? -1) + 1)}”`).join(', ')}… (see Decks below)`);
   }
   const where = subfolders.length ? 'its folder' : 'the folder';
+  const onlyMain = items.every((i) => boardOf(i) === MAINBOARD);
+  const kind = (d: DeckPlan) => (d.format ? `${visibility}commander deck` : `${visibility}deck`);
   if (deckPlans.length <= 6) {
     for (const d of deckPlans) {
       const at = d.folder ?? folder?.path;
-      if (!d.existing) steps.push(`Create the ${visibility}deck “${d.name}”${at ? ` in the folder “${at}”` : ''}, with ${what(d)} in its mainboard`);
-      else steps.push(`Add ${what(d)} to the mainboard of “${d.name}”${isFolder ? ` (already in ${where})` : ''} (its cards stay)`);
+      if (!d.existing) steps.push(`Create the ${kind(d)} “${d.name}”${at ? ` in the folder “${at}”` : ''}, with ${inBoards(d.items)}`);
+      else if (boardCopies(d.items).length === 1) steps.push(`Add ${what(d)} to the ${boardWord(boardOf(d.items[0] ?? {}))} of “${d.name}”${isFolder ? ` (already in ${where})` : ''} (its cards stay)`);
+      else steps.push(`Add ${what(d)} to “${d.name}”${isFolder ? ` (already in ${where})` : ''}, ${boardList(d.items)} (its cards stay)`);
     }
   } else {
     if (created.length) steps.push(`Create ${plural(created.length, `${visibility}deck`)} in the folder${subfolders.length ? 's' : ''}, ${plural(copies(created.flatMap((d) => d.items)), 'copy', 'copies')} in all (see Decks below)`);
-    if (into.length) steps.push(`Add ${plural(copies(into.flatMap((d) => d.items)), 'copy', 'copies')} to the mainboard of the ${plural(into.length, 'deck')} already in ${where} with the same name`);
+    if (into.length) steps.push(`Add ${plural(copies(into.flatMap((d) => d.items)), 'copy', 'copies')} to the ${onlyMain ? 'mainboard' : 'boards'} of the ${plural(into.length, 'deck')} already in ${where} with the same name`);
   }
-  const single = deckPlans.reduce((s, d) => s + copies(d.items.filter(oneByOne)), 0);
+  const single = deckPlans.reduce((s, d) => s + copies(d.items.filter((i) => boardOf(i) === MAINBOARD && oneByOne(i))), 0);
+  const elsewhere = deckPlans.reduce((s, d) => s + copies(d.items.filter((i) => boardOf(i) !== MAINBOARD)), 0);
   const otherLanguage = items.some((i) => langOf(i) !== deckPrintLang(i, oneByOne));
   if (items.length) {
     steps.push(
       `Each card goes in as its exact print and finish${single ? `; the ${plural(single, 'copy', 'copies')} in another language than English one by one, to keep their exact print` : ''}${
-        otherLanguage ? '. A deck has no Language field: a copy whose Language differs from its print goes in as its print' : ''
-      }`,
+        elsewhere ? `; the ${plural(elsewhere, 'copy', 'copies')} for other boards than the mainboard one by one` : ''
+      }${otherLanguage ? '. A deck has no Language field: a copy whose Language differs from its print goes in as its print' : ''}`,
     );
   }
   steps.push(deckPlans.length > 1 ? 'Read each deck again and check every copy' : 'Read the deck again and check every copy');
@@ -518,8 +606,8 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
   let writes = (folder?.create ? 1 : 0) + made.length;
   let versionReads = 0;
   for (const d of deckPlans) {
-    const text = chunks(d.items.filter((i) => !oneByOne(i)).length, lim?.importLines ?? 1000);
-    const one = d.items.filter(oneByOne).length;
+    const text = chunks(d.items.filter((i) => !byId(i)).length, lim?.importLines ?? 1000);
+    const one = d.items.filter(byId).length;
     const w = d.existing ? text + one : 1 + Math.max(0, text - 1) + one;
     writes += w;
     // A new deck's next change needs its id and version: read once, in case its creation didn't say.

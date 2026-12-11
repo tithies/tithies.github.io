@@ -1,5 +1,5 @@
 import type { CardMatch, MethodResult } from '@/features/scanner/pipeline';
-import { cardFinish, cardLang, cardStatus, chosenPrint, defaultFinish, doubtTwins, finishDoubt, searchLead, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, reviewWhy, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
+import { canConfirm, cardFinish, cardLang, cardStatus, chosenPrint, confirmPick, defaultFinish, doubtTwins, finishDoubt, searchLead, finishesOf, langPrintOf, langPrintWanted, moxfieldIdsToFind, nameDoubt, pickerPrints, printDoubt, reviewWhy, sameArtPrints, shownPrint, toExportItems, withLangPrint } from '@/features/scanner/scan-export';
 import { scanCounts } from '@/features/scanner/scan-progress';
 import { CHECK_NO_SEEN, CHECK_NO_YEARS, CHECK_VERSION, checkVersion, needsCheck, needsRefind, nextJob, REFIND_DROP, setMarksRecheck, shouldYield, takesNewOutline } from '@/features/scanner/scan-queue';
 import type { MarksRead } from '@/features/scanner/protocol';
@@ -355,6 +355,25 @@ describe('scanned cards as a list', () => {
     // A finish the chosen print doesn't exist in falls back to its default.
     expect(cardFinish(card(1, { edit: { finish: 'etched' } }))).toBe('nonFoil');
     expect(cardFinish(card(1, { edit: { finish: 'foil' } }))).toBe('foil');
+  });
+
+  it('“That’s right” keeps the card and print shown, its finish too: the card turns blue', () => {
+    // To review: the print of the check (TDC #216) is kept, with the finish its marks give.
+    const c = card(1, { check: { print: { pick: 1, how: 'unsure' }, ms: 1, times: {} } });
+    expect(cardStatus(c)).toBe('review');
+    expect(canConfirm(c, cardStatus(c))).toBe(true);
+    const kept = confirmPick(c);
+    expect(kept.edit).toEqual({ print: c.result.more![1], finish: 'nonFoil' });
+    expect(chosenPrint(kept)).toBe(chosenPrint(c));
+    expect(cardStatus(kept)).toBe('user');
+    // A language the user set stays.
+    expect(confirmPick(card(1, { edit: { lang: 'fr' } })).edit).toMatchObject({ lang: 'fr', print: c.result.more![0] });
+    // Not offered on a sure card, nor one with nothing to keep.
+    const sure = card(1, { check: { print: { pick: 1, how: 'read' }, ms: 1, times: {} } });
+    expect(canConfirm(sure, cardStatus(sure))).toBe(false);
+    const none = card(1, { result: result([]) });
+    expect(canConfirm(none, 'unknown')).toBe(false);
+    expect(confirmPick(none)).toBe(none);
   });
 
   it('takes the user’s language, else the one read, else English', () => {

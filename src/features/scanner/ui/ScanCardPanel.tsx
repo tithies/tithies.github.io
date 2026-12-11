@@ -6,7 +6,7 @@ import { FoilSheen } from '@/lib/ui/Foil';
 import { cardFinish, shownPrint, type CardStatus } from '../scan-export';
 import type { StoredCard } from '../scan-session';
 import { usePicture } from './pictures';
-import { CardName, CardNumber, cutKey, Cutout, DeleteCard, FinishSelect, LangPrintNote, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, type CardChange, type Checking } from './ScanCardParts';
+import { CardName, CardNumber, confirmPick, cutKey, Cutout, DeleteCard, FinishSelect, LangPrintNote, LanguageSelect, PrintHow, STATUS_COLOR, statusWhy, type CardChange, type Checking } from './ScanCardParts';
 
 /** The picture's width in the panel (the panel's inner width), and the card in the photo's when shown. */
 const PIC_W = 280;
@@ -44,8 +44,8 @@ export interface ScanCardPanelProps {
 /**
  * A card's small editor, floating beside it on the photo (LabelEditor's `panel`), bordered in the card's colour (its
  * outline's): the print it's taken for, large (the card as it is in the photo, upright, on hover of "In the photo"),
- * then what its row in the table says and changes. It draws again only when its card or status changes (not as the
- * pointer moves over the photo).
+ * then what its row in the table says and changes, with "That's right" on a card to review (it keeps the card and print
+ * shown). It draws again only when its card or status changes (not as the pointer moves over the photo).
  */
 export const ScanCardPanel = memo(function ScanCardPanel({ c, photoId, status, busy, checking, onEdit, onDelete, onPickPrint }: ScanCardPanelProps) {
   // Its print in its language when Scryfall has it.
@@ -94,7 +94,8 @@ export const ScanCardPanel = memo(function ScanCardPanel({ c, photoId, status, b
             {onDelete && <DeleteCard onDelete={() => onDelete(c.n)} label />}
           </Group>
         )}
-        <PrintHow c={c} checking={checking} onPickPrint={onPickPrint && (() => onPickPrint(c.n))} />
+        {/* "That's right": the card and print shown are kept as they are, without opening the picker. */}
+        <PrintHow c={c} checking={checking} onPickPrint={onPickPrint && (() => onPickPrint(c.n))} onConfirm={edit && (() => edit(confirmPick))} />
         <Group gap={8} wrap="nowrap" align="flex-end">
           <LanguageSelect c={c} onEdit={edit} w={(PIC_W - 8) / 2} />
           <FinishSelect c={c} onEdit={edit} w={(PIC_W - 8) / 2} />

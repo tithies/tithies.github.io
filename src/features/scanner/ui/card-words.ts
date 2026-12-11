@@ -12,7 +12,7 @@ import { chosenPrint, doubtTwins, finishesOf, nameDoubt, printDoubt, readFinish,
 import { needsCheck } from '../scan-queue';
 import type { StoredCard } from '../scan-session';
 
-export const STATUS_LABEL: Record<CardStatus, string> = { pending: 'Being checked', sure: 'Sure', review: 'To review', unknown: 'Not recognized', user: 'Corrected by you' };
+export const STATUS_LABEL: Record<CardStatus, string> = { pending: 'Being checked', sure: 'Sure', review: 'To review', unknown: 'Not recognized', user: 'Checked by you' };
 
 /** The check on a photo's cards: running now, waiting for its turn, or off (nothing is read). */
 export type Checking = 'now' | 'waiting' | 'off';

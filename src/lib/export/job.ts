@@ -29,7 +29,7 @@ import type { BinderVisibility, SiteIdentity } from '@/lib/sites/types';
 import { batchIssues, MAX_EXPORT_TARGETS } from './batch';
 import { exporterOf, type DeckHandle, type SiteExporter } from './exporters';
 import { cleanGrouping, validGroup } from './grouping';
-import { afterRead, beforeRead, mergeItems, planExport, previewRead } from './plan';
+import { addedById, afterRead, beforeRead, boardOf, boardWord, MAINBOARD, mergeItems, planExport, previewRead } from './plan';
 import { isDeckTarget, type DeckContent, type DeckPlan, type ExportDetails, type ExportItem, type ExportPlan, type ExportTarget, type ReadProgress, type TargetRead, type TargetState } from './types';
 import { verifyDecks, verifyExport, type DeckCheck } from './verify';
 
@@ -134,7 +134,8 @@ export function validItems(items: unknown): items is ExportItem[] {
         Number.isInteger(i.qty) &&
         i.qty >= 1 &&
         i.qty <= 10_000 &&
-        (i.group === undefined || validGroup(i.group)),
+        (i.group === undefined || validGroup(i.group)) &&
+        (i.board === undefined || (str(i.board, 30) && /^[a-zA-Z]+$/.test(i.board))),
     )
   );
 }
@@ -509,8 +510,9 @@ export class ExportJob {
     // No await between the check and the claim: nothing else can start in between.
     if (this.batch || this.reading || !this.deps.lock.tryAcquire('export')) return { ok: false, code: 'busy', error: this.busy() };
 
-    const items = mergeItems(req.items);
-    const add = { prints: items.length, copies: items.reduce((s, i) => s + i.qty, 0) };
+    // Each target plans from these: a deck keeps the cards' boards apart, a binder merges them.
+    const items = mergeItems(req.items, { boards: true });
+    const add = { prints: mergeItems(items).length, copies: items.reduce((s, i) => s + i.qty, 0) };
     let ended!: () => void;
     const batch: Batch = { items, sourceAccountKey, exporter, queue: [], current: null, pending: [], stopped: false, done: new Promise<void>((r) => (ended = r)) };
     this.batch = batch;
@@ -742,8 +744,8 @@ export class ExportJob {
         const all = p.decks ?? [];
         for (const [k, d] of all.entries()) {
           const of = all.length > 1 ? ` (${k + 1}/${all.length})` : '';
-          const byText = d.items.filter((i) => !lim.oneByOne(i));
-          const byId = d.items.filter(lim.oneByOne);
+          const byText = d.items.filter((i) => !addedById(i, lim.oneByOne));
+          const byId = d.items.filter((i) => addedById(i, lim.oneByOne));
           let parts = chunk(byText, lim.importLines);
           let handle: { id: string | null; publicId: string; version: number | null };
           if (d.existing) {
@@ -754,7 +756,7 @@ export class ExportJob {
           } else {
             const into = d.folder ? folderIds.get(d.folder.toLowerCase()) : folderId;
             if (d.folder && !into) throw new Error(`The folder “${d.folder}” wasn't made, so the deck “${d.name}” wasn't either.`);
-            const res = await write(decks.createDeck(d.name, visibility, into ?? null, parts[0] ?? []), `Creating the deck “${d.name}”${of}`);
+            const res = await write(decks.createDeck(d.name, visibility, into ?? null, parts[0] ?? [], d.format), `Creating the deck “${d.name}”${of}`);
             if (!res.deck?.publicId) throw new Error(`${label} didn't say which deck it created.`);
             handle = { id: res.deck.id ?? null, publicId: res.deck.publicId, version: res.deck.version ?? null };
             written.push({ plan: d, publicId: res.deck.publicId, before: [] });
@@ -776,7 +778,7 @@ export class ExportJob {
             handle = { ...handle, id: res.deck?.id ?? handle.id, version: res.deck?.version ?? null };
           }
           for (const i of byId) {
-            const res = await write(decks.addToDeck(await ready(), i), `Adding ${i.name} to “${d.name}”${of}`);
+            const res = await write(decks.addToDeck(await ready(), i), `Adding ${i.name} to ${boardOf(i) === MAINBOARD ? '' : `the ${boardWord(boardOf(i))} of `}“${d.name}”${of}`);
             handle = { ...handle, id: res.deck?.id ?? handle.id, version: res.deck?.version ?? null };
           }
         }

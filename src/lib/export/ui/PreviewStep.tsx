@@ -4,7 +4,9 @@ import { FinishText } from '@/lib/ui/Foil';
 import { langLabel } from '@/lib/cards/languages';
 import type { SiteProvider } from '@/lib/sites/provider';
 import { Stat } from '@/lib/ui/Stat';
+import { boardOf, MAINBOARD } from '../plan';
 import type { DeckPlan, ExportPlan } from '../types';
+import { inDeckBoards } from './ExportOpDetails';
 
 const n = (v: number) => v.toLocaleString('en-CA');
 export const plural = (v: number, one: string, many = `${one}s`) => `${n(v)} ${v === 1 ? one : many}`;
@@ -79,6 +81,8 @@ export function PreviewStep({ site, plan, name }: { site: SiteProvider; plan: Ex
   const removeCount = plan.remove.entries.length;
   const decks = plan.decks;
   const created = decks?.filter((d) => !d.existing).length ?? 0;
+  /** Some cards go in another board than the mainboard: each card's board in the list. */
+  const boards = !!decks && plan.items.some((i) => boardOf(i) !== MAINBOARD);
   return (
     <Stack>
       <Alert color="blue" variant="light" icon={<IconEye size={18} />} p="xs">
@@ -107,7 +111,7 @@ export function PreviewStep({ site, plan, name }: { site: SiteProvider; plan: Ex
           color={removeCount ? 'red' : undefined}
           lines={[removeCount ? 'Deleted before the cards are added' : 'Nothing would be deleted']}
         />
-        <Stat label="Would be added" value={plural(plan.add.copies, 'copy', 'copies')} color="teal" lines={decks ? ['In the mainboard'] : []} />
+        <Stat label="Would be added" value={plural(plan.add.copies, 'copy', 'copies')} color="teal" lines={decks ? [inDeckBoards(plan.items, 1)] : []} />
         {decks && decks.length > 1 ? (
           <Stat
             label="Decks"
@@ -167,6 +171,7 @@ export function PreviewStep({ site, plan, name }: { site: SiteProvider; plan: Ex
                       {i.set.toUpperCase()} #{i.cn} · <FinishText finish={i.finish} />
                     </Table.Td>
                     <Table.Td c="dimmed">{langLabel(i.lang)}</Table.Td>
+                    {boards && <Table.Td c="dimmed">{site.boardLabel(boardOf(i))}</Table.Td>}
                   </Table.Tr>
                 ))}
               </Table.Tbody>

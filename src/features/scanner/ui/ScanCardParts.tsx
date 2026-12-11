@@ -4,15 +4,15 @@
  * language and finish. `readOnly` (the tab that watches another tab's scan, ScanWatch) shows the values without the
  * buttons.
  */
-import { ActionIcon, Badge, Box, Button, HoverCard, Image, Loader, Stack, Text, Tooltip } from '@mantine/core';
-import { IconHandClick, IconTrash } from '@tabler/icons-react';
+import { ActionIcon, Badge, Box, Button, HoverCard, Image, Kbd, Loader, Stack, Text, Tooltip } from '@mantine/core';
+import { IconCheck, IconHandClick, IconTrash } from '@tabler/icons-react';
 import type { CSSProperties } from 'react';
 import { LANGUAGE_LABELS } from '@/lib/cards/languages';
 import type { Finish } from '@/lib/cards/types';
 import { finishLabel, isShiny } from '@/lib/format';
 import { ScryfallText } from '@/lib/ui/ScryfallLink';
 import { cornerCovered } from '../print-check';
-import { cardFinish, cardLang, cardStatus, chosenPrint, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, reviewWhy, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
+import { canConfirm, cardFinish, cardLang, cardStatus, chosenPrint, finishDoubt, finishesOf, langPrintOf, langPrintWanted, nameDoubt, reviewWhy, sameArtPrints, shownPrint, type CardStatus } from '../scan-export';
 import type { StoredCard } from '../scan-session';
 import { finishHow, langLabel, nameDoubtDetail, nameReadDetail, printHow, type Checking } from './card-words';
 import { LazySelect } from './LazySelect';
@@ -115,12 +115,18 @@ export function CardName({ c }: { c: StoredCard }) {
   );
 }
 
+export { canConfirm, confirmPick } from '../scan-export';
+
+/** The key that says "That's right" for the selected card (ScanPage). */
+export const CONFIRM_KEY = 'Y';
+
 /**
  * How the print was found, and "Pick print" (none when read-only). When the card is orange or red, the button is what
  * to do next: filled in the card's colour, larger, saying "Pick the right card" or "Pick the right print"; not when
- * only its finish is in doubt (the Finish field is what to do then: FinishSelect).
+ * only its finish is in doubt (the Finish field is what to do then: FinishSelect). `onConfirm` (the card's panel on
+ * the photo): "That's right" beside it, to keep the card and print shown as they are.
  */
-export function PrintHow({ c, checking, onPickPrint }: { c: StoredCard; checking: Checking; onPickPrint?: () => void }) {
+export function PrintHow({ c, checking, onPickPrint, onConfirm }: { c: StoredCard; checking: Checking; onPickPrint?: () => void; onConfirm?: () => void }) {
   const how = printHow(c, checking);
   const same = sameArtPrints(c).length;
   const status = cardStatus(c, { checking: checking !== 'off' });
@@ -155,6 +161,11 @@ export function PrintHow({ c, checking, onPickPrint }: { c: StoredCard; checking
           onClick={onPickPrint}
         >
           {label}
+        </Button>
+      )}
+      {onConfirm && canConfirm(c, status) && (
+        <Button size="xs" variant="light" color={STATUS_COLOR.user} leftSection={<IconCheck size={16} />} onClick={onConfirm}>
+          That’s right <Kbd size="xs" ml={6}>{CONFIRM_KEY}</Kbd>
         </Button>
       )}
     </Stack>

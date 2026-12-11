@@ -135,15 +135,19 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   // menus, the print picker it opens, tooltips).
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  /** Closes the panel and lets go of the selected card. */
+  const letGo = () => {
+    clearTimeout(panelTimer.current);
+    setPanelHover(null);
+    onSelectRef.current(null);
+  };
   const panelOpen = !!panel && (selected !== null || panelHover !== null);
   useEffect(() => {
     if (!panelOpen) return;
     const onDown = (e: Event) => {
       const t = e.target as Element | null;
       if (!t || t === document.documentElement || boxRef.current?.contains(t) || t.closest?.('[data-portal]')) return;
-      clearTimeout(panelTimer.current);
-      setPanelHover(null);
-      onSelectRef.current(null);
+      letGo();
     };
     document.addEventListener('pointerdown', onDown);
     return () => document.removeEventListener('pointerdown', onDown);
@@ -317,7 +321,7 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
   const clickPhoto = (e: MouseEvent) => {
     if (panned.current) return;
     if (!adding) {
-      onSelect(null);
+      letGo();
       return;
     }
     const pts = [...clicksRef.current, toPhoto(e)];
@@ -340,6 +344,11 @@ export function LabelEditor({ src, width, height, cards, colorOf, selected, onSe
       onPointerMove={movePan}
       onPointerUp={upPan}
       onPointerCancel={upPan}
+      // The frame around the photo (beside a tall photo, or zoomed out past its margin) is outside the photo too: a
+      // click there lets go of the card, as on the photo itself.
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !panned.current && !adding) letGo();
+      }}
       style={{
         height: frame.boxH || undefined,
         // The height is the inside's (the border around it): the fit's photo reaches the edges exactly.

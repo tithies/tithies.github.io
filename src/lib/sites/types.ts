@@ -67,15 +67,18 @@ export type SiteMutation =
   | { site: 'moxfield'; op: 'addCard'; cardId: string; quantity: number; finish: Finish; languageId: string; binderId?: string }
   /** A deck folder; `name` is its full path ("Parent/Child" makes it in Parent). */
   | { site: 'moxfield'; op: 'createDeckFolder'; name: string }
-  /** A new deck (format "none"), its mainboard from Moxfield's deck import text, in a folder when `folderId` is given. */
-  | { site: 'moxfield'; op: 'createDeck'; name: string; visibility: BinderVisibility; folderId?: string; importText: string }
+  /**
+   * A new deck (format "none", or `format`: "commander" for a deck with commanders), its mainboard from Moxfield's deck
+   * import text, in a folder when `folderId` is given.
+   */
+  | { site: 'moxfield'; op: 'createDeck'; name: string; visibility: BinderVisibility; folderId?: string; importText: string; format?: string }
   /**
    * Import text added to a deck's mainboard (never Moxfield's `replaceAll`: it empties every board,
    * verified 2026-11-24). `version`: the deck's, as last read.
    */
   | { site: 'moxfield'; op: 'importDeck'; deckId: string; publicId: string; version: number; importText: string }
-  /** One card into a deck's mainboard by its card id (an exact print in one language). */
-  | { site: 'moxfield'; op: 'addDeckCard'; deckId: string; publicId: string; version: number; cardId: string; quantity: number; finish: Finish };
+  /** One card into a deck board by its card id (an exact print in one language): the mainboard, or `board`. */
+  | { site: 'moxfield'; op: 'addDeckCard'; deckId: string; publicId: string; version: number; cardId: string; quantity: number; finish: Finish; board?: string };
 
 /** What a deck write says about the deck: its ids, and its version once changed (when the site says). */
 export interface DeckAnswer {
