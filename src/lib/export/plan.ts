@@ -3,13 +3,14 @@
  * preview and the background job compute the same plan, and compare digests).
  */
 import type { AccountKey } from '@/lib/accounts/types';
-import { langOf } from '@/lib/cards/languages';
+import { langLabel, langOf } from '@/lib/cards/languages';
 import { copyKey } from '@/lib/cards/prints';
 import type { CollectionEntry } from '@/lib/cards/types';
 import type { DeckFolder, DeckSummary } from '@/lib/decks/types';
 import { folderDecks, groupingFields, lastSegment, type FolderDeck } from './grouping';
 import {
   isDeckTarget,
+  type DeckBoardChoice,
   type DeckContent,
   type DeckPlan,
   type DeckTarget,
@@ -64,6 +65,12 @@ export interface PlanLimits {
      */
     boards?: readonly string[];
     hasCardId?: (item: ExportItem) => boolean;
+    /**
+     * A deck board holds one print of each card (Moxfield, unless its user allows several printings), and adding a
+     * card by its id where that card already is sets that entry's quantity: no card added on its own may meet another
+     * of its name in its board (boardClash).
+     */
+    onePrintPerBoard?: boolean;
     /** The deck formats that have a Commanders board, and the one a new deck with commanders is made in. */
     commanderFormats?: readonly string[];
     commanderFormat?: string;
@@ -121,13 +128,31 @@ export function stateCovers(state: TargetState, read: TargetRead): boolean {
   return r.kind === 'collection';
 }
 
-/** An item's key once merged: its print and language, and its board when it isn't the mainboard (`boards`). */
-export const mergedKey = (i: ExportItem, boards = false) => `${copyKey(i.set, i.cn, i.finish, i.lang)}${boards && boardOf(i) !== MAINBOARD ? `|${boardOf(i)}` : ''}`;
+/** An export line's key: its print, finish and language (what the items of a page merge by, and a deck target's boards go by). */
+export const lineKey = (i: Pick<ExportItem, 'set' | 'cn' | 'finish' | 'lang'>) => copyKey(i.set, i.cn, i.finish, i.lang);
+
+/** An item's key once merged: its line, and its board when it isn't the mainboard (`boards`). */
+export const mergedKey = (i: ExportItem, boards = false) => `${lineKey(i)}${boards && boardOf(i) !== MAINBOARD ? `|${boardOf(i)}` : ''}`;
+
+/** The items with the board a deck target gives each (none: the mainboard). */
+export function onBoards(items: readonly ExportItem[], boards: DeckBoardChoice | undefined): ExportItem[] {
+  if (!boards || !Object.keys(boards).length) return items as ExportItem[];
+  return items.map((i) => {
+    const b = boards[lineKey(i)];
+    return b && b !== MAINBOARD ? { ...i, board: b } : i;
+  });
+}
+
+/** A target's boards in a fixed order (for its digest), or null when every card goes in the mainboard. */
+const boardsFields = (boards: DeckBoardChoice | undefined) => {
+  const entries = Object.entries(boards ?? {}).filter(([, b]) => b !== MAINBOARD);
+  return entries.length ? entries.sort(([a], [b]) => a.localeCompare(b)) : null;
+};
 
 /**
  * Merges items of the same print in the same language (set + collector number + finish + language, whatever their list
- * key), drops empty ones. `boards` (deck targets, and the batch every target plans from): copies for different deck
- * boards stay apart; else the boards are dropped (binders and the collection have none).
+ * key), drops empty ones. `boards` (a deck target's plan, its cards on their boards: onBoards): copies for different
+ * deck boards stay apart; else the boards are dropped (binders and the collection have none).
  */
 export function mergeItems(items: readonly ExportItem[], opts: { boards?: boolean } = {}): ExportItem[] {
   const by = new Map<string, ExportItem>();
@@ -179,13 +204,13 @@ const targetFields = (t: ExportTarget): unknown[] => {
     case 'collection':
       return [t.accountKey, t.kind, t.mode];
     case 'newDeck':
-      return [t.accountKey, t.kind, t.name, t.visibility, t.folderId];
+      return [t.accountKey, t.kind, t.name, t.visibility, t.folderId, boardsFields(t.boards)];
     case 'deck':
-      return [t.accountKey, t.kind, t.deckId, t.publicId];
+      return [t.accountKey, t.kind, t.deckId, t.publicId, boardsFields(t.boards)];
     case 'newFolder':
-      return [t.accountKey, t.kind, t.name, t.parentFolderId, t.visibility, groupingFields(t.grouping)];
+      return [t.accountKey, t.kind, t.name, t.parentFolderId, t.visibility, groupingFields(t.grouping), boardsFields(t.boards)];
     case 'folder':
-      return [t.accountKey, t.kind, t.folderId, t.visibility, groupingFields(t.grouping)];
+      return [t.accountKey, t.kind, t.folderId, t.visibility, groupingFields(t.grouping), boardsFields(t.boards)];
   }
 };
 const chunks = (n: number, size: number) => (n > 0 ? Math.ceil(n / Math.max(1, size)) : 0);
@@ -375,6 +400,33 @@ export function boardCopies(items: readonly ExportItem[]): [board: string, copie
   return [...by.entries()].filter(([b, c]) => c > 0 || (b === MAINBOARD && by.size === 1)).sort(([a], [b]) => boardRank(a) - boardRank(b) || a.localeCompare(b));
 }
 
+/** A deck print as a step says it: "WOE #262", "MH3 #139 foil", "XLN #65 in French". */
+const printWords = (i: ExportItem) =>
+  `${i.set.toUpperCase()} #${i.cn}${i.finish === 'foil' ? ' foil' : i.finish === 'etched' ? ' etched' : ''}${langOf(i) !== 'en' ? ` in ${langLabel(langOf(i))}` : ''}`;
+
+/**
+ * Why a deck's cards can't all be put where asked, or null: a card added on its own (by its card id) meets another of
+ * its name in its board, already in the deck or coming with the export. Moxfield keeps one print of each card in a
+ * board (unless its user allows several printings), and its add-card call on a name already there sets that entry's
+ * quantity, keeping its print and finish: the user's export of 2026-12-11 left Smelted Chargebug foil ×2 from foil ×1
+ * then non-foil ×2, and only the VOW #269 of Plains VOW #269 then WOE #262, both in the maybeboard.
+ */
+function boardClash(deck: string, items: readonly ExportItem[], before: readonly { board: string; card: { name: string } }[], byId: (i: ExportItem) => boolean): string | null {
+  for (const i of items) {
+    if (!byId(i)) continue;
+    const board = boardOf(i);
+    const where = boardWord(board);
+    if (before.some((c) => c.board === board && sameName(c.card.name, i.name))) {
+      return `“${deck}” already has ${i.name} in its ${where}, and a deck keeps one print of each card in a board: Tithies can't add ${printWords(i)} there. Put it in another board.`;
+    }
+    const same = items.filter((x) => x !== i && boardOf(x) === board && sameName(x.name, i.name));
+    if (same.length) {
+      return `${i.name} would go in the ${where} of “${deck}” as ${[i, ...same].map(printWords).join(' and ')}, but a deck keeps one print of each card in a board, in one finish: put all but one of them in another board.`;
+    }
+  }
+  return null;
+}
+
 /** "2 in its mainboard and 1 in its sideboard". */
 const boardList = (items: readonly ExportItem[]) => {
   const parts = boardCopies(items).map(([b, c]) => `${n(c)} in its ${boardWord(b)}`);
@@ -395,7 +447,8 @@ function inBoards(items: readonly ExportItem[]): string {
  * than the site shows refuses the export.
  */
 function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], state: TargetState, ctx: PlanContext): ExportPlan {
-  const items = mergeItems(rawItems, { boards: true });
+  // Each card in the board this target gives it.
+  const items = mergeItems(onBoards(rawItems, target.boards), { boards: true });
   const add = { prints: items.length, copies: copies(items) };
   const warnings: PlanWarning[] = [];
   const steps: string[] = [];
@@ -516,6 +569,8 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
   }
 
   const commanderFormats = new Set(lim?.commanderFormats ?? []);
+  /** Why a deck can't be made as asked: too big (or too many copies at once), commanders without a Commanders board, a card twice in a board. */
+  const overKind = new Map<string, 'size' | 'commanders' | 'clash'>();
   const deckPlans: DeckPlan[] = groups.map((g) => {
     const dItems = mergeForDeck(g.items, oneByOne);
     const c = copies(dItems);
@@ -534,8 +589,15 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
     // format has no Commanders board: none of the user's 142 decks of no format had a commander, 2026-12-11).
     const commanders = dItems.some((i) => boardOf(i) === COMMANDERS);
     const format = commanders && !g.existing && lim?.commanderFormat ? lim.commanderFormat : undefined;
+    if (over) overKind.set(g.name, 'size');
     if (!over && commanders && g.existing && !commanderFormats.has(g.existing.format) && !g.existing.commanders.length) {
       over = `“${g.name}” isn't a commander deck (its format: ${g.existing.format || 'none'}), so it has no Commanders board.`;
+      overKind.set(g.name, 'commanders');
+    }
+    const clash = !over && lim?.onePrintPerBoard ? boardClash(g.name, dItems, content?.cards ?? [], byId) : null;
+    if (clash) {
+      over = clash;
+      overKind.set(g.name, 'clash');
     }
     return {
       name: g.name,
@@ -551,12 +613,17 @@ function planDeckExport(target: DeckTarget, rawItems: readonly ExportItem[], sta
   });
   const overs = deckPlans.filter((d) => d.over);
   if (overs.length) {
-    const hint = overs.some((d) => d.over!.includes('Commanders board'))
-      ? 'Put the commanders in another board, or pick a commander deck.'
-      : isFolder
-        ? 'Split them into more groups, or take cards out of the export.'
-        : 'Take cards out of the export, or export to a deck folder split into several decks.';
-    blocked ??= `${overs.length === 1 ? overs[0].over : `${overs.length} decks are too big: ${overs.slice(0, 3).map((d) => d.over).join(' ')}${overs.length > 3 ? ' …' : ''}`} ${hint}`;
+    const kinds = new Set(overs.map((d) => overKind.get(d.name) ?? 'size'));
+    // A card twice in a board says what to do itself.
+    const hint = kinds.has('commanders')
+      ? ' Put the commanders in another board, or pick a commander deck.'
+      : kinds.has('size')
+        ? isFolder
+          ? ' Split them into more groups, or take cards out of the export.'
+          : ' Take cards out of the export, or export to a deck folder split into several decks.'
+        : '';
+    const many = kinds.size === 1 && kinds.has('size') ? 'are too big' : "can't be made as asked";
+    blocked ??= `${overs.length === 1 ? overs[0].over : `${overs.length} decks ${many}: ${overs.slice(0, 3).map((d) => d.over).join(' ')}${overs.length > 3 ? ' …' : ''}`}${hint}`;
   }
   if (!items.length) blocked ??= 'Nothing to export.';
 

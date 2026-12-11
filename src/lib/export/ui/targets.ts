@@ -4,7 +4,7 @@ import type { DeckFolder, DeckSummary } from '@/lib/decks/types';
 import type { BinderVisibility, SiteBinder } from '@/lib/sites/types';
 import { DEFAULT_GROUPING, pruneGrouping } from '../grouping';
 import { stateCovers } from '../plan';
-import type { ExportItem, ExportMode, ExportTarget, Grouping, TargetRead, TargetState } from '../types';
+import type { DeckBoardChoice, ExportItem, ExportMode, ExportTarget, Grouping, TargetRead, TargetState } from '../types';
 
 /** What the target form shows: a binder (new or existing), the collection, a deck, a deck folder. */
 export type DraftKind = 'newBinder' | 'binder' | 'collection' | 'deck' | 'folder';
@@ -34,6 +34,8 @@ export interface TargetDraft {
   grouping: Grouping;
   /** The account whose remembered levels and name format the grouping has taken (null: none yet). */
   folderDefaultsFor: AccountKey | null;
+  /** Deck and deck folder: the cards this target puts in another board than the mainboard (DeckBoards). */
+  boards: DeckBoardChoice;
 }
 
 /** "Tithies export 2026-11-24", then "… (2)", "… (3)" for the names other targets already use. */
@@ -83,6 +85,7 @@ export function newDraft(id: number, accountKey: AccountKey | null, others: read
     folderId: null,
     grouping: DEFAULT_GROUPING,
     folderDefaultsFor: null,
+    boards: {},
   };
 }
 
@@ -93,6 +96,7 @@ export function newDraft(id: number, accountKey: AccountKey | null, others: read
 export function draftTarget(d: TargetDraft, items?: readonly ExportItem[]): ExportTarget | null {
   const { accountKey } = d;
   if (!accountKey) return null;
+  const boards = Object.keys(d.boards).length ? { boards: d.boards } : {};
   switch (d.kind) {
     case 'newBinder':
       return { accountKey, kind: 'newBinder', name: d.binderName, visibility: d.visibility };
@@ -101,12 +105,12 @@ export function draftTarget(d: TargetDraft, items?: readonly ExportItem[]): Expo
     case 'collection':
       return { accountKey, kind: 'collection', mode: d.mode };
     case 'deck':
-      if (d.newDeck) return { accountKey, kind: 'newDeck', name: d.deckName, visibility: d.visibility, folderId: d.deckFolderId };
-      return d.deckId && d.deckPublicId ? { accountKey, kind: 'deck', deckId: d.deckId, publicId: d.deckPublicId } : null;
+      if (d.newDeck) return { accountKey, kind: 'newDeck', name: d.deckName, visibility: d.visibility, folderId: d.deckFolderId, ...boards };
+      return d.deckId && d.deckPublicId ? { accountKey, kind: 'deck', deckId: d.deckId, publicId: d.deckPublicId, ...boards } : null;
     case 'folder': {
       const grouping = items ? pruneGrouping(items, d.grouping) : d.grouping;
-      if (d.newFolder) return { accountKey, kind: 'newFolder', name: d.folderName, parentFolderId: d.parentFolderId, visibility: d.visibility, grouping };
-      return d.folderId ? { accountKey, kind: 'folder', folderId: d.folderId, visibility: d.visibility, grouping } : null;
+      if (d.newFolder) return { accountKey, kind: 'newFolder', name: d.folderName, parentFolderId: d.parentFolderId, visibility: d.visibility, grouping, ...boards };
+      return d.folderId ? { accountKey, kind: 'folder', folderId: d.folderId, visibility: d.visibility, grouping, ...boards } : null;
     }
   }
 }

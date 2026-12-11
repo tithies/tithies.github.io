@@ -30,7 +30,7 @@ import { batchIssues, MAX_EXPORT_TARGETS } from './batch';
 import { exporterOf, type DeckHandle, type SiteExporter } from './exporters';
 import { cleanGrouping, validGroup } from './grouping';
 import { addedById, afterRead, beforeRead, boardOf, boardWord, MAINBOARD, mergeItems, planExport, previewRead } from './plan';
-import { isDeckTarget, type DeckContent, type DeckPlan, type ExportDetails, type ExportItem, type ExportPlan, type ExportTarget, type ReadProgress, type TargetRead, type TargetState } from './types';
+import { isDeckTarget, type DeckBoardChoice, type DeckContent, type DeckPlan, type ExportDetails, type ExportItem, type ExportPlan, type ExportTarget, type ReadProgress, type TargetRead, type TargetState } from './types';
 import { verifyDecks, verifyExport, type DeckCheck } from './verify';
 
 export interface ExportJobDeps {
@@ -134,8 +134,7 @@ export function validItems(items: unknown): items is ExportItem[] {
         Number.isInteger(i.qty) &&
         i.qty >= 1 &&
         i.qty <= 10_000 &&
-        (i.group === undefined || validGroup(i.group)) &&
-        (i.board === undefined || (str(i.board, 30) && /^[a-zA-Z]+$/.test(i.board))),
+        (i.group === undefined || validGroup(i.group)),
     )
   );
 }
@@ -143,7 +142,32 @@ export function validItems(items: unknown): items is ExportItem[] {
 const VISIBILITIES = new Set(['private', 'unlisted', 'public']);
 
 /** A target from an extension page, rebuilt from its checked fields only (null when not valid). */
+/** Most lines a deck target puts in other boards than the mainboard (an export has at most 20,000 items). */
+const MAX_BOARD_LINES = 20_000;
+
+/**
+ * A deck target's boards (line key → board key), if they are some: undefined when it has none (every card in the
+ * mainboard), null when they aren't valid. Which boards the site takes, the plan says.
+ */
+function cleanBoards(v: unknown): DeckBoardChoice | null | undefined {
+  if (v === undefined) return undefined;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const entries = Object.entries(v as Record<string, unknown>);
+  if (entries.length > MAX_BOARD_LINES || !entries.every(([k, b]) => k.length > 0 && k.length <= 200 && typeof b === 'string' && /^[a-zA-Z]{1,30}$/.test(b))) return null;
+  const kept = entries.filter(([, b]) => b !== MAINBOARD) as [string, string][];
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
 export function cleanTarget(t: unknown): ExportTarget | null {
+  const deck = cleanTargetFields(t);
+  if (!deck || !isDeckTarget(deck)) return deck;
+  const boards = cleanBoards((t as Record<string, unknown>).boards);
+  if (boards === null) return null;
+  return boards ? { ...deck, boards } : deck;
+}
+
+/** A target's own fields (its boards apart: cleanTarget). */
+function cleanTargetFields(t: unknown): ExportTarget | null {
   const x = t as Record<string, unknown> | null;
   if (!x || typeof x !== 'object' || !parseAccountKey(x.accountKey)) return null;
   const accountKey = x.accountKey as AccountKey;
@@ -510,9 +534,8 @@ export class ExportJob {
     // No await between the check and the claim: nothing else can start in between.
     if (this.batch || this.reading || !this.deps.lock.tryAcquire('export')) return { ok: false, code: 'busy', error: this.busy() };
 
-    // Each target plans from these: a deck keeps the cards' boards apart, a binder merges them.
-    const items = mergeItems(req.items, { boards: true });
-    const add = { prints: mergeItems(items).length, copies: items.reduce((s, i) => s + i.qty, 0) };
+    const items = mergeItems(req.items);
+    const add = { prints: items.length, copies: items.reduce((s, i) => s + i.qty, 0) };
     let ended!: () => void;
     const batch: Batch = { items, sourceAccountKey, exporter, queue: [], current: null, pending: [], stopped: false, done: new Promise<void>((r) => (ended = r)) };
     this.batch = batch;

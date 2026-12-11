@@ -69,6 +69,8 @@ export const moxfieldExporter: SiteExporter = {
       nameLength: { min: MIN_DECK_NAME, max: MAX_DECK_NAME },
       boards: DECK_EXPORT_BOARDS.filter((b) => b !== 'mainboard'),
       hasCardId,
+      // Seen on the user's export of 2026-12-11 (plan.ts boardClash).
+      onePrintPerBoard: true,
       commanderFormats: COMMANDER_FORMATS,
       commanderFormat: COMMANDER_FORMAT,
     },

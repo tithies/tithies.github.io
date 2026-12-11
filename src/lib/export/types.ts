@@ -73,11 +73,17 @@ export interface ExportItem {
   /** Its set, rarity and color identity, for a deck folder export (see ItemGroup). */
   group?: ItemGroup;
   /**
-   * The deck board its copies go in, for a deck target (the site's board key: "sideboard"…); unset: the mainboard.
-   * Binders and the collection have no boards: it doesn't count there.
+   * The deck board its copies go in (the site's board key: "sideboard"…); unset: the mainboard. Set by the plan of a
+   * deck target, from the target's `boards`: the items a page exports have none.
    */
   board?: string;
 }
+
+/**
+ * A deck target's boards: each export line's board when it isn't the mainboard, by its line key (plan.ts lineKey: its
+ * print, finish and language). Each target has its own.
+ */
+export type DeckBoardChoice = Record<string, string>;
 
 export type ExportMode = 'replace' | 'add';
 
@@ -86,14 +92,18 @@ export type ExportMode = 'replace' | 'add';
  * an existing deck keeps its cards (Moxfield can't replace only a deck's mainboard: its import's
  * replace empties every board).
  */
-export type DeckTarget =
+export type DeckTarget = (
   /** A new deck, in a folder or not. */
   | { accountKey: AccountKey; kind: 'newDeck'; name: string; visibility: BinderVisibility; folderId: string | null }
   | { accountKey: AccountKey; kind: 'deck'; deckId: string; publicId: string }
   /** A new folder (top level, or in `parentFolderId`), one new deck per group. */
   | { accountKey: AccountKey; kind: 'newFolder'; name: string; parentFolderId: string | null; visibility: BinderVisibility; grouping: Grouping }
   /** An existing folder: a group whose deck is already in it (same name) gets its cards added; the others get new decks. */
-  | { accountKey: AccountKey; kind: 'folder'; folderId: string; visibility: BinderVisibility; grouping: Grouping };
+  | { accountKey: AccountKey; kind: 'folder'; folderId: string; visibility: BinderVisibility; grouping: Grouping }
+) & {
+  /** The cards that go in another board than the mainboard (none: every card in the mainboard). */
+  boards?: DeckBoardChoice;
+};
 
 export type ExportTarget =
   | { accountKey: AccountKey; kind: 'newBinder'; name: string; visibility: BinderVisibility }

@@ -7,7 +7,7 @@ import { MOX_CONDITION_NAMES, MOX_LANGUAGE_NAMES, toMoxCsv } from '@/lib/sites/m
 import { isEnglish, langBadge, langLabel } from '@/lib/cards/languages';
 import { downloadText } from '@/lib/ui/download';
 import { Stat } from '@/lib/ui/Stat';
-import { boardCopies, boardOf, boardWord, MAINBOARD } from '../plan';
+import { boardCopies, boardOf, boardWord, MAINBOARD, onBoards } from '../plan';
 import { isDeckTarget, type ExportDetails, type ExportItem, type RemovedEntry, type VerifyDiff } from '../types';
 
 const n = (v: number) => v.toLocaleString('en-CA');
@@ -106,6 +106,8 @@ export function ExportOpDetails({ op }: { op: ChangeOp }) {
   const date = new Date(op.startedAt).toISOString().slice(0, 10);
   const toDecks = isDeckTarget(d.target);
   const decks = d.decks ?? [];
+  /** The cards on the boards this target gave them (decks). */
+  const placed = isDeckTarget(d.target) ? onBoards(d.items, d.target.boards) : d.items;
   const targetLinks = toDecks
     ? [
         ...(d.folder
@@ -143,7 +145,7 @@ export function ExportOpDetails({ op }: { op: ChangeOp }) {
             {d.targetLabel}
           </Text>
         </Stat>
-        <Stat label="Added" value={plural(d.add.copies, 'copy', 'copies')} lines={[toDecks ? inDeckBoards(d.items, decks.length) : 'Near Mint, each in its language']} />
+        <Stat label="Added" value={plural(d.add.copies, 'copy', 'copies')} lines={[toDecks ? inDeckBoards(placed, decks.length) : 'Near Mint, each in its language']} />
         <Stat
           label="Deleted first"
           value={d.removed.length ? plural(d.removed.reduce((s, r) => s + r.qty, 0), 'copy', 'copies') : 'Nothing'}
@@ -178,7 +180,7 @@ export function ExportOpDetails({ op }: { op: ChangeOp }) {
             {v.scope === 'binder'
               ? `Checked after the export: all ${plural(v.expectedCopies, 'copy', 'copies')} are in the binder, and nothing else in it changed.`
               : v.scope === 'decks'
-                ? `Checked after the export: all ${plural(v.expectedCopies, 'copy', 'copies')} are in ${d.items.some((i) => boardOf(i) !== MAINBOARD) ? 'their boards' : 'the mainboard'}${decks.length > 1 ? ` of the ${n(decks.length)} decks` : ''}, and nothing else in ${decks.length > 1 ? 'them' : 'it'} changed.`
+                ? `Checked after the export: all ${plural(v.expectedCopies, 'copy', 'copies')} are in ${placed.some((i) => boardOf(i) !== MAINBOARD) ? 'their boards' : 'the mainboard'}${decks.length > 1 ? ` of the ${n(decks.length)} decks` : ''}, and nothing else in ${decks.length > 1 ? 'them' : 'it'} changed.`
                 : `Checked after the export: all ${plural(v.expectedCopies, 'copy', 'copies')} are in the collection, and nothing else in it changed.`}
           </Alert>
         ) : (

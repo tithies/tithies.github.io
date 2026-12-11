@@ -9,7 +9,8 @@ import { SiteIcon } from '@/lib/ui/SiteIcon';
 import type { BatchIssue } from '../batch';
 import { useExportFolderDefaults } from '../folder-defaults';
 import { deckSlot, lastSegment } from '../grouping';
-import type { ExportMode, Grouping, ReadProgress, TargetRead } from '../types';
+import type { ExportItem, ExportMode, Grouping, ReadProgress, TargetRead } from '../types';
+import { DeckBoards } from './DeckBoards';
 import { PercentBar } from './ExportProgress';
 import { GroupingEditor } from './GroupingEditor';
 import type { TargetDraft } from './targets';
@@ -94,6 +95,9 @@ export interface TargetFormProps {
   maxDeckCards: number;
   /** Why the site wouldn't take a new folder `name` in `parent` (null: it would). */
   newFolderProblem?: (parent: string | null, name: string) => string | null;
+  /** The export's cards, and the deck boards a card can be put in (null: the mainboard only), for its own "Deck boards". */
+  items: readonly ExportItem[];
+  boardOptions: readonly string[] | null;
   onChange: (patch: Partial<TargetDraft>) => void;
   onRemove: () => void;
 }
@@ -203,8 +207,15 @@ function FolderChoice({ p }: { p: TargetFormProps }) {
           existing={existing}
         />
       )}
+      <TargetBoards p={p} />
     </Stack>
   );
+}
+
+/** This deck target's own boards, when the site takes other boards than the mainboard. */
+function TargetBoards({ p }: { p: TargetFormProps }) {
+  if (!p.boardOptions?.length) return null;
+  return <DeckBoards site={p.site} items={p.items} boards={p.draft.boards} onChange={(boards) => p.onChange({ boards })} options={p.boardOptions} />;
 }
 
 /** A deck target: a new deck (name, visibility, folder), or an existing one (the cards are added to its mainboard, or their boards). */
@@ -259,6 +270,7 @@ function DeckChoice({ p }: { p: TargetFormProps }) {
         cards. A deck holds at most{' '}
         {p.maxDeckCards.toLocaleString('en-CA')} cards: a bigger export is refused (a deck folder can split it into several decks).
       </Text>
+      <TargetBoards p={p} />
     </Stack>
   );
 }

@@ -1,12 +1,10 @@
-import { Alert, Button, Checkbox, Group, NativeSelect, Paper, ScrollArea, Stack, Table, Text, TextInput } from '@mantine/core';
-import { IconAlertTriangle, IconSearch } from '@tabler/icons-react';
+import { Button, Checkbox, Group, NativeSelect, Paper, ScrollArea, Stack, Table, Text, TextInput } from '@mantine/core';
+import { IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
-import { copyKey } from '@/lib/cards/prints';
 import { FinishText } from '@/lib/ui/Foil';
 import type { SiteProvider } from '@/lib/sites/provider';
-import { JobProgress } from '@/lib/ui/JobProgress';
 import { boardWord, MAINBOARD, mergeItems } from '../plan';
-import type { ExportItem } from '../types';
+import type { DeckBoardChoice, ExportItem } from '../types';
 
 /** Rows shown before "Show all". */
 const FIRST = 150;
@@ -14,40 +12,23 @@ const FIRST = 150;
 const n = (v: number) => v.toLocaleString('en-CA');
 const plural = (v: number, one: string, many = `${one}s`) => `${n(v)} ${v === 1 ? one : many}`;
 
-/** A card's row key in the chooser: its print, finish and language (the export's lines). */
-export const boardRowKey = (i: Pick<ExportItem, 'set' | 'cn' | 'finish' | 'lang'>) => copyKey(i.set, i.cn, i.finish, i.lang);
-
-/** The cards with the board each was given (`boards`, by boardRowKey); the mainboard needs none. */
-export function withBoards(items: readonly ExportItem[], boards: Readonly<Record<string, string>>): ExportItem[] {
-  if (!Object.keys(boards).length) return items as ExportItem[];
-  return items.map((i) => {
-    const b = boards[boardRowKey(i)];
-    return b && b !== MAINBOARD ? { ...i, board: b } : i;
-  });
-}
-
 export interface DeckBoardsProps {
-  site: Pick<SiteProvider, 'label' | 'boardLabel' | 'boardOrder'>;
-  /** The export's cards (one row per print, finish and language). */
+  site: Pick<SiteProvider, 'boardLabel' | 'boardOrder'>;
+  /** The export's cards (one row per line: print, finish and language). */
   items: readonly ExportItem[];
-  /** The board of each row that isn't in the mainboard (boardRowKey → board). */
-  boards: Readonly<Record<string, string>>;
-  onChange: (boards: Record<string, string>) => void;
+  /** The target's board of each line that isn't in the mainboard (plan.ts lineKey → board). */
+  boards: Readonly<DeckBoardChoice>;
+  onChange: (boards: DeckBoardChoice) => void;
   /** The boards a card can go in (the mainboard among them). */
   options: readonly string[];
-  /** Several deck targets: the same boards for each. */
-  several: boolean;
-  /** The site's cards for the cards in another board being found (before the preview), and a failure to. */
-  finding: { done: number; total: number } | null;
-  findError: string | null;
 }
 
 /**
- * Which deck board each card goes in (deck and deck folder targets): every card in the mainboard unless given another.
- * Closed, it says how many copies go in each board; open, it lists the cards, to give one or several of them (ticked,
- * found by name or set) another board at once.
+ * Which deck board each card goes in, in one deck or deck folder target (each target has its own): every card in the
+ * mainboard unless given another. Closed, it says how many copies go in each board; open, it lists the cards, to give
+ * one or several of them (ticked, found by name or set) another board at once.
  */
-export function DeckBoards({ site, items, boards, onChange, options, several, finding, findError }: DeckBoardsProps) {
+export function DeckBoards({ site, items, boards, onChange, options }: DeckBoardsProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(false);
@@ -70,7 +51,7 @@ export function DeckBoards({ site, items, boards, onChange, options, several, fi
   const tickedFound = found.filter((r) => ticked.has(r.key)).length;
   /** Gives these rows that board (the mainboard: no entry). */
   const put = (keys: readonly string[], board: string) => {
-    const next = { ...boards };
+    const next: DeckBoardChoice = { ...boards };
     for (const k of keys) {
       if (board === MAINBOARD) delete next[k];
       else next[k] = board;
@@ -97,24 +78,12 @@ export function DeckBoards({ site, items, boards, onChange, options, several, fi
             </Text>
             <Text size="xs" c="dimmed">
               {summary}
-              {several ? ' The same for every deck target.' : ''}
             </Text>
           </Stack>
           <Button size="xs" variant="light" onClick={() => setOpen((o) => !o)}>
             {open ? 'Done' : 'Choose the boards'}
           </Button>
         </Group>
-        {finding && (
-          <Stack gap={4}>
-            <Text size="sm">Finding each card for another board on {site.label}… (reads only)</Text>
-            <JobProgress size="lg" done={finding.done} total={finding.total} note={`${n(finding.done)} of ${plural(finding.total, 'card')}`} />
-          </Stack>
-        )}
-        {findError && (
-          <Alert color="red" variant="light" icon={<IconAlertTriangle size={18} />} p="xs">
-            {findError}
-          </Alert>
-        )}
         {open && (
           <>
             <Text size="xs" c="dimmed">
