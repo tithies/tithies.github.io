@@ -45,8 +45,9 @@ export interface TargetDraft {
   folderDefaultsFor: AccountKey | null;
   /** Deck, deck folder and text: the cards this target puts in another board than the mainboard (DeckBoards). */
   boards: DeckBoardChoice;
-  /** Text: how the decklist is written, and the deck's name it may show. */
+  /** Text: how the decklist is written (and the format picked: two formats can write the same), and the deck's name it may show. */
   decklist: Omit<DecklistOptions, 'name'>;
+  decklistFormat: string | null;
   decklistName: string;
 }
 
@@ -100,6 +101,7 @@ export function newDraft(id: number, accountKey: AccountKey | null, others: read
     folderDefaultsFor: null,
     boards: {},
     decklist: DECKLIST_FORMATS[0].options,
+    decklistFormat: DECKLIST_FORMATS[0].key,
     decklistName: '',
   };
 }

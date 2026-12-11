@@ -1,4 +1,4 @@
-import { decklist, formatOf } from '@/lib/export/decklist';
+import { decklist, formatOf, shownFormat } from '@/lib/export/decklist';
 import type { ExportItem } from '@/lib/export/types';
 import { draftTarget, newDraft } from '@/lib/export/ui/targets';
 import { moxfieldExporter } from '@/lib/sites/moxfield/export';
@@ -55,6 +55,11 @@ describe('decklists as text', () => {
     expect(decklist(DECK.slice(4), { lines: 'print', sections: 'none' }).text).toBe('1 Plains (VOW) 269\n2 Plains (WOE) 262');
     expect(formatOf({ lines: 'name', sections: 'arena' })).toBe('arena');
     expect(formatOf({ lines: 'print', sections: 'mtgo' })).toBeNull();
+    // MTGO and Plain text write the same: the one picked stays shown, until its options change.
+    expect(shownFormat('plain', { lines: 'name', sections: 'mtgo' })).toBe('plain');
+    expect(shownFormat('mtgo', { lines: 'name', sections: 'mtgo' })).toBe('mtgo');
+    expect(shownFormat('plain', { lines: 'name', sections: 'arena' })).toBe('arena');
+    expect(shownFormat(null, { lines: 'print', sections: 'none' })).toBeNull();
   });
 });
 

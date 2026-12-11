@@ -51,8 +51,16 @@ export const SECTION_STYLES: { value: SectionStyle; label: string }[] = [
   { value: 'none', label: 'One list (no boards)' },
 ];
 
-/** The format whose options these are, if one. */
-export const formatOf = (o: Omit<DecklistOptions, 'name'>) => DECKLIST_FORMATS.find((f) => f.options.lines === o.lines && f.options.sections === o.sections)?.key ?? null;
+const sameOptions = (a: Omit<DecklistOptions, 'name'>, b: Omit<DecklistOptions, 'name'>) => a.lines === b.lines && a.sections === b.sections;
+
+/** The format whose options these are, if one (the first: MTGO and Plain text write the same, as Moxfield's do). */
+export const formatOf = (o: Omit<DecklistOptions, 'name'>) => DECKLIST_FORMATS.find((f) => sameOptions(f.options, o))?.key ?? null;
+
+/** The format to show: the one picked (`picked`) while the options are still its own, else the first that has them. */
+export function shownFormat(picked: string | null, o: Omit<DecklistOptions, 'name'>): string | null {
+  const f = DECKLIST_FORMATS.find((x) => x.key === picked);
+  return f && sameOptions(f.options, o) ? f.key : formatOf(o);
+}
 
 /** The boards each layout writes, in its order (the others are left out). */
 const WRITTEN: Record<SectionStyle, readonly string[]> = {

@@ -9,7 +9,7 @@ import { useMemo, useState } from 'react';
 import { isEnglish, langLabel } from '@/lib/cards/languages';
 import type { SiteProvider } from '@/lib/sites/provider';
 import { downloadText } from '@/lib/ui/download';
-import { decklist, DECKLIST_FORMATS, formatOf, LINE_STYLES, SECTION_STYLES, type LineStyle, type SectionStyle } from '../decklist';
+import { decklist, DECKLIST_FORMATS, LINE_STYLES, SECTION_STYLES, shownFormat, type LineStyle, type SectionStyle } from '../decklist';
 import { boardWord, mergeItems, onBoards } from '../plan';
 import type { ExportItem } from '../types';
 import { DeckBoards } from './DeckBoards';
@@ -117,7 +117,7 @@ export function TextDecklist({
   const o = draft.decklist;
   const placed = useMemo(() => onBoards(items, draft.boards), [items, draft.boards]);
   const list = useMemo(() => decklist(placed, { ...o, name: draft.decklistName }), [placed, o, draft.decklistName]);
-  const preset = formatOf(o);
+  const preset = shownFormat(draft.decklistFormat, o);
   const other = o.lines !== 'name' ? otherLanguages(placed) : null;
   const notes = [
     ...list.left.map(({ board, copies }) => `${plural(copies, 'copy', 'copies')} in the ${boardWord(board)} ${copies === 1 ? "isn't" : "aren't"} in this layout (${site.label}'s own exports leave it out): pick "One list" to have every card.`),
@@ -134,15 +134,15 @@ export function TextDecklist({
           value={preset ?? 'custom'}
           onChange={(v) => {
             const f = DECKLIST_FORMATS.find((x) => x.key === v);
-            if (f) onChange({ decklist: f.options });
+            if (f) onChange({ decklist: f.options, decklistFormat: f.key });
           }}
           allowDeselect={false}
         />
         <TextInput label="Deck name" description="Optional (Arena's layout shows it)" value={draft.decklistName} onChange={(e) => onChange({ decklistName: e.currentTarget.value })} maxLength={100} />
       </Group>
       <Group grow align="flex-start">
-        <Select label="Each line" data={LINE_STYLES} value={o.lines} onChange={(v) => v && onChange({ decklist: { ...o, lines: v as LineStyle } })} allowDeselect={false} />
-        <Select label="Boards" data={SECTION_STYLES} value={o.sections} onChange={(v) => v && onChange({ decklist: { ...o, sections: v as SectionStyle } })} allowDeselect={false} />
+        <Select label="Each line" data={LINE_STYLES} value={o.lines} onChange={(v) => v && onChange({ decklist: { ...o, lines: v as LineStyle }, decklistFormat: null })} allowDeselect={false} />
+        <Select label="Boards" data={SECTION_STYLES} value={o.sections} onChange={(v) => v && onChange({ decklist: { ...o, sections: v as SectionStyle }, decklistFormat: null })} allowDeselect={false} />
       </Group>
       <DeckBoards site={site} items={items} boards={draft.boards} onChange={(boards) => onChange({ boards })} options={boardOptions} />
       <Limits notes={notes} />
