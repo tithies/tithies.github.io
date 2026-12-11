@@ -115,7 +115,9 @@ export function TextDecklist({
   onChange: (patch: Partial<TargetDraft>) => void;
 }) {
   const o = draft.decklist;
-  const placed = useMemo(() => onBoards(items, draft.boards), [items, draft.boards]);
+  // Only its own boards (a choice made for a deck target, the maybeboard, isn't one).
+  const boards = useMemo(() => Object.fromEntries(Object.entries(draft.boards).filter(([, b]) => boardOptions.includes(b))), [draft.boards, boardOptions]);
+  const placed = useMemo(() => onBoards(items, boards), [items, boards]);
   const list = useMemo(() => decklist(placed, { ...o, name: draft.decklistName }), [placed, o, draft.decklistName]);
   const preset = shownFormat(draft.decklistFormat, o);
   const other = o.lines !== 'name' ? otherLanguages(placed) : null;
@@ -144,7 +146,7 @@ export function TextDecklist({
         <Select label="Each line" data={LINE_STYLES} value={o.lines} onChange={(v) => v && onChange({ decklist: { ...o, lines: v as LineStyle }, decklistFormat: null })} allowDeselect={false} />
         <Select label="Boards" data={SECTION_STYLES} value={o.sections} onChange={(v) => v && onChange({ decklist: { ...o, sections: v as SectionStyle }, decklistFormat: null })} allowDeselect={false} />
       </Group>
-      <DeckBoards site={site} items={items} boards={draft.boards} onChange={(boards) => onChange({ boards })} options={boardOptions} />
+      <DeckBoards site={site} items={items} boards={boards} onChange={(next) => onChange({ boards: next })} options={boardOptions} />
       <Limits notes={notes} />
       <FileOutput text={list.text} fileName={file} type="text/plain;charset=utf-8" rows={14} />
       <Text size="xs" c="dimmed">

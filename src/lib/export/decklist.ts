@@ -62,6 +62,12 @@ export function shownFormat(picked: string | null, o: Omit<DecklistOptions, 'nam
   return f && sameOptions(f.options, o) ? f.key : formatOf(o);
 }
 
+/**
+ * The boards a decklist's cards can be put in: those Moxfield's own layouts write (none has the maybeboard; "One list"
+ * has no boards at all).
+ */
+export const DECKLIST_BOARDS: readonly string[] = ['commanders', MAINBOARD, 'sideboard'];
+
 /** The boards each layout writes, in its order (the others are left out). */
 const WRITTEN: Record<SectionStyle, readonly string[]> = {
   moxfield: ['commanders', MAINBOARD, 'sideboard'],

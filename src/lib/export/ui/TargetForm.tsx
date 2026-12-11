@@ -13,6 +13,7 @@ import type { ExportItem, ExportMode, Grouping, ReadProgress, TargetRead } from 
 import { DeckBoards } from './DeckBoards';
 import { PercentBar } from './ExportProgress';
 import { GroupingEditor } from './GroupingEditor';
+import { DECKLIST_BOARDS } from '../decklist';
 import { CsvFile, TextDecklist } from './FileTargets';
 import { isFileKind, type TargetDraft } from './targets';
 import type { CardFactsState } from './useCardFacts';
@@ -400,7 +401,7 @@ export function TargetForm(p: TargetFormProps) {
       {d.kind === 'folder' && <FolderChoice p={p} />}
       {d.kind === 'csv' && p.csvFile && <CsvFile site={site} items={p.items} csvFile={p.csvFile} />}
       {d.kind === 'text' && (
-        <TextDecklist site={site} draft={d} items={p.items} boardOptions={p.boardOptions ?? ['mainboard', 'commanders', 'sideboard', 'maybeboard']} onChange={p.onChange} />
+        <TextDecklist site={site} draft={d} items={p.items} boardOptions={DECKLIST_BOARDS} onChange={p.onChange} />
       )}
       {p.issues.map((i, k) => (
         <Alert
